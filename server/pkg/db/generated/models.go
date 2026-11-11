@@ -885,6 +885,24 @@ type IssueDependency struct {
 	Type             string      `json:"type"`
 }
 
+type IssueEvidence struct {
+	ID              pgtype.UUID        `json:"id"`
+	Sequence        int64              `json:"sequence"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	IssueID         pgtype.UUID        `json:"issue_id"`
+	IssueRevision   int64              `json:"issue_revision"`
+	Kind            string             `json:"kind"`
+	Source          string             `json:"source"`
+	Reference       string             `json:"reference"`
+	Version         string             `json:"version"`
+	CollectedAt     pgtype.Timestamptz `json:"collected_at"`
+	ReviewerID      pgtype.UUID        `json:"reviewer_id"`
+	ActorID         pgtype.UUID        `json:"actor_id"`
+	ClientRequestID pgtype.UUID        `json:"client_request_id"`
+	RequestPayload  []byte             `json:"request_payload"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
 type IssueLabel struct {
 	ID           pgtype.UUID        `json:"id"`
 	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
@@ -945,6 +963,21 @@ type IssueReaction struct {
 	ActorID     pgtype.UUID        `json:"actor_id"`
 	Emoji       string             `json:"emoji"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type IssueReviewDecision struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	IssueID         pgtype.UUID        `json:"issue_id"`
+	EvidenceID      pgtype.UUID        `json:"evidence_id"`
+	IssueRevision   int64              `json:"issue_revision"`
+	Version         string             `json:"version"`
+	ActorID         pgtype.UUID        `json:"actor_id"`
+	Conclusion      string             `json:"conclusion"`
+	Reason          string             `json:"reason"`
+	ClientRequestID pgtype.UUID        `json:"client_request_id"`
+	RequestPayload  []byte             `json:"request_payload"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
 type IssueSourceContext struct {

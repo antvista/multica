@@ -1696,6 +1696,24 @@
           "scheduled": "예약됨"
         }
       },
+      "incident": {
+        "name": "장애 대응",
+        "summary": "원인을 조사하고 결과를 검토한 뒤 조치 후 복구 여부를 확인",
+        "statuses": {
+          "mitigation": "조치 대기",
+          "recovery": "복구 확인"
+        }
+      },
+      "programmatic_ads": {
+        "name": "프로그래매틱 광고 원인 분석",
+        "summary": "이상을 확인하고 증거를 추적한 뒤 업무 조치 후 복구를 검증",
+        "statuses": {
+          "attribution_investigation": "원인 분석 중",
+          "evidence_review": "증거 검토 대기",
+          "business_action": "업무 조치 대기",
+          "recovery_validation": "복구 검증 대기"
+        }
+      },
       "community": {
         "name": "커뮤니티 운영",
         "summary": "분류·답변·회신 대기",

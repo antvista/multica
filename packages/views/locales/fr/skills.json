@@ -1,5 +1,8 @@
 {
   "page": {
+    "list_view": "Vue liste",
+    "card_view": "Vue cartes",
+    "show_more": "Afficher plus de compétences",
     "title": "Skills",
     "learn_more": "En savoir plus →",
     "new_skill": "Nouveau skill",

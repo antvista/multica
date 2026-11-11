@@ -1,5 +1,8 @@
 {
   "page": {
+    "list_view": "List view",
+    "card_view": "Card view",
+    "show_more": "Show more skills",
     "title": "Skills",
     "learn_more": "Learn more →",
     "new_skill": "New skill",

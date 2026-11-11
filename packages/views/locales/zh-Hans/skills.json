@@ -1,5 +1,8 @@
 {
   "page": {
+    "list_view": "列表视图",
+    "card_view": "卡片视图",
+    "show_more": "显示更多技能",
     "title": "Skills",
     "learn_more": "了解更多 →",
     "new_skill": "新建 skill",

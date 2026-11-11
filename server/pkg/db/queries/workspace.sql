@@ -108,6 +108,12 @@ ws_agents AS (
 ws_skills AS (
     SELECT id FROM skill WHERE workspace_id = $1
 ),
+cleared_review_decisions AS (
+    DELETE FROM issue_review_decision WHERE workspace_id = $1
+),
+cleared_review_evidence AS (
+    DELETE FROM issue_evidence WHERE workspace_id = $1
+),
 cleared_agent_label_assignments AS (
     DELETE FROM agent_to_label WHERE agent_id IN (SELECT id FROM ws_agents)
 ),

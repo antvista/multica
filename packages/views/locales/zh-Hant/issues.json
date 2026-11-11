@@ -1695,6 +1695,24 @@
           "scheduled": "已排期"
         }
       },
+      "incident": {
+        "name": "事故排查",
+        "summary": "定位問題並複核證據，處置後驗證是否恢復",
+        "statuses": {
+          "mitigation": "待處置",
+          "recovery": "待驗證恢復"
+        }
+      },
+      "programmatic_ads": {
+        "name": "程式化廣告歸因排查",
+        "summary": "確認異常、追溯證據，並在業務處置後驗證恢復情況",
+        "statuses": {
+          "attribution_investigation": "歸因排查中",
+          "evidence_review": "待複核證據",
+          "business_action": "等待業務處置",
+          "recovery_validation": "待驗證恢復"
+        }
+      },
       "community": {
         "name": "社羣維護",
         "summary": "分診、回覆、等待反饋",

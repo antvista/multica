@@ -151,7 +151,7 @@
        is where lists, boards, and conversations live; surfaces are reserved
        for bounded content groups; raised surfaces are ephemeral overlays. */
     --app-shell: oklch(0.964435 0.001327 286.375);
-    --page-canvas: oklch(0.988087 0 0);
+    --page-canvas: #f7f9fc;
     --surface: oklch(1 0 0);
     --surface-foreground: oklch(0.141 0.005 285.823);
     --surface-raised: oklch(1 0 0);
@@ -194,13 +194,8 @@
     --secondary: oklch(0.967 0.001 286.375);
     --secondary-foreground: oklch(0.21 0.006 285.885);
     --muted: oklch(0.967 0.001 286.375);
-    /* Lightness is pinned by WCAG AA, not by taste: muted text sits on every
-       light surface we have, and the darkest of them — --sidebar-accent, the
-       nav hover state — is the binding constraint. At the old 0.552 that pair
-       was 3.98:1; 0.505 clears 4.5:1 on all of app-shell / page-canvas /
-       sidebar / sidebar-accent / muted / surface-selected / surface, with the
-       worst case at 4.88:1. Raise it and the nav labels fail again. Hue and
-       chroma are unchanged so the neutral ramp keeps its cast. */
+    /* Secondary text on light content surfaces. The sidebar overrides it
+       locally because its surface is dark in both themes. */
     --muted-foreground: oklch(0.505 0.016 285.938);
     /* The quiet step below muted, for marks that are not text: disclosure
        chevrons, separator glyphs, the em dash standing in for an empty cell,
@@ -209,7 +204,7 @@
        text-muted-foreground/30..80 — and alpha on light surfaces lands
        between 1.5:1 and 3.8:1, which fails even the 3:1 floor for non-text.
        0.606 is the lightest step that still clears 3:1 (WCAG 1.4.11) on every
-       surface, worst case --sidebar-accent at 3.19:1. Deliberately NOT valid
+       light content surface. Deliberately NOT valid
        for text: text has one floor, --muted-foreground, and there is no room
        for a third readable step (AA caps a lighter text tone at L 0.523 here,
        0.018 away from muted — a difference no one can see). */
@@ -232,14 +227,14 @@
     --chart-5: oklch(0.92 0.03 255);
     --radius: 0.5rem;
     --issue-row-height: 36px;
-    --sidebar: oklch(0.964435 0.001327 286.375);
-    --sidebar-foreground: oklch(0.141 0.005 285.823);
-    --sidebar-primary: oklch(0.21 0.006 285.885);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.935 0.003 286.375);
-    --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
-    --sidebar-border: oklch(0.92 0.004 286.32);
-    --sidebar-ring: oklch(0.705 0.015 286.067);
+    --sidebar: #172337;
+    --sidebar-foreground: #edf2fc;
+    --sidebar-primary: #315fe4;
+    --sidebar-primary-foreground: #fff;
+    --sidebar-accent: #24344d;
+    --sidebar-accent-foreground: #f1f5ff;
+    --sidebar-border: #3c4a63;
+    --sidebar-ring: #9fb8ff;
     --brand: oklch(0.56079497 0.19449888 256.41258418);
     --brand-foreground: oklch(0.985 0 0);
     --success: oklch(0.55 0.16 145);
@@ -306,14 +301,8 @@
     --chart-3: oklch(0.52 0.10 255);
     --chart-4: oklch(0.42 0.06 255);
     --chart-5: oklch(0.32 0.03 255);
-    --sidebar: oklch(0.21 0.006 285.885);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.274 0.006 286.033);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.552 0.016 285.938);
+    --sidebar: #111a2b;
+    --sidebar-accent: #1d2a42;
     /* Brand also paints body-text links; keep it readable on dark surfaces. */
     --brand: oklch(0.65 0.16 255);
     --brand-foreground: oklch(0.985 0 0);
@@ -327,4 +316,10 @@
     --find-match: oklch(0.82 0.16 100);
     --find-match-active: oklch(0.76 0.18 60);
     --find-match-foreground: oklch(0.18 0.02 92);
+}
+
+:where([data-slot="sidebar-inner"], [data-slot="sidebar"][data-mobile="true"]) {
+    --foreground: var(--sidebar-foreground);
+    --muted-foreground: #becbe1;
+    --faint-foreground: #9aaaca;
 }

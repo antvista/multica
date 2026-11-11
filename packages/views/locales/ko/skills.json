@@ -1,5 +1,8 @@
 {
   "page": {
+    "list_view": "목록 보기",
+    "card_view": "카드 보기",
+    "show_more": "스킬 더 보기",
     "title": "스킬",
     "learn_more": "자세히 보기 →",
     "new_skill": "새 스킬",

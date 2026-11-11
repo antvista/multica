@@ -19,8 +19,8 @@ vi.mock("../api", () => ({
       runtimeId: string,
       options?: { force?: boolean },
     ) => initiateListModels(runtimeId, options),
-    getListModelsResult: (runtimeId: string, requestId: string) =>
-      getListModelsResult(runtimeId, requestId),
+    getListModelsResult: (runtimeId: string, requestId: string, options?: { workspaceSlug?: string }) =>
+      getListModelsResult(runtimeId, requestId, options),
   },
 }));
 
@@ -132,18 +132,20 @@ describe("resolveRuntimeModels", () => {
     expect(result.cachedAt).toBeUndefined();
   });
 
-  it("still polls a pending response until the daemon reports back", async () => {
+  it("polls in the same workspace until the daemon reports back", async () => {
     initiateListModels.mockResolvedValue(request({ status: "pending" }));
     getListModelsResult
       .mockResolvedValueOnce(request({ status: "running" }))
       .mockResolvedValueOnce(request({ status: "completed", models: catalog }));
 
-    const result = await resolveRuntimeModels("rt-1");
+    const options = { workspaceSlug: "setup-workspace" };
+    const result = await resolveRuntimeModels("rt-1", options);
 
     expect(result.models).toEqual(catalog);
     expect(result.supported).toBe(true);
     expect(getListModelsResult).toHaveBeenCalledTimes(2);
-    expect(getListModelsResult).toHaveBeenLastCalledWith("rt-1", "req-1");
+    expect(getListModelsResult).toHaveBeenNthCalledWith(1, "rt-1", "req-1", options);
+    expect(getListModelsResult).toHaveBeenNthCalledWith(2, "rt-1", "req-1", options);
   });
 
   // MUL-6606 review: the client budget has to cover the server's pending AND

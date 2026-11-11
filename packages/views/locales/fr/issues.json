@@ -1761,6 +1761,24 @@
           "scheduled": "Planifié"
         }
       },
+      "incident": {
+        "name": "Gestion des incidents",
+        "summary": "Analyser l’incident, examiner les résultats et vérifier le rétablissement après intervention",
+        "statuses": {
+          "mitigation": "Intervention requise",
+          "recovery": "Vérifier le rétablissement"
+        }
+      },
+      "programmatic_ads": {
+        "name": "Diagnostic des publicités programmatiques",
+        "summary": "Confirmer l’anomalie, examiner les preuves et vérifier le rétablissement après l’action métier",
+        "statuses": {
+          "attribution_investigation": "Analyse de l’attribution",
+          "evidence_review": "Examen des preuves",
+          "business_action": "En attente d’action métier",
+          "recovery_validation": "Vérifier le rétablissement"
+        }
+      },
       "community": {
         "name": "Communauté",
         "summary": "Trier, répondre, attendre le retour",

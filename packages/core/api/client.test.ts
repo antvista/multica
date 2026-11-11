@@ -2288,6 +2288,19 @@ describe("ApiClient model discovery response schema", () => {
     expect(vi.mocked(fetch).mock.calls[0]?.[1]).toMatchObject({ method: "POST" });
   });
 
+  it("targets the explicit workspace for model discovery and polling", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(completed)));
+    const client = new ApiClient("https://api.example.test");
+
+    await client.initiateListModels("rt-1", { workspaceSlug: "setup-workspace", force: true });
+    await client.getListModelsResult("rt-1", "req-1", { workspaceSlug: "setup-workspace" });
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const [, request] of vi.mocked(fetch).mock.calls) {
+      expect(new Headers(request?.headers).get("X-Workspace-Slug")).toBe("setup-workspace");
+    }
+  });
+
   // The picker drives a state machine off `status`, so a malformed body must
   // become an explicit failure — not a fabricated empty catalog, and not an
   // endless "discovering models" spinner.

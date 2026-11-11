@@ -595,6 +595,26 @@ Run 'make down' here first — a leftover instance answers /health with 200 and 
   die "api never became healthy. Log: $(log_file api)"
 }
 
+prewarm_web_routes() {
+  [ "${MULTICA_DEV_PREWARM_WEB_ROUTES:-1}" != 0 ] || return 0
+
+  # Next's webpack development server compiles each route on its first request.
+  # Keep these requests sequential so route compilation does not contend with
+  # itself and turn the first interactive click into a long wait.
+  local route
+  for route in issues inbox projects chat agents squads skills runtimes autopilots usage settings; do
+    curl -fsS --max-time 90 \
+      "http://localhost:${FRONTEND_PORT}/${WORKSPACE_SLUG}/${route}" \
+      >/dev/null 2>&1 || true
+  done
+}
+
+start_web_prewarming() {
+  [ "${MULTICA_DEV_PREWARM_WEB_ROUTES:-1}" != 0 ] || return 0
+  (prewarm_web_routes) &
+  info "prewarming common workspace pages in the background"
+}
+
 start_web() {
   local waited=0 listener
   if curl -sf --max-time 15 "http://localhost:${FRONTEND_PORT}" >/dev/null 2>&1; then
@@ -608,7 +628,11 @@ start_web() {
     die "Port $FRONTEND_PORT is busy: $(describe_port_owner "$FRONTEND_PORT"). Run 'make down' here first."
   fi
 
-  launch_detached web make -C "$REPO_ROOT" -s web-dev ENV_FILE="$ENV_FILE"
+  # Next tracks its development lock in the dist directory. A managed server
+  # must use an environment-specific directory so it does not collide with a
+  # manually started server from this checkout on a different port.
+  launch_detached web env NEXT_DIST_DIR=".next/${NAME}" \
+    make -C "$REPO_ROOT" -s web-dev ENV_FILE="$ENV_FILE"
   info "web launching (pid $(cat "$(pid_file web)")), log: $(log_file web)"
 
   while [ "$waited" -lt 300 ]; do
@@ -619,6 +643,7 @@ start_web() {
         die "Web on :$FRONTEND_PORT is not descended from the process this environment launched."
       fi
       ok "web serving http://localhost:$FRONTEND_PORT (pid ${listener:-?})"
+      start_web_prewarming
       return 0
     fi
     component_pid web >/dev/null || { tail -20 "$(log_file web)" | sed 's/^/    /' >&2; die "web exited during startup. Log: $(log_file web)"; }

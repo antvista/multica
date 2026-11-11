@@ -1,5 +1,8 @@
 {
   "page": {
+    "list_view": "リスト表示",
+    "card_view": "カード表示",
+    "show_more": "さらにスキルを表示",
     "title": "スキル",
     "learn_more": "詳しく見る →",
     "new_skill": "新規スキル",

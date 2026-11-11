@@ -1696,6 +1696,24 @@
           "scheduled": "已排期"
         }
       },
+      "incident": {
+        "name": "事故排查",
+        "summary": "定位问题并复核证据，处置后验证是否恢复",
+        "statuses": {
+          "mitigation": "待处置",
+          "recovery": "待验证恢复"
+        }
+      },
+      "programmatic_ads": {
+        "name": "程序化广告归因排查",
+        "summary": "确认异常、追溯证据，并在业务处置后验证恢复情况",
+        "statuses": {
+          "attribution_investigation": "归因排查中",
+          "evidence_review": "待复核证据",
+          "business_action": "等待业务处置",
+          "recovery_validation": "待验证恢复"
+        }
+      },
       "community": {
         "name": "社区维护",
         "summary": "分诊、回复、等待反馈",

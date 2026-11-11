@@ -164,6 +164,7 @@ export function StepPlatformFork({
 
     <CliInstallDialog
       open={dialog === "cli"}
+      workspaceSlug={wsSlug}
       onClose={() => setDialog(null)}
       onConnect={handleCliConnect}
       runtimes={picker.runtimes}
@@ -280,6 +281,7 @@ function ForkAlt({
  */
 function CliInstallDialog({
   open,
+  workspaceSlug,
   onClose,
   onConnect,
   runtimes,
@@ -292,6 +294,7 @@ function CliInstallDialog({
   cliInstructions,
 }: {
   open: boolean;
+  workspaceSlug?: string;
   onClose: () => void;
   onConnect: () => void | Promise<void>;
   runtimes: AgentRuntime[];
@@ -328,6 +331,7 @@ function CliInstallDialog({
               <MikaRuntimeChoice
                 layout="list"
                 runtimes={runtimes}
+                workspaceSlug={workspaceSlug}
                 value={choice}
                 onChange={onChoiceChange}
                 disabled={connecting}

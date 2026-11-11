@@ -1762,6 +1762,24 @@
           "scheduled": "Scheduled"
         }
       },
+      "incident": {
+        "name": "Incident response",
+        "summary": "Investigate, review the findings, and verify recovery after mitigation",
+        "statuses": {
+          "mitigation": "Needs mitigation",
+          "recovery": "Verify recovery"
+        }
+      },
+      "programmatic_ads": {
+        "name": "Programmatic ads diagnosis",
+        "summary": "Confirm the anomaly, trace evidence, and verify recovery after the business action",
+        "statuses": {
+          "attribution_investigation": "Investigating attribution",
+          "evidence_review": "Review evidence",
+          "business_action": "Await business action",
+          "recovery_validation": "Verify recovery"
+        }
+      },
       "community": {
         "name": "Community",
         "summary": "Triage, reply, wait on the reporter",

@@ -2718,13 +2718,14 @@ export class ApiClient {
   // fabricated empty catalog or an endless spinner (MUL-5444).
   async initiateListModels(
     runtimeId: string,
-    options: { force?: boolean } = {},
+    options: { force?: boolean; workspaceSlug?: string } = {},
   ): Promise<RuntimeModelListRequest> {
     const query = options.force === true ? "?force=true" : "";
     const raw = await this.fetch<unknown>(
       `/api/runtimes/${runtimeId}/models${query}`,
       {
         method: "POST",
+        headers: workspaceHeader(options.workspaceSlug),
       },
     );
     return parseWithFallback<RuntimeModelListRequest>(
@@ -2738,9 +2739,11 @@ export class ApiClient {
   async getListModelsResult(
     runtimeId: string,
     requestId: string,
+    options: { workspaceSlug?: string } = {},
   ): Promise<RuntimeModelListRequest> {
     const raw = await this.fetch<unknown>(
       `/api/runtimes/${runtimeId}/models/${requestId}`,
+      { headers: workspaceHeader(options.workspaceSlug) },
     );
     return parseWithFallback<RuntimeModelListRequest>(
       raw,

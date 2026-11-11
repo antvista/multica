@@ -1696,6 +1696,24 @@
           "scheduled": "公開予約済み"
         }
       },
+      "incident": {
+        "name": "インシデント対応",
+        "summary": "原因を調査し、結果をレビューして、対処後の復旧を確認",
+        "statuses": {
+          "mitigation": "対処待ち",
+          "recovery": "復旧確認"
+        }
+      },
+      "programmatic_ads": {
+        "name": "プログラマティック広告の原因調査",
+        "summary": "異常を確認し、証拠を追跡して、業務対応後の復旧を検証",
+        "statuses": {
+          "attribution_investigation": "原因調査中",
+          "evidence_review": "証拠レビュー待ち",
+          "business_action": "業務対応待ち",
+          "recovery_validation": "復旧確認待ち"
+        }
+      },
       "community": {
         "name": "コミュニティ運営",
         "summary": "振り分け・返信・返答待ち",
