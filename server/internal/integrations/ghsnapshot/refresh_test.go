@@ -97,7 +97,7 @@ func TestManagerDisabledNoOps(t *testing.T) {
 // criterion 3): the same PR address enqueued repeatedly is coalesced to one
 // pending item; distinct addresses are not.
 func TestEnqueueCoalesces(t *testing.T) {
-	m := NewManager(enabledClient(t), nil, nil, nil)
+	m := NewManager(enabledClient(t), db.New(&queryCountingDB{}), nil, nil)
 	// Workers are NOT started, so items accumulate in the queue for inspection.
 	m.Enqueue(1, "o", "r", 7)
 	m.Enqueue(1, "o", "r", 7)
@@ -115,7 +115,7 @@ func TestEnqueueCoalesces(t *testing.T) {
 // TestMaybeEnqueueOnViewRespectsTTL: a fresh snapshot is not refreshed on view;
 // a stale or missing one is.
 func TestMaybeEnqueueOnViewRespectsTTL(t *testing.T) {
-	m := NewManager(enabledClient(t), nil, nil, nil)
+	m := NewManager(enabledClient(t), db.New(&queryCountingDB{}), nil, nil)
 	now := time.Unix(10000, 0)
 	m.now = func() time.Time { return now }
 
@@ -133,7 +133,7 @@ func TestMaybeEnqueueOnViewRespectsTTL(t *testing.T) {
 // TestProcessRateLimitedSetsPause proves a rate-limited fetch records a pause
 // only for that installation (acceptance criterion 3) and writes nothing.
 func TestProcessRateLimitedSetsPause(t *testing.T) {
-	m := NewManager(enabledClient(t), nil, nil, nil)
+	m := NewManager(enabledClient(t), db.New(&queryCountingDB{}), nil, nil)
 	now := time.Unix(20000, 0)
 	m.now = func() time.Time { return now }
 	m.jitter = func() time.Duration { return 0 }
@@ -154,7 +154,7 @@ func TestProcessRateLimitedSetsPause(t *testing.T) {
 }
 
 func TestRateLimitedInstallationDoesNotOccupyWorkers(t *testing.T) {
-	m := NewManager(enabledClient(t), nil, nil, nil)
+	m := NewManager(enabledClient(t), db.New(&queryCountingDB{}), nil, nil)
 	m.concurrency = 12
 	m.sweepInterval = time.Hour
 	m.jitter = func() time.Duration { return 0 }
@@ -196,7 +196,7 @@ func TestRateLimitedInstallationDoesNotOccupyWorkers(t *testing.T) {
 }
 
 func TestRateLimitDeadlineNeverShortens(t *testing.T) {
-	m := NewManager(enabledClient(t), nil, nil, nil)
+	m := NewManager(enabledClient(t), db.New(&queryCountingDB{}), nil, nil)
 	now := time.Unix(21000, 0)
 	m.now = func() time.Time { return now }
 
@@ -213,7 +213,7 @@ func TestRateLimitDeadlineNeverShortens(t *testing.T) {
 }
 
 func TestRateLimitIsolatedByInstallation(t *testing.T) {
-	m := NewManager(enabledClient(t), nil, nil, nil)
+	m := NewManager(enabledClient(t), db.New(&queryCountingDB{}), nil, nil)
 	now := time.Unix(22000, 0)
 	m.now = func() time.Time { return now }
 	m.jitter = func() time.Duration { return 0 }
@@ -234,7 +234,7 @@ func TestRateLimitIsolatedByInstallation(t *testing.T) {
 }
 
 func TestPersistentRateLimitReturnsToTTLSweep(t *testing.T) {
-	m := NewManager(enabledClient(t), nil, nil, nil)
+	m := NewManager(enabledClient(t), db.New(&queryCountingDB{}), nil, nil)
 	m.jitter = func() time.Duration { return 0 }
 	m.ctx = context.Background()
 	m.fetch = func(context.Context, *Client, int64, string, string, int32) (*PRSnapshot, error) {
@@ -254,7 +254,7 @@ func TestPersistentRateLimitReturnsToTTLSweep(t *testing.T) {
 // TestScheduleChaseBounded proves the chase window terminates (acceptance
 // criterion 7): after maxChaseAttempts the address stops being rescheduled.
 func TestScheduleChaseBounded(t *testing.T) {
-	m := NewManager(enabledClient(t), nil, nil, nil)
+	m := NewManager(enabledClient(t), db.New(&queryCountingDB{}), nil, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	m.ctx = ctx

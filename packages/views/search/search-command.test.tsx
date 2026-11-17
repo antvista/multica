@@ -266,8 +266,14 @@ function ChineseI18nWrapper({ children }: { children: ReactNode }) {
   );
 }
 
-const renderSearch = () => render(<SearchCommand />, { wrapper: I18nWrapper });
-const renderSearchInChinese = () => render(<SearchCommand />, { wrapper: ChineseI18nWrapper });
+const renderSearchWith = async (wrapper: typeof I18nWrapper) => {
+  const view = render(<SearchCommand />, { wrapper });
+  await act(async () => { await vi.dynamicImportSettled(); });
+  await screen.findByPlaceholderText(PLACEHOLDER);
+  return view;
+};
+const renderSearch = () => renderSearchWith(I18nWrapper);
+const renderSearchInChinese = () => renderSearchWith(ChineseI18nWrapper);
 const input = () => screen.getByPlaceholderText(PLACEHOLDER) as HTMLInputElement;
 
 function seed(options: { queryKey: readonly unknown[] }, data: unknown) {
@@ -394,7 +400,7 @@ describe("SearchCommand", () => {
 
   it("closes on a single Escape press from the search input", async () => {
     const user = userEvent.setup();
-    renderSearch();
+    await renderSearch();
     await user.click(input());
     await user.keyboard("{Escape}");
 
@@ -402,8 +408,8 @@ describe("SearchCommand", () => {
     expect(screen.queryByPlaceholderText(PLACEHOLDER)).not.toBeInTheDocument();
   });
 
-  it("shows only creation shortcuts on an empty query off any object page", () => {
-    renderSearch();
+  it("shows only creation shortcuts on an empty query off any object page", async () => {
+    await renderSearch();
 
     expect(screen.queryByText("Pages")).not.toBeInTheDocument();
     expect(renderedHeadings()).toEqual(["New"]);
@@ -413,7 +419,7 @@ describe("SearchCommand", () => {
   describe("pages and global commands", () => {
     it("filters navigation pages by query", async () => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "set");
 
       expect(await rowText("Settings")).toBeInTheDocument();
@@ -422,7 +428,7 @@ describe("SearchCommand", () => {
 
     it("offers every workspace nav page, not a hand-maintained subset", async () => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       // The Pages group is generated from WORKSPACE_PAGES — the registry the
       // sidebar and the desktop tab bar read (MUL-6272).
       for (const [key, page] of Object.entries(WORKSPACE_PAGES)) {
@@ -434,7 +440,7 @@ describe("SearchCommand", () => {
 
     it("does not surface a page on an incidental substring of a hidden keyword", async () => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "s");
 
       expect(await rowText("Settings")).toBeInTheDocument();
@@ -443,7 +449,7 @@ describe("SearchCommand", () => {
 
     it("navigates to a page whose label differs from its route segment", async () => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "analytics");
       await user.click(await screen.findByText("Analytics"));
 
@@ -454,7 +460,7 @@ describe("SearchCommand", () => {
     it("cmd-click on a result opens it in a new tab instead of navigating in place", async () => {
       const user = userEvent.setup();
       const open = vi.spyOn(window, "open").mockReturnValue(null);
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "settings");
       fireEvent.click(await screen.findByText("Settings"), { metaKey: true });
 
@@ -471,7 +477,7 @@ describe("SearchCommand", () => {
     it("cmd+Enter opens the highlighted result in a new tab", async () => {
       const user = userEvent.setup();
       const open = vi.spyOn(window, "open").mockReturnValue(null);
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "settings");
       await screen.findByText("Settings");
       fireEvent.keyDown(input(), { key: "Enter", metaKey: true });
@@ -488,7 +494,7 @@ describe("SearchCommand", () => {
     it("a plain selection after an abandoned cmd-click does not inherit the stale intent", async () => {
       const user = userEvent.setup();
       const open = vi.spyOn(window, "open").mockReturnValue(null);
-      renderSearch();
+      await renderSearch();
       fireEvent.click(input(), { metaKey: true });
       await user.type(input(), "settings");
       await user.click(await screen.findByText("Settings"));
@@ -500,7 +506,7 @@ describe("SearchCommand", () => {
 
     it("opens New issue and New project through the modal store", async () => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "new");
 
       expect(await rowText("New project")).toBeInTheDocument();
@@ -513,7 +519,7 @@ describe("SearchCommand", () => {
     it("changes theme through a submenu that marks the current theme", async () => {
       const user = userEvent.setup();
       mockTheme.current = "dark";
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "theme");
       await user.click(await rowText("Change theme..."));
 
@@ -528,7 +534,7 @@ describe("SearchCommand", () => {
 
     it("Backspace on an empty submenu input returns to the root", async () => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "theme");
       await user.click(await rowText("Change theme..."));
 
@@ -546,7 +552,7 @@ describe("SearchCommand", () => {
 
     it("lets Home/End edit the query caret instead of hijacking result navigation", async () => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "new");
       await rowText("New project");
 
@@ -570,7 +576,7 @@ describe("SearchCommand", () => {
     it("'>' limits the list to commands", async () => {
       const user = userEvent.setup();
       seed(agentListOptions("ws-test"), [makeAgent("agent-newton", "Newton")]);
-      renderSearch();
+      await renderSearch();
       await user.type(input(), ">new");
 
       await rowText("New project");
@@ -581,7 +587,7 @@ describe("SearchCommand", () => {
     it("'@' limits the list to people and agents", async () => {
       const user = userEvent.setup();
       seed(agentListOptions("ws-test"), [makeAgent("agent-lambda", "Lambda")]);
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "@lam");
 
       await waitFor(() => expect(renderedValues()).toEqual(["agent:agent-lambda"]));
@@ -594,7 +600,7 @@ describe("SearchCommand", () => {
         issues: [makeIssue({ id: "issue-settings", identifier: "MUL-5", title: "settings crash" })],
         total: 1,
       });
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "#settings");
 
       await waitFor(() => expect(renderedValues()).toEqual(["issue-settings"]), { timeout: 2000 });
@@ -609,7 +615,7 @@ describe("SearchCommand", () => {
         makeAgent("agent-alpha", "Alpha Lambda Helper"),
         makeAgent("agent-lambda", "Lambda"),
       ]);
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "lambda");
 
       await waitFor(() => expect(renderedValues()[0]).toBe("best:agent:agent-lambda"));
@@ -624,7 +630,7 @@ describe("SearchCommand", () => {
         makeMember("user-1", "Alice Zhang", "alice@example.com"),
         makeMember("user-2", "Bob Liu", "bob@example.com"),
       ]);
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "alice");
 
       await waitFor(() => expect(renderedValues()[0]).toBe("best:member:user-1"));
@@ -634,7 +640,7 @@ describe("SearchCommand", () => {
       expect(mockPush).toHaveBeenCalledWith("/ws-test/members/user-1");
     });
 
-    it("renders recent issues joined from the query cache with type labels", () => {
+    it("renders recent issues joined from the query cache with type labels", async () => {
       mockRecentItems.current = [
         { id: "issue-1", visitedAt: 1000 },
         { id: "deleted-issue", visitedAt: 950 },
@@ -645,7 +651,7 @@ describe("SearchCommand", () => {
         issueDetailOptions("ws-test", "issue-2"),
         makeIssue({ id: "issue-2", identifier: "MUL-2", title: "Second issue", status: "done" }),
       );
-      renderSearch();
+      await renderSearch();
 
       expect(screen.getByText("Recent")).toBeInTheDocument();
       expect(screen.getByText("First issue")).toBeInTheDocument();
@@ -667,7 +673,7 @@ describe("SearchCommand", () => {
         ],
         total: 1,
       });
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "html");
 
       await waitFor(() => expect(renderedValues()).toContain("issue-snippet"), { timeout: 2000 });
@@ -696,14 +702,14 @@ describe("SearchCommand", () => {
     const workspaceRows = () =>
       within(screen.getByRole("group", { name: "Workspaces" })).getAllByRole("option");
 
-    it("hides the Workspaces group on an empty query", () => {
-      renderSearch();
+    it("hides the Workspaces group on an empty query", async () => {
+      await renderSearch();
       expect(screen.queryByText("Workspaces")).not.toBeInTheDocument();
     });
 
     it('lists every other workspace for "workspace", oldest first, with unread dots', async () => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "workspace");
 
       await waitFor(() =>
@@ -719,7 +725,7 @@ describe("SearchCommand", () => {
 
     it("switches to a workspace by slug", async () => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "acme");
       fireEvent.click(await rowText("Acme Corp"));
 
@@ -735,8 +741,8 @@ describe("SearchCommand", () => {
       registerContext({ kind: "issue", issue });
     });
 
-    it("leads the empty state with the issue's commands under its own heading", () => {
-      renderSearch();
+    it("leads the empty state with the issue's commands under its own heading", async () => {
+      await renderSearch();
 
       expect(renderedHeadings()[0]).toContain("Current issue");
       expect(renderedHeadings()[0]).toContain("MUL-42");
@@ -752,7 +758,7 @@ describe("SearchCommand", () => {
 
     it("opens a submenu from its row, with the issue in the breadcrumb", async () => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       await user.click(await rowText("Change status..."));
 
       expect(screen.getByRole("navigation", { name: "Current menu" })).toHaveTextContent("MUL-42Change status");
@@ -762,7 +768,7 @@ describe("SearchCommand", () => {
 
     it("ranks the issue's command first when its name is typed", async () => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "status");
 
       await waitFor(() => expect(renderedValues()[0]).toBe("command:context-issue:issue-status"));
@@ -772,7 +778,7 @@ describe("SearchCommand", () => {
 
     it.each(["s", "a", "p"])("types '%s' into the search instead of opening a submenu", async (key) => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       await user.type(input(), key);
 
       expect(input().value).toBe(key);
@@ -785,7 +791,7 @@ describe("SearchCommand", () => {
         makeMember(ME, "Me Myself", "me@example.com"),
         makeMember("user-1", "Alice Zhang", "alice@example.com"),
       ]);
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "alice");
 
       await waitFor(() => expect(renderedValues()[0]).toBe("best:member:user-1"));
@@ -798,7 +804,7 @@ describe("SearchCommand", () => {
 
     it("writes a priority picked in the submenu to the issue", async () => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       await user.click(await rowText("Set priority..."));
       await user.click(screen.getByText("High"));
 
@@ -809,7 +815,7 @@ describe("SearchCommand", () => {
     it("copies the issue link and identifier", async () => {
       const user = userEvent.setup();
       const writeSpy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "copy");
       await user.click(await rowText("Copy issue link"));
 
@@ -831,7 +837,7 @@ describe("SearchCommand", () => {
         { type: "comment", id: "reply-1", actor_type: "member", actor_id: "u1", created_at: "2026-01-01T02:00:00Z", parent_id: "root-1" },
         { type: "comment", id: "root-2", actor_type: "member", actor_id: "u1", created_at: "2026-01-01T03:00:00Z", parent_id: null, resolved_at: "2026-01-02T00:00:00Z" },
       ]);
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "fold");
       await user.click(await rowText("Fold all comments"));
 
@@ -848,7 +854,7 @@ describe("SearchCommand", () => {
         { type: "comment", id: "root-3", actor_type: "member", actor_id: "u1", created_at: "2026-01-01T04:00:00Z", parent_id: null },
         { type: "comment", id: "reply-3", actor_type: "member", actor_id: "u1", created_at: "2026-01-01T05:00:00Z", parent_id: "root-3", resolved_at: "2026-01-02T01:00:00Z" },
       ]);
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "unfold");
       await user.click(await rowText("Unfold all comments"));
 
@@ -860,7 +866,7 @@ describe("SearchCommand", () => {
     it("offers assigning the open issue to a best-matched agent", async () => {
       const user = userEvent.setup();
       seed(agentListOptions("ws-test"), [makeAgent("agent-lambda", "Lambda")]);
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "lambda");
 
       await user.click(await rowText("Assign MUL-42 to Lambda"));
@@ -871,11 +877,11 @@ describe("SearchCommand", () => {
       );
     });
 
-    it("hides issue commands once the page unregisters", () => {
+    it("hides issue commands once the page unregisters", async () => {
       act(() => {
         for (const token of registered.splice(0)) useCommandBarContextStore.getState().unregister(token);
       });
-      renderSearch();
+      await renderSearch();
 
       expect(renderedValues()).not.toContain("command:context-issue:issue-status");
     });
@@ -895,7 +901,7 @@ describe("SearchCommand", () => {
     it("applies a priority to every selected issue in one batch write", async () => {
       const user = userEvent.setup();
       api("batchUpdateIssues").mockResolvedValue({ updated: 3 });
-      renderSearch();
+      await renderSearch();
 
       expect(renderedHeadings()[0]).toBe("3 selected issues");
       await user.click(await rowText("Set priority..."));
@@ -913,7 +919,7 @@ describe("SearchCommand", () => {
     it("previews the run fan-out before assigning the selection to an agent", async () => {
       const user = userEvent.setup();
       seed(agentListOptions("ws-test"), [makeAgent("agent-lambda", "Lambda")]);
-      renderSearch();
+      await renderSearch();
       await user.click(await rowText("Assign to..."));
       await user.click(await screen.findByText((_, el) => el?.textContent === "Lambda" && el?.tagName === "SPAN"));
 
@@ -942,7 +948,7 @@ describe("SearchCommand", () => {
 
     it("runs the selection's command when its row is highlighted, not the issue's", async () => {
       api("batchUpdateIssues").mockResolvedValue({ updated: 3 });
-      renderSearch();
+      await renderSearch();
 
       const values = renderedValues();
       expect(new Set(values).size).toBe(values.length);
@@ -981,7 +987,7 @@ describe("SearchCommand", () => {
     it("turns an instruction naming an agent into a quick-create for it", async () => {
       const user = userEvent.setup();
       const prompt = "让 Lambda 修一下 Safari 登录回调的 500";
-      renderSearch();
+      await renderSearch();
       await user.type(input(), prompt);
 
       await waitFor(() => expect(renderedValues()[0]).toBe("delegate:submit"));
@@ -1004,7 +1010,7 @@ describe("SearchCommand", () => {
       const user = userEvent.setup();
       const parent = makeIssue({ id: "issue-9", identifier: "MUL-9" });
       registerContext({ kind: "issue", issue: parent });
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "ask Sigma to write the release notes");
 
       await waitFor(() => expect(renderedValues()[0]).toBe("delegate:submit"));
@@ -1020,7 +1026,7 @@ describe("SearchCommand", () => {
 
     it("Shift+Enter falls back to a keyword search", async () => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "fix the Safari login callback 500");
       await waitFor(() => expect(renderedValues()[0]).toBe("delegate:submit"));
 
@@ -1032,7 +1038,7 @@ describe("SearchCommand", () => {
 
     it("does not read a plain keyword as an instruction", async () => {
       const user = userEvent.setup();
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "login");
 
       await waitFor(() => expect(api("searchIssues")).toHaveBeenCalled(), { timeout: 2000 });
@@ -1073,7 +1079,7 @@ describe("SearchCommand", () => {
         projects: [fixtureProject({ id: "proj-localized", title: "localized project" })],
         total: 1,
       });
-      renderSearchInChinese();
+      await renderSearchInChinese();
       await user.type(input(), "localized");
 
       await waitFor(() => expect(screen.getByText("进行中")).toBeInTheDocument(), { timeout: 2000 });
@@ -1097,7 +1103,7 @@ describe("SearchCommand", () => {
         ],
         total: 2,
       });
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "search");
 
       await waitFor(
@@ -1120,7 +1126,7 @@ describe("SearchCommand", () => {
         issues: [fixtureIssue({ id: "issue-hit", number: 7, identifier: "MUL-7", title: "Direct hit", status: "cancelled" })],
         total: 1,
       });
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "MUL-7");
 
       await waitFor(() => expect(resultValues()).toEqual(["issue-hit"]), { timeout: 2000 });
@@ -1147,7 +1153,7 @@ describe("SearchCommand", () => {
       api("searchProjects").mockImplementation(({ q }: { q: string }) =>
         q === "alpha" ? Promise.resolve({ projects: [], total: 0 }) : new Promise(() => {}),
       );
-      renderSearch();
+      await renderSearch();
       await user.type(input(), "alpha");
       await waitFor(() => expect(alphaRowTitle()).toBeInTheDocument(), { timeout: 2000 });
       await user.type(input(), "zzz");

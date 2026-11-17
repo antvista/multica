@@ -14,7 +14,7 @@ RETURNING *;
 -- name: CreateIssueEvidence :one
 INSERT INTO issue_evidence (
     workspace_id, issue_id, issue_revision, kind, source, reference, version,
-    collected_at, reviewer_id, actor_id, client_request_id, request_payload
+    collected_at, reviewer_id, actor_id, client_request_id, request_payload, target_branch
 )
 VALUES (
     sqlc.arg('workspace_id')::uuid,
@@ -28,7 +28,8 @@ VALUES (
     sqlc.arg('reviewer_id')::uuid,
     sqlc.arg('actor_id')::uuid,
     sqlc.arg('client_request_id')::uuid,
-    sqlc.arg('request_payload')::jsonb
+    sqlc.arg('request_payload')::jsonb,
+    sqlc.narg('target_branch')::text
 )
 RETURNING *;
 
@@ -98,6 +99,15 @@ SELECT * FROM issue_review_decision
 WHERE workspace_id = sqlc.arg('workspace_id')::uuid
   AND issue_id = sqlc.arg('issue_id')::uuid
 ORDER BY created_at DESC, id DESC;
+
+-- name: LockIssueReviewPullRequest :one
+SELECT pr.head_sha, pr.state, pr.base_ref
+FROM github_pull_request pr
+JOIN issue_pull_request link ON link.pull_request_id = pr.id
+WHERE pr.workspace_id = sqlc.arg('workspace_id')::uuid
+  AND link.issue_id = sqlc.arg('issue_id')::uuid
+  AND pr.html_url = sqlc.arg('reference')::text
+FOR SHARE OF pr, link;
 
 -- name: LockIssueForReview :one
 SELECT * FROM issue

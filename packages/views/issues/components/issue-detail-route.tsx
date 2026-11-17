@@ -92,6 +92,7 @@ export function IssueDetailRoute({ routeId, onDelete }: IssueDetailRouteProps) {
         issueId={canonicalId}
         onDelete={onDelete}
         highlightCommentId={highlight.commentId}
+        highlightEvidenceId={/^#evidence-([A-Za-z0-9_-]+)$/.exec(highlight.hash)?.[1]}
       />
     </IssuePeekHost>
   );

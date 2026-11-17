@@ -841,7 +841,8 @@ export function InboxPage() {
           issueId={detailItem.issue_id}
           defaultSidebarOpen={false}
           layoutId="multica_inbox_issue_detail_layout"
-          highlightCommentId={detailItem.details?.comment_id ?? undefined}
+          highlightCommentId={detailItem.type === "review_requested" && typeof detailItem.details?.evidence_id === "string" ? undefined : detailItem.details?.comment_id ?? undefined}
+          highlightEvidenceId={detailItem.type === "review_requested" && typeof detailItem.details?.evidence_id === "string" ? detailItem.details.evidence_id : undefined}
           highlightRequestToken={highlightRequestToken}
           // The split layout already has a nav trigger in the list header.
           // Explicit false suppresses the detail header's fallback trigger.

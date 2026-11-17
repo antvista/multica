@@ -70,7 +70,7 @@ func (q *Queries) ArchiveIssueEvidenceReviewInbox(ctx context.Context, arg Archi
 const createIssueEvidence = `-- name: CreateIssueEvidence :one
 INSERT INTO issue_evidence (
     workspace_id, issue_id, issue_revision, kind, source, reference, version,
-    collected_at, reviewer_id, actor_id, client_request_id, request_payload
+    collected_at, reviewer_id, actor_id, client_request_id, request_payload, target_branch
 )
 VALUES (
     $1::uuid,
@@ -84,9 +84,10 @@ VALUES (
     $9::uuid,
     $10::uuid,
     $11::uuid,
-    $12::jsonb
+    $12::jsonb,
+    $13::text
 )
-RETURNING id, sequence, workspace_id, issue_id, issue_revision, kind, source, reference, version, collected_at, reviewer_id, actor_id, client_request_id, request_payload, created_at
+RETURNING id, sequence, workspace_id, issue_id, issue_revision, kind, source, reference, version, collected_at, reviewer_id, actor_id, client_request_id, request_payload, created_at, target_branch
 `
 
 type CreateIssueEvidenceParams struct {
@@ -102,6 +103,7 @@ type CreateIssueEvidenceParams struct {
 	ActorID         pgtype.UUID        `json:"actor_id"`
 	ClientRequestID pgtype.UUID        `json:"client_request_id"`
 	RequestPayload  []byte             `json:"request_payload"`
+	TargetBranch    pgtype.Text        `json:"target_branch"`
 }
 
 func (q *Queries) CreateIssueEvidence(ctx context.Context, arg CreateIssueEvidenceParams) (IssueEvidence, error) {
@@ -118,6 +120,7 @@ func (q *Queries) CreateIssueEvidence(ctx context.Context, arg CreateIssueEviden
 		arg.ActorID,
 		arg.ClientRequestID,
 		arg.RequestPayload,
+		arg.TargetBranch,
 	)
 	var i IssueEvidence
 	err := row.Scan(
@@ -136,6 +139,7 @@ func (q *Queries) CreateIssueEvidence(ctx context.Context, arg CreateIssueEviden
 		&i.ClientRequestID,
 		&i.RequestPayload,
 		&i.CreatedAt,
+		&i.TargetBranch,
 	)
 	return i, err
 }
@@ -205,7 +209,7 @@ func (q *Queries) CreateIssueReviewDecision(ctx context.Context, arg CreateIssue
 }
 
 const getIssueEvidence = `-- name: GetIssueEvidence :one
-SELECT id, sequence, workspace_id, issue_id, issue_revision, kind, source, reference, version, collected_at, reviewer_id, actor_id, client_request_id, request_payload, created_at FROM issue_evidence
+SELECT id, sequence, workspace_id, issue_id, issue_revision, kind, source, reference, version, collected_at, reviewer_id, actor_id, client_request_id, request_payload, created_at, target_branch FROM issue_evidence
 WHERE workspace_id = $1::uuid
   AND issue_id = $2::uuid
   AND id = $3::uuid
@@ -236,12 +240,13 @@ func (q *Queries) GetIssueEvidence(ctx context.Context, arg GetIssueEvidencePara
 		&i.ClientRequestID,
 		&i.RequestPayload,
 		&i.CreatedAt,
+		&i.TargetBranch,
 	)
 	return i, err
 }
 
 const getIssueEvidenceByRequest = `-- name: GetIssueEvidenceByRequest :one
-SELECT id, sequence, workspace_id, issue_id, issue_revision, kind, source, reference, version, collected_at, reviewer_id, actor_id, client_request_id, request_payload, created_at FROM issue_evidence
+SELECT id, sequence, workspace_id, issue_id, issue_revision, kind, source, reference, version, collected_at, reviewer_id, actor_id, client_request_id, request_payload, created_at, target_branch FROM issue_evidence
 WHERE workspace_id = $1::uuid
   AND issue_id = $2::uuid
   AND actor_id = $3::uuid
@@ -279,6 +284,7 @@ func (q *Queries) GetIssueEvidenceByRequest(ctx context.Context, arg GetIssueEvi
 		&i.ClientRequestID,
 		&i.RequestPayload,
 		&i.CreatedAt,
+		&i.TargetBranch,
 	)
 	return i, err
 }
@@ -373,7 +379,7 @@ func (q *Queries) IsIssueEvidenceCurrent(ctx context.Context, arg IsIssueEvidenc
 }
 
 const listIssueEvidence = `-- name: ListIssueEvidence :many
-SELECT id, sequence, workspace_id, issue_id, issue_revision, kind, source, reference, version, collected_at, reviewer_id, actor_id, client_request_id, request_payload, created_at FROM issue_evidence
+SELECT id, sequence, workspace_id, issue_id, issue_revision, kind, source, reference, version, collected_at, reviewer_id, actor_id, client_request_id, request_payload, created_at, target_branch FROM issue_evidence
 WHERE workspace_id = $1::uuid
   AND issue_id = $2::uuid
 ORDER BY sequence DESC
@@ -409,6 +415,7 @@ func (q *Queries) ListIssueEvidence(ctx context.Context, arg ListIssueEvidencePa
 			&i.ClientRequestID,
 			&i.RequestPayload,
 			&i.CreatedAt,
+			&i.TargetBranch,
 		); err != nil {
 			return nil, err
 		}
@@ -512,5 +519,34 @@ func (q *Queries) LockIssueForReview(ctx context.Context, arg LockIssueForReview
 		&i.TriageState,
 		&i.DuplicateOfIssueID,
 	)
+	return i, err
+}
+
+const lockIssueReviewPullRequest = `-- name: LockIssueReviewPullRequest :one
+SELECT pr.head_sha, pr.state, pr.base_ref
+FROM github_pull_request pr
+JOIN issue_pull_request link ON link.pull_request_id = pr.id
+WHERE pr.workspace_id = $1::uuid
+  AND link.issue_id = $2::uuid
+  AND pr.html_url = $3::text
+FOR SHARE OF pr, link
+`
+
+type LockIssueReviewPullRequestParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	IssueID     pgtype.UUID `json:"issue_id"`
+	Reference   string      `json:"reference"`
+}
+
+type LockIssueReviewPullRequestRow struct {
+	HeadSha string      `json:"head_sha"`
+	State   string      `json:"state"`
+	BaseRef pgtype.Text `json:"base_ref"`
+}
+
+func (q *Queries) LockIssueReviewPullRequest(ctx context.Context, arg LockIssueReviewPullRequestParams) (LockIssueReviewPullRequestRow, error) {
+	row := q.db.QueryRow(ctx, lockIssueReviewPullRequest, arg.WorkspaceID, arg.IssueID, arg.Reference)
+	var i LockIssueReviewPullRequestRow
+	err := row.Scan(&i.HeadSha, &i.State, &i.BaseRef)
 	return i, err
 }

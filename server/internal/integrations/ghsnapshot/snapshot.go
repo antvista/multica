@@ -29,6 +29,7 @@ type CheckContext struct {
 // API returned — no incremental inference from webhook events.
 type PRSnapshot struct {
 	HeadSHA          string
+	BaseRef          string
 	Mergeable        string // MERGEABLE / CONFLICTING / UNKNOWN (raw enum)
 	MergeStateStatus string // CLEAN / DIRTY / BLOCKED / BEHIND / UNSTABLE / ... (raw enum)
 	// RollupState aggregates the current head's check runs and commit statuses.
@@ -70,6 +71,9 @@ type restPullRequest struct {
 	Head struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
+	Base struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
 	Mergeable      *bool  `json:"mergeable"`
 	MergeableState string `json:"mergeable_state"`
 }
@@ -112,7 +116,7 @@ func FetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 		return nil, err
 	}
 
-	snap := &PRSnapshot{HeadSHA: pr.Head.SHA}
+	snap := &PRSnapshot{HeadSHA: pr.Head.SHA, BaseRef: pr.Base.Ref}
 	seenRuns := make(map[int64]struct{}, len(runs))
 	for _, run := range runs {
 		if run.ID <= 0 || run.Name == "" || run.HeadSHA != snap.HeadSHA {
@@ -150,8 +154,8 @@ func FetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 	if err != nil {
 		return nil, err
 	}
-	if latest.Head.SHA != snap.HeadSHA {
-		return nil, errors.New("ghsnapshot: pull request head changed during fetch")
+	if latest.Head.SHA != snap.HeadSHA || latest.Base.Ref != snap.BaseRef {
+		return nil, errors.New("ghsnapshot: pull request head or target changed during fetch")
 	}
 	snap.Mergeable = "UNKNOWN"
 	if latest.Mergeable != nil {

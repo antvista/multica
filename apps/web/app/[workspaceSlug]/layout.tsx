@@ -11,6 +11,7 @@ import { NoAccessPage } from "@multica/views/workspace/no-access-page";
 import { MulticaIcon } from "@multica/ui/components/common/multica-icon";
 import { useWorkspaceSeen } from "@multica/views/workspace/use-workspace-seen";
 import { workspaceSlugFromPathname } from "@/lib/workspace-slug-from-pathname";
+import { PageLoadError } from "@/components/page-load-error";
 
 export default function WorkspaceLayout({
   children,
@@ -22,6 +23,8 @@ export default function WorkspaceLayout({
   const { workspaceSlug } = use(params);
   const user = useAuthStore((s) => s.user);
   const isAuthLoading = useAuthStore((s) => s.isLoading);
+  const authStatus = useAuthStore((s) => s.status);
+  const retryAuthentication = useAuthStore((s) => s.retryAuthentication);
   const router = useRouter();
   const pathname = usePathname();
 
@@ -48,7 +51,7 @@ export default function WorkspaceLayout({
   // Resolve workspace by slug through the shared workspace-list query. A
   // warm auth bootstrap reuses its cache; a cold route fetches it directly.
   // Keep it disabled until identity has been verified.
-  const { data: workspace } = useQuery({
+  const { data: workspace, isError, isFetching, refetch } = useQuery({
     ...workspaceBySlugOptions(workspaceSlug),
     enabled: !!user,
   });
@@ -82,14 +85,28 @@ export default function WorkspaceLayout({
     </div>
   );
 
-  if (isAuthLoading) return loadingIndicator;
+  if (isAuthLoading) {
+    if (authStatus === "recovering") {
+      return <div className="flex h-svh"><PageLoadError onRetry={retryAuthentication} /></div>;
+    }
+    return loadingIndicator;
+  }
   // Don't render children until workspace is resolved. useWorkspaceId()
   // throws when the list hasn't populated or the slug is unknown — gating
   // here makes that invariant hold for every descendant.
   // The selector returns undefined until the list has resolved, including
   // after an initial request failure. It returns null only when an
   // authoritative list does not contain this slug.
-  if (workspace === undefined) return loadingIndicator;
+  if (workspace === undefined) {
+    if (isError && user) {
+      return (
+        <div className="flex h-svh">
+          <PageLoadError onRetry={() => { void refetch(); }} pending={isFetching} />
+        </div>
+      );
+    }
+    return loadingIndicator;
+  }
   if (workspace === null) {
     // If we've resolved this slug before in this session, it was just
     // removed from our list (deleted/left/evicted). A navigate is almost

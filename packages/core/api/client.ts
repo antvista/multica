@@ -1,4 +1,6 @@
 import type { ZodType } from "zod";
+import type { IssueEvidence, IssueReviewDecision, CreateIssueEvidenceRequest, CreateIssueReviewDecisionRequest, ListIssueEvidenceResponse, ListIssueReviewDecisionsResponse } from "../types/issue-review";
+import { IssueEvidenceSchema, IssueReviewDecisionWriteSchema, ListIssueEvidenceResponseSchema, ListIssueReviewDecisionsResponseSchema } from "./issue-review-schema";
 import { AgentRuntimeSchema, EMPTY_RUNTIME } from "../runtimes/schema";
 import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup, SystemWakeup, WakeupRun, WorkspaceSystemWakeup } from "../types/issue-wakeup";
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
@@ -1404,6 +1406,30 @@ export class ApiClient {
 
   async disableIssueWakeup(issueId: string, wakeupId: string): Promise<void> {
     await this.fetch(`/api/issues/${encodeURIComponent(issueId)}/wakeups/${encodeURIComponent(wakeupId)}/disable`, { method: "POST" });
+  }
+
+  async listIssueEvidence(wsId: string, issueId: string, signal?: AbortSignal): Promise<ListIssueEvidenceResponse> {
+    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/evidence`, { headers: { "X-Workspace-ID": wsId }, signal });
+    return parseWithFallback(raw, ListIssueEvidenceResponseSchema, { evidence: [] }, { endpoint: "GET /api/issues/:id/evidence" });
+  }
+
+  async createIssueEvidence(wsId: string, issueId: string, input: CreateIssueEvidenceRequest): Promise<IssueEvidence> {
+    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/evidence`, { method: "POST", headers: { "X-Workspace-ID": wsId }, body: JSON.stringify(input) });
+    const evidence = parseWithFallback<IssueEvidence | null>(raw, IssueEvidenceSchema, null, { endpoint: "POST /api/issues/:id/evidence" });
+    if (!evidence) throw new Error("POST /api/issues/:id/evidence returned malformed evidence");
+    return evidence;
+  }
+
+  async listIssueReviewDecisions(wsId: string, issueId: string, signal?: AbortSignal): Promise<ListIssueReviewDecisionsResponse> {
+    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/review-decisions`, { headers: { "X-Workspace-ID": wsId }, signal });
+    return parseWithFallback(raw, ListIssueReviewDecisionsResponseSchema, { decisions: [] }, { endpoint: "GET /api/issues/:id/review-decisions" });
+  }
+
+  async createIssueReviewDecision(wsId: string, issueId: string, input: CreateIssueReviewDecisionRequest): Promise<IssueReviewDecision> {
+    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/review-decisions`, { method: "POST", headers: { "X-Workspace-ID": wsId }, body: JSON.stringify(input) });
+    const decision = parseWithFallback<IssueReviewDecision | null>(raw, IssueReviewDecisionWriteSchema, null, { endpoint: "POST /api/issues/:id/review-decisions" });
+    if (!decision) throw new Error("POST /api/issues/:id/review-decisions returned a malformed decision");
+    return decision;
   }
 
   async getIssue(id: string, options?: { signal?: AbortSignal }): Promise<Issue> {

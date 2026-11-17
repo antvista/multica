@@ -781,6 +781,7 @@ type GithubPullRequest struct {
 	ChecksRollupState   pgtype.Text        `json:"checks_rollup_state"`
 	SnapshotHeadSha     string             `json:"snapshot_head_sha"`
 	SnapshotFetchedAt   pgtype.Timestamptz `json:"snapshot_fetched_at"`
+	BaseRef             pgtype.Text        `json:"base_ref"`
 }
 
 type GithubPullRequestCheckRun struct {
@@ -901,6 +902,7 @@ type IssueEvidence struct {
 	ClientRequestID pgtype.UUID        `json:"client_request_id"`
 	RequestPayload  []byte             `json:"request_payload"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	TargetBranch    pgtype.Text        `json:"target_branch"`
 }
 
 type IssueLabel struct {

@@ -242,6 +242,13 @@ func (m *Manager) process(ctx context.Context, addr address) {
 		}
 	}
 
+	rows, err := m.queries.ListGitHubPRRowsByAddress(ctx, db.ListGitHubPRRowsByAddressParams{
+		InstallationID: addr.InstallationID, RepoOwner: addr.Owner, RepoName: addr.Repo, PrNumber: addr.Number,
+	})
+	if err != nil {
+		slog.Warn("ghsnapshot: list rows failed", "err", err.Error())
+		return
+	}
 	snap, err := m.fetch(ctx, m.client, addr.InstallationID, addr.Owner, addr.Repo, addr.Number)
 	if err != nil {
 		var rl *RateLimitError
@@ -259,21 +266,10 @@ func (m *Manager) process(ctx context.Context, addr address) {
 		return
 	}
 
-	rows, err := m.listGitHubPRRowsByAddress(ctx, db.ListGitHubPRRowsByAddressParams{
-		InstallationID: addr.InstallationID,
-		RepoOwner:      addr.Owner,
-		RepoName:       addr.Repo,
-		PrNumber:       addr.Number,
-	})
-	if err != nil {
-		slog.Warn("ghsnapshot: list rows failed", "err", err.Error())
-		return
-	}
-
 	anyApplied := false
 	anyOpenApplied := false
 	for _, row := range rows {
-		applied, err := m.applySnapshot(ctx, row.ID, snap)
+		applied, err := m.applySnapshot(ctx, row.ID, row.UpdatedAt, snap)
 		if err != nil {
 			slog.Warn("ghsnapshot: apply snapshot failed", "err", err.Error())
 			continue
@@ -407,7 +403,7 @@ func (m *Manager) finish(addr address) {
 // the per-check rows — all in one transaction. Returns applied=false (and
 // writes nothing) when the row's head has advanced past the snapshot's head
 // (acceptance criterion 1).
-func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRSnapshot) (bool, error) {
+func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, expectedUpdatedAt pgtype.Timestamptz, snap *PRSnapshot) (bool, error) {
 	tx, err := m.pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -426,6 +422,8 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 		HeadSha:             snap.HeadSHA,
 		FetchedAt:           tsFromTime(m.now()),
 		PrID:                prID,
+		BaseRef:             textOrNull(snap.BaseRef),
+		ExpectedUpdatedAt:   expectedUpdatedAt,
 	})
 	if err != nil {
 		return false, err

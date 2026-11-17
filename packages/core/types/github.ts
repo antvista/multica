@@ -106,6 +106,8 @@ export interface GitHubPullRequest {
   title: string;
   state: GitHubPullRequestState;
   html_url: string;
+  head_sha?: string;
+  base_ref?: string | null;
   branch: string | null;
   author_login: string | null;
   author_avatar_url: string | null;

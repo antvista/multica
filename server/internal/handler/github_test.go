@@ -206,6 +206,12 @@ func TestIssuePullRequestResponseHidesUnavailableSnapshot(t *testing.T) {
 	// A synchronize webhook moved the row to B while the last stored snapshot
 	// still belongs to A. Old data must not be presented as fresh B data.
 	resp := issuePullRequestRowToResponse(row, true)
+	if resp.HeadSHA != "B" {
+		t.Fatal("must expose current head, not snapshot head")
+	}
+	if githubPullRequestToResponse(db.GithubPullRequest{HeadSha: "B"}, false).HeadSHA != "B" {
+		t.Fatal("bare response must expose current head")
+	}
 	if resp.SnapshotAvailable == nil || *resp.SnapshotAvailable {
 		t.Fatal("mismatched-head snapshot must be marked unavailable")
 	}

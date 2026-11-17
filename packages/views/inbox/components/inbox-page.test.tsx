@@ -630,6 +630,17 @@ describe("InboxPage", () => {
     expect(screen.getByTestId("list").dataset.view).toBe("archived");
   });
 
+  it("prioritizes review evidence over an older merged comment target", () => {
+    reset();
+    layout.width = DESKTOP;
+    listData.active = [item({ type: "review_requested", details: { evidence_id: "evidence-1", comment_id: "older-comment" } })];
+    render(<InboxPage />);
+    fireEvent.click(screen.getByTestId("row"));
+    expect(issueDetailProps.at(-1)).toMatchObject({ highlightEvidenceId: "evidence-1", highlightCommentId: undefined });
+    fireEvent.click(screen.getByTestId("row"));
+    expect(issueDetailProps.at(-1)?.highlightRequestToken).toBe(1);
+  });
+
   it("replays the comment highlight when the already-open row is clicked again", () => {
     // Re-clicking the open notification is an explicit "take me back to that
     // comment". It doesn't remount the detail (same issue key), so the page

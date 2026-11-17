@@ -12,7 +12,7 @@
 -- github_pull_request rows — the same installation can be bound to multiple
 -- workspaces (#4823/#4855), each mirroring its own row. A single API fetch is
 -- applied to every matching row (each guarded by its own head_sha).
-SELECT id, workspace_id, head_sha, state
+SELECT id, workspace_id, head_sha, state, updated_at
 FROM github_pull_request
 WHERE installation_id = $1 AND repo_owner = $2 AND repo_name = $3 AND pr_number = $4;
 
@@ -28,8 +28,10 @@ SET api_mergeable          = sqlc.narg('api_mergeable'),
     checks_rollup_state    = sqlc.narg('checks_rollup_state'),
     snapshot_head_sha      = sqlc.arg('head_sha'),
     snapshot_fetched_at    = sqlc.arg('fetched_at'),
-    updated_at             = now()
-WHERE id = sqlc.arg('pr_id') AND head_sha = sqlc.arg('head_sha');
+    base_ref               = COALESCE(sqlc.narg('base_ref')::text, base_ref),
+    updated_at             = clock_timestamp()
+WHERE id = sqlc.arg('pr_id') AND head_sha = sqlc.arg('head_sha')
+  AND updated_at = sqlc.arg('expected_updated_at')::timestamptz;
 
 -- name: DeleteGitHubPRCheckRuns :exec
 -- First half of the atomic per-check replace. Runs inside the same transaction

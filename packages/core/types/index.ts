@@ -1,6 +1,7 @@
 export type { Issue, IssueStatus, BuiltInIssueStatus, IssuePriority, IssueAssigneeType, IssueMetadata, IssueMetadataValue, IssueReaction, SourceContextAttachment, SourceContextAuthor, SourceContextIssueSnapshot, SourceContextCommentSnapshot, SourceContextSnapshot, SourceContextLimitUsage, SourceContextPreview, SourceContextAuthorState, IssueSourceContext,
   IssueDuplicateOf,
 } from "./issue";
+export type { IssueEvidence, IssueReviewDecision, IssueReviewConclusion, CreateIssueEvidenceRequest, CreateIssueReviewDecisionRequest, ListIssueEvidenceResponse, ListIssueReviewDecisionsResponse } from "./issue-review";
 export type {
   IssueStatusCategory,
   IssueStatusEntry,
