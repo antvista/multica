@@ -233,8 +233,9 @@ check: ## Run typecheck, TS tests, Go tests, and Playwright E2E for the current 
 	$(REQUIRE_ENV)
 	@ENV_FILE="$(ENV_FILE)" bash scripts/check.sh
 
-db-up: ## Start the shared PostgreSQL container used by main and worktrees
-	@$(COMPOSE) up -d postgres
+db-up: ## Ensure the configured PostgreSQL database (POSTGRES_MODE=auto,native,docker)
+	$(REQUIRE_ENV)
+	@bash scripts/ensure-postgres.sh "$(ENV_FILE)"
 
 db-down: ## Stop the shared PostgreSQL container without removing its Docker volume
 	@$(COMPOSE) down
@@ -304,8 +305,7 @@ remove-worktree: ## Drop a linked worktree's database, then remove it (WORKTREE=
 # ---------- Individual commands ----------
 ##@ Individual commands
 
-dev: ## Bootstrap this checkout end-to-end: create env if needed, ensure DB, migrate, start services
-	@bash scripts/dev.sh
+dev: up ## Start the managed environment; alias for up (supports C= and ARGS=)
 
 server: ## Run only the Go server for the current checkout
 	$(REQUIRE_ENV)

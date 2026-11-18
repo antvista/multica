@@ -30,7 +30,8 @@ Multica is a task management platform where people and agents collaborate on iss
 
 Use `Makefile`, workspace `package.json` files, and `pnpm-workspace.yaml` for current commands and versions. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and worktree operations.
 
-- Use the checkout's managed environment: `make up`, `make status`, `make down`. `make down` preserves data; `make destroy` removes the environment and its data.
+- Use the checkout's managed environment: `make up`, `make status`, `make down`. `make dev` is an alias for `make up` and accepts the same `C=` and `ARGS=` options. Direct `bash scripts/dev.sh` also starts the managed environment and forwards CLI options such as `--components`. `make down` preserves data; `make destroy` removes the environment and its data.
+- For a separately managed PostgreSQL service, set `POSTGRES_MODE=native` in the selected env file. Native preflight requires `psql` and Node.js, uses `DATABASE_URL`, and fails without starting Docker. `auto` retains existing startup behavior; `docker` explicitly starts the shared container. `make db-up` follows this mode; `make db-down` remains Docker-only.
 - Worktrees share PostgreSQL but have isolated databases/ports. Use the environment scripts and `.env.worktree`; do not copy the main checkout's `.env` or manually create a database through an assumed PostgreSQL instance.
 - Regenerate sqlc with `make sqlc` after SQL changes.
 - Run the narrowest useful checks while iterating, then broaden when risk warrants it. Report what actually ran and any skipped checks.

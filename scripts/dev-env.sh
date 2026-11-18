@@ -383,12 +383,20 @@ diagnose_database() {
   printf '\n'
   warn "The database the tooling created is not the one the application reaches."
   info "Port ${POSTGRES_PORT:-5432} is served by: ${owner:-nothing}"
-  info "DATABASE_URL: ${DATABASE_URL}"
-  info "If that is a native PostgreSQL, the Docker container never bound the host port."
-  info "Either stop it (brew services stop postgresql@17) or point DATABASE_URL at it."
+  info "POSTGRES_MODE=${POSTGRES_MODE:-auto}"
+  info "Verify DATABASE_URL in the selected env file points to the intended PostgreSQL service."
+  info "For a separately managed PostgreSQL service, use POSTGRES_MODE=native; do not stop it to start Docker."
 }
 
 ensure_database() {
+  case "${POSTGRES_MODE:-auto}" in
+    native|docker)
+      bash "$REPO_ROOT/scripts/ensure-postgres.sh" "$ENV_FILE" "$DATABASE_URL"
+      return
+      ;;
+    auto) ;;
+    *) die "POSTGRES_MODE must be auto, native, or docker." ;;
+  esac
   local admin_url=""
   if command -v psql >/dev/null 2>&1 && [ -n "${DATABASE_URL:-}" ]; then
     admin_url="$(admin_database_url "$DATABASE_URL")"
