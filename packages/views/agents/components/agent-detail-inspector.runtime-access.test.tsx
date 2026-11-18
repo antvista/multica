@@ -8,6 +8,7 @@ import type {
   AgentRuntime,
   RuntimeModelListRequest,
 } from "@multica/core/types";
+import { runtimeModelsKeys } from "@multica/core/runtimes";
 import { renderWithI18n } from "../../test/i18n";
 
 const mockInitiateListModels = vi.hoisted(() => vi.fn());
@@ -115,7 +116,9 @@ describe("AgentDetailInspector runtime access", () => {
     renderInspector(privateRuntime.owner_id);
 
     await waitFor(() => {
-      expect(mockInitiateListModels).toHaveBeenCalledWith(privateRuntime.id);
+      expect(
+        queryClient.getQueryData(runtimeModelsKeys.forRuntime(privateRuntime.id)),
+      ).toMatchObject({ models: [], supported: true, cached: false });
     });
   });
 });
