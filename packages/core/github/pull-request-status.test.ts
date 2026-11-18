@@ -8,6 +8,26 @@ import {
   stripIssueKeyFromTitle,
 } from "./pull-request-status";
 
+it.each(["success", "failure"] as const)("does not trust a %s result from an unavailable target snapshot", (checks_rollup) => {
+  const pr = { state: "open" as const, snapshot_available: false, checks_rollup, merge_state_status: "clean" as const, mergeable: "mergeable" as const, checks_failed: 1, checks_total: 5 };
+  expect(deriveChecksStatus(pr).kind).toBe("unavailable");
+  expect(deriveMergeStatus(pr).kind).toBe("none");
+  expect(derivePullRequestVerdict(pr).kind).toBe("unknown");
+});
+
+it("does not declare an expired successful snapshot ready or passed", () => {
+  const pr = {
+    state: "open" as const,
+    snapshot_available: true,
+    snapshot_stale: true,
+    checks_rollup: "success" as const,
+    merge_state_status: "clean" as const,
+  };
+  expect(deriveChecksStatus(pr).kind).toBe("unavailable");
+  expect(deriveMergeStatus(pr).kind).toBe("none");
+  expect(derivePullRequestVerdict(pr).kind).toBe("unknown");
+});
+
 describe("deriveChecksStatus", () => {
   it("maps a `failure` rollup to failed and carries counts + names", () => {
     expect(

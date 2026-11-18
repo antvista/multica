@@ -146,6 +146,7 @@ func TestListStaleUndecidedGitHubPRsExcludesDecidedAndRotatesCursor(t *testing.T
 		if _, err := pool.Exec(ctx, `
 			UPDATE github_pull_request
 			SET snapshot_head_sha=head_sha, snapshot_fetched_at=$2,
+			    base_ref='main', snapshot_base_ref='main',
 			    api_mergeable=$3, checks_rollup_state=$4
 			WHERE id=$1`,
 			pr.ID, fetchedAt, mergeable, rollup); err != nil {
@@ -218,6 +219,47 @@ func TestListStaleUndecidedGitHubPRsExcludesDecidedAndRotatesCursor(t *testing.T
 	}
 	if len(second) != 1 || second[0].RepoName != "newer" {
 		t.Fatalf("second bounded sweep = %+v, want next address", second)
+	}
+}
+
+func TestStaleSweepIncludesUnboundDecidedSnapshots(t *testing.T) {
+	pool := testDBPool(t)
+	q := db.New(pool)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, snapshotHead, snapshotBase string
+	}{
+		{"legacy", "sha", ""},
+		{"retarget", "sha", "release"},
+		{"old-head", "old", "main"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pr := seedPRAt(t, pool, q, 987655, "unbound-"+randHex(t), 5, "sha")
+			t.Cleanup(func() {
+				_, _ = pool.Exec(ctx, `DELETE FROM github_pull_request WHERE id=$1`, pr.ID)
+			})
+			if _, err := pool.Exec(ctx, `UPDATE github_pull_request
+				SET base_ref='main', snapshot_head_sha=$2, snapshot_base_ref=$3,
+				    snapshot_fetched_at=now()-interval '1 hour',
+				    api_mergeable='MERGEABLE', checks_rollup_state='SUCCESS'
+				WHERE id=$1`, pr.ID, tc.snapshotHead, tc.snapshotBase); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := q.ListStaleUndecidedGitHubPRs(ctx, db.ListStaleUndecidedGitHubPRsParams{
+				OlderThan:           tsFromTime(time.Now().Add(-10 * time.Minute)),
+				AfterInstallationID: pr.InstallationID,
+				AfterRepoOwner:      pr.RepoOwner,
+				AfterRepoName:       pr.RepoName,
+				AfterPrNumber:       pr.PrNumber - 1,
+				MaxRows:             1,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || rows[0].RepoName != pr.RepoName {
+				t.Fatalf("unbound decided snapshot was excluded from refresh: %+v", rows)
+			}
+		})
 	}
 }
 
@@ -300,7 +342,8 @@ func TestConflictWatchedGitHubPRQueries(t *testing.T) {
 		t.Helper()
 		pr := seedPRAt(t, pool, q, installationID, repo, number, fmt.Sprintf("H%d", number))
 		if _, err := pool.Exec(ctx, `UPDATE github_pull_request
-			SET state=$2, snapshot_head_sha=head_sha, snapshot_fetched_at=$3, api_mergeable='MERGEABLE', checks_rollup_state='SUCCESS'
+			SET state=$2, base_ref='main', snapshot_base_ref='main',
+			    snapshot_head_sha=head_sha, snapshot_fetched_at=$3, api_mergeable='MERGEABLE', checks_rollup_state='SUCCESS'
 			WHERE id=$1`, pr.ID, state, fetchedAt); err != nil {
 			t.Fatal(err)
 		}

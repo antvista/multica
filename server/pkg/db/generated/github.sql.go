@@ -116,7 +116,7 @@ func (q *Queries) DeletePendingGitHubInstallation(ctx context.Context, installat
 }
 
 const findGitHubPullRequestByURL = `-- name: FindGitHubPullRequestByURL :one
-SELECT id, workspace_id, installation_id, repo_owner, repo_name, pr_number, title, state, html_url, branch, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, created_at, updated_at, head_sha, mergeable_state, additions, deletions, changed_files, api_mergeable, api_merge_state_status, checks_rollup_state, snapshot_head_sha, snapshot_fetched_at, base_ref FROM github_pull_request
+SELECT id, workspace_id, installation_id, repo_owner, repo_name, pr_number, title, state, html_url, branch, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, created_at, updated_at, head_sha, mergeable_state, additions, deletions, changed_files, api_mergeable, api_merge_state_status, checks_rollup_state, snapshot_head_sha, snapshot_fetched_at, base_ref, snapshot_base_ref FROM github_pull_request
 WHERE workspace_id = $1
   AND lower(rtrim(html_url, '/')) = lower($2::text)
 ORDER BY pr_updated_at DESC
@@ -163,6 +163,7 @@ func (q *Queries) FindGitHubPullRequestByURL(ctx context.Context, arg FindGitHub
 		&i.SnapshotHeadSha,
 		&i.SnapshotFetchedAt,
 		&i.BaseRef,
+		&i.SnapshotBaseRef,
 	)
 	return i, err
 }
@@ -190,7 +191,7 @@ func (q *Queries) GetGitHubInstallationByID(ctx context.Context, id pgtype.UUID)
 }
 
 const getGitHubPullRequest = `-- name: GetGitHubPullRequest :one
-SELECT id, workspace_id, installation_id, repo_owner, repo_name, pr_number, title, state, html_url, branch, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, created_at, updated_at, head_sha, mergeable_state, additions, deletions, changed_files, api_mergeable, api_merge_state_status, checks_rollup_state, snapshot_head_sha, snapshot_fetched_at, base_ref FROM github_pull_request
+SELECT id, workspace_id, installation_id, repo_owner, repo_name, pr_number, title, state, html_url, branch, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, created_at, updated_at, head_sha, mergeable_state, additions, deletions, changed_files, api_mergeable, api_merge_state_status, checks_rollup_state, snapshot_head_sha, snapshot_fetched_at, base_ref, snapshot_base_ref FROM github_pull_request
 WHERE workspace_id = $1 AND repo_owner = $2 AND repo_name = $3 AND pr_number = $4
 `
 
@@ -239,12 +240,13 @@ func (q *Queries) GetGitHubPullRequest(ctx context.Context, arg GetGitHubPullReq
 		&i.SnapshotHeadSha,
 		&i.SnapshotFetchedAt,
 		&i.BaseRef,
+		&i.SnapshotBaseRef,
 	)
 	return i, err
 }
 
 const getGitHubPullRequestInWorkspace = `-- name: GetGitHubPullRequestInWorkspace :one
-SELECT id, workspace_id, installation_id, repo_owner, repo_name, pr_number, title, state, html_url, branch, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, created_at, updated_at, head_sha, mergeable_state, additions, deletions, changed_files, api_mergeable, api_merge_state_status, checks_rollup_state, snapshot_head_sha, snapshot_fetched_at, base_ref FROM github_pull_request
+SELECT id, workspace_id, installation_id, repo_owner, repo_name, pr_number, title, state, html_url, branch, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, created_at, updated_at, head_sha, mergeable_state, additions, deletions, changed_files, api_mergeable, api_merge_state_status, checks_rollup_state, snapshot_head_sha, snapshot_fetched_at, base_ref, snapshot_base_ref FROM github_pull_request
 WHERE id = $1 AND workspace_id = $2
 `
 
@@ -286,6 +288,7 @@ func (q *Queries) GetGitHubPullRequestInWorkspace(ctx context.Context, arg GetGi
 		&i.SnapshotHeadSha,
 		&i.SnapshotFetchedAt,
 		&i.BaseRef,
+		&i.SnapshotBaseRef,
 	)
 	return i, err
 }
@@ -542,6 +545,9 @@ WITH issue_prs AS (
     FROM github_pull_request pr
     JOIN issue_pull_request ipr ON ipr.pull_request_id = pr.id
     WHERE ipr.issue_id = $1
+      AND pr.snapshot_head_sha = pr.head_sha
+      AND pr.base_ref IS NOT NULL AND pr.base_ref <> ''
+      AND pr.snapshot_base_ref = pr.base_ref
 ),
 checks AS (
     SELECT
@@ -572,7 +578,7 @@ SELECT
     pr.pr_updated_at, pr.head_sha, pr.mergeable_state,
     pr.additions, pr.deletions, pr.changed_files,
     pr.api_mergeable, pr.api_merge_state_status, pr.checks_rollup_state,
-    pr.snapshot_head_sha, pr.snapshot_fetched_at,
+    pr.snapshot_head_sha, pr.snapshot_base_ref, pr.snapshot_fetched_at,
     pr.created_at, pr.updated_at,
     COALESCE(ipr.linked_by_type, 'system')::text AS linked_by_type,
     COALESCE(c.total, 0)::bigint   AS checks_total,
@@ -614,6 +620,7 @@ type ListPullRequestsByIssueRow struct {
 	ApiMergeStateStatus pgtype.Text        `json:"api_merge_state_status"`
 	ChecksRollupState   pgtype.Text        `json:"checks_rollup_state"`
 	SnapshotHeadSha     string             `json:"snapshot_head_sha"`
+	SnapshotBaseRef     string             `json:"snapshot_base_ref"`
 	SnapshotFetchedAt   pgtype.Timestamptz `json:"snapshot_fetched_at"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
@@ -671,6 +678,7 @@ func (q *Queries) ListPullRequestsByIssue(ctx context.Context, issueID pgtype.UU
 			&i.ApiMergeStateStatus,
 			&i.ChecksRollupState,
 			&i.SnapshotHeadSha,
+			&i.SnapshotBaseRef,
 			&i.SnapshotFetchedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -792,6 +800,18 @@ ON CONFLICT (workspace_id, repo_owner, repo_name, pr_number) DO UPDATE SET
     closed_at = EXCLUDED.closed_at,
     pr_updated_at = EXCLUDED.pr_updated_at,
     head_sha = EXCLUDED.head_sha,
+    snapshot_head_sha = CASE
+        WHEN github_pull_request.head_sha IS DISTINCT FROM EXCLUDED.head_sha
+          OR github_pull_request.base_ref IS DISTINCT FROM EXCLUDED.base_ref THEN ''
+        ELSE github_pull_request.snapshot_head_sha END,
+    snapshot_base_ref = CASE
+        WHEN github_pull_request.head_sha IS DISTINCT FROM EXCLUDED.head_sha
+          OR github_pull_request.base_ref IS DISTINCT FROM EXCLUDED.base_ref THEN ''
+        ELSE github_pull_request.snapshot_base_ref END,
+    snapshot_fetched_at = CASE
+        WHEN github_pull_request.head_sha IS DISTINCT FROM EXCLUDED.head_sha
+          OR github_pull_request.base_ref IS DISTINCT FROM EXCLUDED.base_ref THEN NULL
+        ELSE github_pull_request.snapshot_fetched_at END,
     mergeable_state = CASE
         WHEN COALESCE($22::boolean, FALSE) THEN NULL
         WHEN EXCLUDED.mergeable_state IS NOT NULL THEN EXCLUDED.mergeable_state
@@ -802,7 +822,7 @@ ON CONFLICT (workspace_id, repo_owner, repo_name, pr_number) DO UPDATE SET
     changed_files = EXCLUDED.changed_files,
     updated_at = now()
 WHERE EXCLUDED.pr_updated_at >= github_pull_request.pr_updated_at
-RETURNING id, workspace_id, installation_id, repo_owner, repo_name, pr_number, title, state, html_url, branch, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, created_at, updated_at, head_sha, mergeable_state, additions, deletions, changed_files, api_mergeable, api_merge_state_status, checks_rollup_state, snapshot_head_sha, snapshot_fetched_at, base_ref
+RETURNING id, workspace_id, installation_id, repo_owner, repo_name, pr_number, title, state, html_url, branch, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, created_at, updated_at, head_sha, mergeable_state, additions, deletions, changed_files, api_mergeable, api_merge_state_status, checks_rollup_state, snapshot_head_sha, snapshot_fetched_at, base_ref, snapshot_base_ref
 `
 
 type UpsertGitHubPullRequestParams struct {
@@ -903,6 +923,7 @@ func (q *Queries) UpsertGitHubPullRequest(ctx context.Context, arg UpsertGitHubP
 		&i.SnapshotHeadSha,
 		&i.SnapshotFetchedAt,
 		&i.BaseRef,
+		&i.SnapshotBaseRef,
 	)
 	return i, err
 }

@@ -193,7 +193,7 @@ func githubInstallationToBroadcast(i db.GithubInstallation) GitHubInstallationRe
 
 func githubPullRequestToResponse(p db.GithubPullRequest, snapshotEnabled bool) GitHubPullRequestResponse {
 	snapshotAvailable := currentGitHubSnapshotAvailable(
-		snapshotEnabled, p.HeadSha, p.SnapshotHeadSha, p.SnapshotFetchedAt,
+		snapshotEnabled, p.HeadSha, p.SnapshotHeadSha, p.SnapshotFetchedAt, p.BaseRef, p.SnapshotBaseRef,
 	)
 	return GitHubPullRequestResponse{
 		ID:                uuidToString(p.ID),
@@ -235,7 +235,7 @@ const prSnapshotStaleThreshold = 30 * time.Minute
 
 func issuePullRequestRowToResponse(p db.ListPullRequestsByIssueRow, snapshotEnabled bool) GitHubPullRequestResponse {
 	snapshotAvailable := currentGitHubSnapshotAvailable(
-		snapshotEnabled, p.HeadSha, p.SnapshotHeadSha, p.SnapshotFetchedAt,
+		snapshotEnabled, p.HeadSha, p.SnapshotHeadSha, p.SnapshotFetchedAt, p.BaseRef, p.SnapshotBaseRef,
 	)
 	stale := false
 	if snapshotAvailable && (p.State == "open" || p.State == "draft") {
@@ -293,8 +293,10 @@ func currentGitHubSnapshotAvailable(
 	headSHA string,
 	snapshotHeadSHA string,
 	fetchedAt pgtype.Timestamptz,
+	baseRef pgtype.Text,
+	snapshotBaseRef string,
 ) bool {
-	return enabled && fetchedAt.Valid && snapshotHeadSHA != "" && snapshotHeadSHA == headSHA
+	return enabled && fetchedAt.Valid && snapshotHeadSHA != "" && snapshotHeadSHA == headSHA && baseRef.Valid && baseRef.String != "" && snapshotBaseRef == baseRef.String
 }
 
 // aggregateChecksConclusion collapses per-PR commit-status counts into a
@@ -998,9 +1000,7 @@ func (h *Handler) ListPullRequestsForIssue(w http.ResponseWriter, r *http.Reques
 		h.PRRefresh.MaybeEnqueueOnView(
 			row.InstallationID, row.RepoOwner, row.RepoName, row.PrNumber,
 			row.SnapshotFetchedAt.Time,
-			row.SnapshotFetchedAt.Valid &&
-				row.SnapshotHeadSha != "" &&
-				row.SnapshotHeadSha == row.HeadSha,
+			currentGitHubSnapshotAvailable(true, row.HeadSha, row.SnapshotHeadSha, row.SnapshotFetchedAt, row.BaseRef, row.SnapshotBaseRef),
 		)
 	}
 	// PRs from token-based providers (Forgejo / Gitea / GitLab) share the same

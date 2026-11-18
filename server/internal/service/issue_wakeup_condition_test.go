@@ -243,7 +243,7 @@ func TestWakeupConditionPRConflictsWakesOnEachNewConflict(t *testing.T) {
 		"repo_owner": "fixture", "repo_name": "conflicts", "pr_number": 7,
 		"title": "PR", "state": "open", "html_url": "https://example.test/pr/7",
 		"pr_created_at": "2026-01-01T00:00:00Z", "pr_updated_at": "2026-01-01T00:00:00Z",
-		"head_sha": "a", "snapshot_head_sha": "a", "api_mergeable": "MERGEABLE",
+		"head_sha": "a", "snapshot_head_sha": "a", "base_ref": "main", "snapshot_base_ref": "main", "api_mergeable": "MERGEABLE",
 	})
 	f.Cleanup(t, "DELETE FROM issue_pull_request WHERE pull_request_id=$1", pr)
 	f.Exec(t, "INSERT INTO issue_pull_request(issue_id,pull_request_id) VALUES($1,$2)", issue, pr)
@@ -318,7 +318,7 @@ func TestWakeupConditionPRConflictsAcrossSeveralPRs(t *testing.T) {
 					"repo_owner": "fixture", "repo_name": repo, "pr_number": number,
 					"title": "PR", "state": "open", "html_url": "https://example.test/" + repo,
 					"pr_created_at": "2026-01-01T00:00:00Z", "pr_updated_at": "2026-01-01T00:00:00Z",
-					"head_sha": "shared-head", "snapshot_head_sha": "shared-head", "api_mergeable": mergeable,
+					"head_sha": "shared-head", "snapshot_head_sha": "shared-head", "base_ref": "main", "snapshot_base_ref": "main", "api_mergeable": mergeable,
 				})
 				f.Cleanup(t, "DELETE FROM issue_pull_request WHERE pull_request_id=$1", pr)
 				f.Exec(t, "INSERT INTO issue_pull_request(issue_id,pull_request_id) VALUES($1,$2)", issue, pr)
@@ -363,7 +363,7 @@ func TestWakeupConditionPRSharedNumberWakesForEachPR(t *testing.T) {
 					"repo_owner": "fixture", "repo_name": repo, "pr_number": 7,
 					"title": "PR", "state": "open", "html_url": "https://example.test/" + repo,
 					"pr_created_at": "2026-01-01T00:00:00Z", "pr_updated_at": "2026-01-01T00:00:00Z",
-					"head_sha": "shared-head", "snapshot_head_sha": "shared-head", "checks_rollup_state": "PENDING",
+					"head_sha": "shared-head", "snapshot_head_sha": "shared-head", "base_ref": "main", "snapshot_base_ref": "main", "checks_rollup_state": "PENDING",
 				})
 				f.Cleanup(t, "DELETE FROM issue_pull_request WHERE pull_request_id=$1", pr)
 				f.Exec(t, "INSERT INTO issue_pull_request(issue_id,pull_request_id) VALUES($1,$2)", issue, pr)
@@ -443,12 +443,13 @@ func TestWakeupConditionPullRequestChecksWaitForNewResult(t *testing.T) {
 	}
 	f.Cleanup(t, "DELETE FROM github_pull_request WHERE id=$1", pr)
 	f.Cleanup(t, "DELETE FROM issue_pull_request WHERE pull_request_id=$1", pr)
+	f.Exec(t, "UPDATE github_pull_request SET head_sha='aaa',base_ref='main',snapshot_base_ref='main' WHERE id=$1", pr)
 	f.Exec(t, "INSERT INTO issue_pull_request(issue_id,pull_request_id) VALUES($1,$2)", issue, pr)
 	w := wakeCreate(t, f, s, issue, WakeupInput{AgentID: agent, Kind: "event", Instruction: "Look at CI",
 		Condition: condition(t, map[string]any{"type": "pull_request", "event": "checks_finished"})})
 	// Finished checks from before registration belong to an older push.
 	wakeTick(t, f, s, w.ID)
-	f.Exec(t, "UPDATE github_pull_request SET snapshot_head_sha='bbb',checks_rollup_state='PENDING' WHERE id=$1", pr)
+	f.Exec(t, "UPDATE github_pull_request SET head_sha='bbb',snapshot_head_sha='bbb',checks_rollup_state='PENDING' WHERE id=$1", pr)
 	wakeTick(t, f, s, w.ID)
 	if n := wakeRuns(t, f, w.ID); n != 0 {
 		t.Fatalf("stale or pending checks started %d runs", n)
@@ -648,7 +649,7 @@ func TestWakeupConditionPRDiagnosticsRecover(t *testing.T) {
 					t.Fatal(err)
 				}
 				assertWaiting(w, errPRSnapshotPending)
-				f.Exec(t, "UPDATE github_pull_request SET snapshot_head_sha='new',checks_rollup_state='PENDING' WHERE id=$1", pr)
+				f.Exec(t, "UPDATE github_pull_request SET head_sha='new',snapshot_head_sha='new',base_ref='main',snapshot_base_ref='main',checks_rollup_state='PENDING' WHERE id=$1", pr)
 			}
 			got := wakeTick(t, f, s, w.ID)
 			if got.LastError.Valid || !got.Enabled || wakeRuns(t, f, w.ID) != 0 {

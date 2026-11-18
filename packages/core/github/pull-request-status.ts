@@ -34,6 +34,7 @@ export type PullRequestChecksStatus =
 
 export interface PullRequestChecksInput {
   snapshot_available?: boolean;
+  snapshot_stale?: boolean;
   checks_rollup?: GitHubPullRequestChecksRollup | null;
   checks_conclusion?: GitHubPullRequestChecksConclusion | null;
   checks_total?: number;
@@ -74,7 +75,7 @@ export function deriveChecksStatus(input: PullRequestChecksInput): PullRequestCh
     return { kind: "pending", passed, total, running };
   }
   if (rollup === "success") {
-    return { kind: "passed", total };
+    return input.snapshot_stale === true ? { kind: "unavailable" } : { kind: "passed", total };
   }
   // Forgejo / Gitea / GitLab and older GitHub backends expose the coarse
   // webhook-derived conclusion rather than a GraphQL rollup. Preserve those
@@ -87,9 +88,11 @@ export function deriveChecksStatus(input: PullRequestChecksInput): PullRequestCh
     return { kind: "pending", passed, total, running };
   }
   if (input.checks_conclusion === "passed") {
-    return { kind: "passed", total };
+    return input.snapshot_stale === true ? { kind: "unavailable" } : { kind: "passed", total };
   }
-  return input.snapshot_available === true ? { kind: "none" } : { kind: "unavailable" };
+  return input.snapshot_available === true && input.snapshot_stale !== true
+    ? { kind: "none" }
+    : { kind: "unavailable" };
 }
 
 // Mergeability
@@ -108,6 +111,7 @@ export type PullRequestMergeStatus =
 
 export interface PullRequestMergeInput {
   snapshot_available?: boolean;
+  snapshot_stale?: boolean;
   mergeable?: GitHubPullRequestMergeable | null;
   merge_state_status?: GitHubPullRequestMergeStateStatus | null;
 }
@@ -129,11 +133,11 @@ export function deriveMergeStatus(input: PullRequestMergeInput): PullRequestMerg
   const mergeState = input.merge_state_status ?? null;
 
   if (mergeable === "conflicting" || mergeState === "dirty") return { kind: "conflicting" };
-  if (mergeState === "clean") return { kind: "ready" };
+  if (mergeState === "clean") return input.snapshot_stale === true ? { kind: "none" } : { kind: "ready" };
   if (mergeState === "blocked") return { kind: "blocked" };
   if (mergeState === "behind") return { kind: "behind" };
   if (mergeState === "unstable") return { kind: "unstable" };
-  if (mergeState === "has_hooks") return { kind: "has_hooks" };
+  if (mergeState === "has_hooks") return input.snapshot_stale === true ? { kind: "none" } : { kind: "has_hooks" };
   return { kind: "none" };
 }
 

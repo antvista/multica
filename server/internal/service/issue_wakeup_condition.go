@@ -19,6 +19,10 @@ import (
 	"github.com/multica-ai/multica/server/pkg/dbid"
 )
 
+func prConditionSnapshotCurrent(head, snapshotHead, base, snapshotBase string) bool {
+	return head != "" && head == snapshotHead && base != "" && base == snapshotBase
+}
+
 // conditionPollInterval bounds how long a platform-evaluated condition can
 // stay satisfied before its rule notices. Same-issue field conditions also
 // subscribe to the matching event, so they usually react on the next tick.
@@ -268,7 +272,7 @@ func (s *IssueWakeupService) evaluateCondition(ctx context.Context, tx pgx.Tx, q
 		// base-branch move). On the same head that keeps the previous verdict,
 		// so a recompute does not read as resolved-then-conflicting again.
 		previous := prConditionKeys(w.ConditionState)
-		rows, err := tx.Query(ctx, `SELECT pr.pr_number,pr.state,COALESCE(pr.snapshot_head_sha,''),COALESCE(pr.checks_rollup_state,''),pr.head_sha,COALESCE(pr.api_mergeable,''),pr.id::text
+		rows, err := tx.Query(ctx, `SELECT pr.pr_number,pr.state,COALESCE(pr.snapshot_head_sha,''),COALESCE(pr.checks_rollup_state,''),pr.head_sha,COALESCE(pr.api_mergeable,''),pr.id::text,COALESCE(pr.base_ref,''),pr.snapshot_base_ref
 			FROM github_pull_request pr JOIN issue_pull_request ipr ON ipr.pull_request_id=pr.id WHERE ipr.issue_id=$1`, w.IssueID)
 		if err != nil {
 			return false, "", nil, err
@@ -278,8 +282,8 @@ func (s *IssueWakeupService) evaluateCondition(ctx context.Context, tx pgx.Tx, q
 		var prs []map[string]any
 		for rows.Next() {
 			var number int32
-			var state, head, checks, currentHead, mergeable, id string
-			if err = rows.Scan(&number, &state, &head, &checks, &currentHead, &mergeable, &id); err != nil {
+			var state, head, checks, currentHead, mergeable, id, base, snapshotBase string
+			if err = rows.Scan(&number, &state, &head, &checks, &currentHead, &mergeable, &id, &base, &snapshotBase); err != nil {
 				rows.Close()
 				return false, "", nil, err
 			}
@@ -294,9 +298,10 @@ func (s *IssueWakeupService) evaluateCondition(ctx context.Context, tx pgx.Tx, q
 				if !githubChecks {
 					continue
 				}
-				missingSnapshot = missingSnapshot || head == ""
-				if head != "" && slices.Contains([]string{"SUCCESS", "FAILURE", "ERROR"}, checks) {
-					keys = append(keys, fmt.Sprintf("%d@%s:%s", number, head, checks))
+				current := prConditionSnapshotCurrent(currentHead, head, base, snapshotBase)
+				missingSnapshot = missingSnapshot || !current
+				if current && slices.Contains([]string{"SUCCESS", "FAILURE", "ERROR"}, checks) {
+					keys = append(keys, fmt.Sprintf("%s@%s:%s:%s", id, head, base, checks))
 					prs = append(prs, map[string]any{"number": number, "head_sha": head, "checks": strings.ToLower(checks)})
 				}
 			case "conflicts":
@@ -304,12 +309,12 @@ func (s *IssueWakeupService) evaluateCondition(ctx context.Context, tx pgx.Tx, q
 					continue
 				}
 				// A verdict for an older head says nothing about the pushed one.
-				if head == "" || head != currentHead {
+				if !prConditionSnapshotCurrent(currentHead, head, base, snapshotBase) {
 					missingSnapshot = true
 					continue
 				}
 				// PR numbers and heads can repeat across repositories (forks).
-				key := fmt.Sprintf("%s@%s:conflicting", id, head)
+				key := fmt.Sprintf("%s@%s:%s:conflicting", id, head, base)
 				if mergeable == "CONFLICTING" || ((mergeable == "UNKNOWN" || mergeable == "") && previous[key] > 0) {
 					keys = append(keys, key)
 					prs = append(prs, map[string]any{"number": number, "head_sha": head, "mergeable": "conflicting"})

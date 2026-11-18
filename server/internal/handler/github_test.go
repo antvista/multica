@@ -231,6 +231,18 @@ func TestIssuePullRequestResponseHidesUnavailableSnapshot(t *testing.T) {
 		t.Fatalf("disabled feature exposed last-known snapshot: %+v", resp)
 	}
 
+	row.BaseRef = pgtype.Text{String: "release", Valid: true}
+	row.SnapshotBaseRef = "main"
+	resp = issuePullRequestRowToResponse(row, true)
+	if resp.SnapshotAvailable == nil || *resp.SnapshotAvailable || resp.Mergeable != nil || resp.ChecksRollup != nil || resp.ChecksFailed != 0 {
+		t.Fatal("same head with different target must hide the prior verdict")
+	}
+	row.SnapshotBaseRef = ""
+	resp = issuePullRequestRowToResponse(row, true)
+	if resp.SnapshotAvailable == nil || *resp.SnapshotAvailable {
+		t.Fatal("unknown snapshot target must be unavailable")
+	}
+	row.SnapshotBaseRef = "release"
 	resp = issuePullRequestRowToResponse(row, true)
 	if resp.SnapshotAvailable == nil || !*resp.SnapshotAvailable {
 		t.Fatal("enabled current-head snapshot must be available")

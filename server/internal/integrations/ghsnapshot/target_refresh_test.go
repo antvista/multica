@@ -74,7 +74,7 @@ func TestSnapshotTargetRefreshAndWebhookRace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if row.BaseRef.String != "main" || calls != 1 {
+	if row.BaseRef.String != "main" || row.SnapshotBaseRef != "main" || calls != 1 {
 		t.Fatal("API did not repair unknown target")
 	}
 	before := row.SnapshotFetchedAt

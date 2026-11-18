@@ -57,11 +57,13 @@ func (tx *prConditionTx) Exec(_ context.Context, sql string, args ...any) (pgcon
 }
 
 func TestWakeupConditionPREvaluation(t *testing.T) {
-	row := func(state, head, checks string) []any { return []any{int32(1), state, head, checks, head, "", "p1"} }
+	row := func(state, head, checks string) []any {
+		return []any{int32(1), state, head, checks, head, "", "p1", "main", "main"}
+	}
 	// conflictRow describes a PR whose snapshot was fetched for snapshotHead
 	// while the PR's current head is "head".
 	conflictRow := func(state, snapshotHead, mergeable string) []any {
-		return []any{int32(1), state, snapshotHead, "", "head", mergeable, "p1"}
+		return []any{int32(1), state, snapshotHead, "", "head", mergeable, "p1", "main", "main"}
 	}
 	for _, tc := range []struct {
 		name, event string
@@ -74,6 +76,8 @@ func TestWakeupConditionPREvaluation(t *testing.T) {
 		{"unlinked", "checks_finished", true, nil, errPRNotLinked, false},
 		{"unlinked merged", "merged", false, nil, errPRNotLinked, false},
 		{"no snapshot", "checks_finished", true, [][]any{row("open", "", "SUCCESS")}, errPRSnapshotPending, false},
+		{"retargeted success", "checks_finished", true, [][]any{{int32(1), "open", "head", "SUCCESS", "head", "", "p1", "release", "main"}}, errPRSnapshotPending, false},
+		{"retargeted conflict", "conflicts", true, [][]any{{int32(1), "open", "head", "", "head", "CONFLICTING", "p1", "release", "main"}}, errPRSnapshotPending, false},
 		{"pending", "checks_finished", true, [][]any{row("open", "head", "PENDING")}, nil, false},
 		{"no checks", "checks_finished", true, [][]any{row("open", "head", "")}, nil, false},
 		{"success", "checks_finished", true, [][]any{row("open", "head", "SUCCESS")}, nil, true},
@@ -142,7 +146,7 @@ func TestWakeupConditionPRConflictsAcrossRecompute(t *testing.T) {
 	tx := &prConditionTx{issue: w.IssueID}
 	q := db.New(tx)
 	snapshot := func(head, mergeable string) [][]any {
-		return [][]any{{int32(1), "open", head, "", head, mergeable, "p1"}}
+		return [][]any{{int32(1), "open", head, "", head, mergeable, "p1", "main", "main"}}
 	}
 	for _, step := range []struct {
 		name, previous string
@@ -150,12 +154,12 @@ func TestWakeupConditionPRConflictsAcrossRecompute(t *testing.T) {
 		wantMet        bool
 		wantState      string
 	}{
-		{"conflict", "", snapshot("a", "CONFLICTING"), true, "pr:p1@a:conflicting"},
-		{"recompute on the same head keeps it", "pr:p1@a:conflicting", snapshot("a", "UNKNOWN"), true, "pr:p1@a:conflicting"},
-		{"resolved", "pr:p1@a:conflicting", snapshot("a", "MERGEABLE"), false, ""},
+		{"conflict", "", snapshot("a", "CONFLICTING"), true, "pr:p1@a:main:conflicting"},
+		{"recompute on the same head keeps it", "pr:p1@a:main:conflicting", snapshot("a", "UNKNOWN"), true, "pr:p1@a:main:conflicting"},
+		{"resolved", "pr:p1@a:main:conflicting", snapshot("a", "MERGEABLE"), false, ""},
 		{"recompute after resolving stays resolved", "", snapshot("a", "UNKNOWN"), false, ""},
-		{"recompute on a new head starts over", "pr:p1@a:conflicting", snapshot("b", "UNKNOWN"), false, ""},
-		{"new head still conflicting", "pr:p1@a:conflicting", snapshot("b", "CONFLICTING"), true, "pr:p1@b:conflicting"},
+		{"recompute on a new head starts over", "pr:p1@a:main:conflicting", snapshot("b", "UNKNOWN"), false, ""},
+		{"new head still conflicting", "pr:p1@a:main:conflicting", snapshot("b", "CONFLICTING"), true, "pr:p1@b:main:conflicting"},
 	} {
 		t.Run(step.name, func(t *testing.T) {
 			tx.prs = step.prs
@@ -189,8 +193,8 @@ func TestWakeupConditionPRDiagnosticPolling(t *testing.T) {
 		want error
 	}{
 		{nil, errPRNotLinked},
-		{[][]any{{int32(1), "open", "", "", "head", "", "p1"}}, errPRSnapshotPending},
-		{[][]any{{int32(1), "open", "head", "PENDING", "head", "MERGEABLE", "p1"}}, nil},
+		{[][]any{{int32(1), "open", "", "", "head", "", "p1", "main", "main"}}, errPRSnapshotPending},
+		{[][]any{{int32(1), "open", "head", "PENDING", "head", "MERGEABLE", "p1", "main", "main"}}, nil},
 	} {
 		tx.prs = step.prs
 		w.LastError = tx.lastError

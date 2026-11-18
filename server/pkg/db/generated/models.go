@@ -782,6 +782,7 @@ type GithubPullRequest struct {
 	SnapshotHeadSha     string             `json:"snapshot_head_sha"`
 	SnapshotFetchedAt   pgtype.Timestamptz `json:"snapshot_fetched_at"`
 	BaseRef             pgtype.Text        `json:"base_ref"`
+	SnapshotBaseRef     string             `json:"snapshot_base_ref"`
 }
 
 type GithubPullRequestCheckRun struct {

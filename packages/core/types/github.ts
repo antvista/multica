@@ -128,7 +128,7 @@ export interface GitHubPullRequest {
    * positive or "no checks" verdict. */
   checks_rollup?: GitHubPullRequestChecksRollup | null;
   /** True only when the GitHub API snapshot feature is enabled and the stored
-   * snapshot belongs to this PR's current head. False means the CI/merge
+   * snapshot belongs to this PR's current head and target branch. False means the CI/merge
    * snapshot region must be hidden; omitted preserves legacy provider output. */
   snapshot_available?: boolean;
   /** Check counts from the snapshot. Older backends omit these; treat absence
