@@ -26,4 +26,10 @@ if [[ "$db_up" != *'bash scripts/ensure-postgres.sh ".env.example"'* ]]; then
   exit 1
 fi
 
-printf 'PASS: managed dev entrypoint and mode-aware db-up\n'
+db_reset="$(make --no-print-directory -n db-reset ENV_FILE=.env.example)"
+if [[ "$db_reset" != *'bash scripts/reset-database.sh ".env.example"'* ]] || [[ "$db_reset" == *'compose exec'* ]]; then
+  printf 'FAIL: db-reset bypassed the mode-aware reset entrypoint:\n%s\n' "$db_reset" >&2
+  exit 1
+fi
+
+printf 'PASS: managed dev entrypoint and mode-aware database targets\n'

@@ -6,6 +6,12 @@ ENV_FILE ?= $(if $(wildcard $(MAIN_ENV_FILE)),$(MAIN_ENV_FILE),$(if $(wildcard $
 
 ifneq ($(wildcard $(ENV_FILE)),)
 include $(ENV_FILE)
+ifeq ($(POSTGRES_MODE),native)
+# Native connection values may use shell quoting; do not export Make's raw values.
+DATABASE_URL := $(shell bash -c 'source "$$1"; printf "%s" "$$DATABASE_URL"' _ "$(ENV_FILE)")
+POSTGRES_USER := $(shell bash -c 'source "$$1"; printf "%s" "$$POSTGRES_USER"' _ "$(ENV_FILE)")
+POSTGRES_PASSWORD := $(shell bash -c 'source "$$1"; printf "%s" "$$POSTGRES_PASSWORD"' _ "$(ENV_FILE)")
+endif
 endif
 
 POSTGRES_DB ?= multica
@@ -246,25 +252,12 @@ db-drop: ## Permanently drop the current env's local database after confirmation
 		if [ "$$status" -eq 2 ]; then exit 0; fi; \
 		exit "$$status"
 
-# Drop + recreate the current env's database, then run all migrations.
-# Use for a clean slate in local dev. Only affects the DB named in
-# ENV_FILE (POSTGRES_DB); the shared postgres container and other
-# worktree DBs are untouched. Refuses to run against a remote host.
-db-reset: ## Drop and recreate the current env's database, then re-run all migrations
+# Reset the selected local database only after the db-drop confirmation and guards.
+db-reset: ## Confirm deletion, recreate the configured local database, then run migrations
 	$(REQUIRE_ENV)
-	@case "$(DATABASE_URL)" in \
-		""|*@localhost:*|*@localhost/*|*@127.0.0.1:*|*@127.0.0.1/*|*@\[::1\]:*|*@\[::1\]/*) ;; \
-		*) echo "Refusing to reset: DATABASE_URL points at a remote host."; exit 1 ;; \
-	esac
-	@bash scripts/ensure-postgres.sh "$(ENV_FILE)"
-	@echo "==> Dropping and recreating database '$(POSTGRES_DB)'..."
-	@$(COMPOSE) exec -T postgres psql -U $(POSTGRES_USER) -d postgres -v ON_ERROR_STOP=1 \
-		-c "DROP DATABASE IF EXISTS \"$(POSTGRES_DB)\" WITH (FORCE);" \
-		-c "CREATE DATABASE \"$(POSTGRES_DB)\";"
-	@echo "==> Running migrations..."
-	cd server && go run ./cmd/migrate up
-	@echo ""
-	@echo "✓ Database '$(POSTGRES_DB)' reset. Run 'make start' to launch the app."
+	@status=0; bash scripts/reset-database.sh "$(ENV_FILE)" || status=$$?; \
+		if [ "$$status" -eq 2 ]; then exit 0; fi; \
+		exit "$$status"
 
 worktree-env: ## Generate .env.worktree with a unique DB name and app ports for this worktree
 	@bash scripts/init-worktree-env.sh .env.worktree
