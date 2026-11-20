@@ -24,6 +24,17 @@ require_contains() {
 stub_dir="$tmp_dir/bin"
 mkdir -p "$stub_dir"
 docker_log="$tmp_dir/docker.log"
+export POSTGRES_MODE=docker
+native_log="$tmp_dir/native.log"
+export NATIVE_DROP_LOG="$native_log"
+cat >"$stub_dir/psql" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$@" >> "$NATIVE_DROP_LOG"
+while IFS= read -r line; do printf '%s\n' "$line" >> "$NATIVE_DROP_LOG"; done
+exit "${FAIL_NATIVE_DROP:-0}"
+STUB
+chmod +x "$stub_dir/psql"
 
 cat >"$stub_dir/docker" <<'STUB'
 #!/usr/bin/env bash
@@ -168,6 +179,50 @@ if [ -e "$worktree" ]; then
 fi
 require_contains "$docker_log" \
   "compose exec -T postgres dropdb --username multica --maintenance-db postgres --if-exists --force -- multica_worktree_456"
+
+native_worktree="$tmp_dir/native-worktree"
+git -C "$repo" worktree add -q -b native-feature "$native_worktree"
+cat >"$native_worktree/.env.worktree" <<'EOF'
+POSTGRES_MODE=native
+POSTGRES_DB=wrong_target
+DATABASE_URL='postgres://native:native-secret@localhost:5544/native_target?sslmode=disable'
+EOF
+cat >"$repo/.env.worktree" <<'EOF'
+POSTGRES_MODE=docker
+POSTGRES_DB=caller_database
+DATABASE_URL=postgres://multica:multica@localhost:5432/caller_database
+EOF
+: >"$native_log"
+: >"$docker_log"
+printf 'n\n' | (cd "$repo" && PATH="$stub_dir:$PATH" DOCKER_LOG="$docker_log" \
+  bash "$root_dir/scripts/remove-worktree.sh" "$native_worktree") >"$output" 2>&1
+[ -d "$native_worktree" ] && [ ! -s "$native_log" ] && [ ! -s "$docker_log" ] ||
+  fail "native cancellation removed the worktree or invoked a client"
+
+if printf 'y\n' | (cd "$repo" && PATH="$stub_dir:$PATH" DOCKER_LOG="$docker_log" FAIL_NATIVE_DROP=1 \
+  bash "$root_dir/scripts/remove-worktree.sh" "$native_worktree") >"$output" 2>&1; then
+  fail "native database failure was accepted"
+fi
+[ -d "$native_worktree" ] && [ ! -s "$docker_log" ] ||
+  fail "native database failure removed worktree or fell back to Docker"
+
+: >"$native_log"
+printf 'dirty\n' >>"$native_worktree/tracked.txt"
+if printf 'y\n' | (cd "$repo" && PATH="$stub_dir:$PATH" DOCKER_LOG="$docker_log" \
+  bash "$root_dir/scripts/remove-worktree.sh" "$native_worktree") >"$output" 2>&1; then
+  fail "dirty native worktree was accepted"
+fi
+[ ! -s "$native_log" ] || fail "dirty native worktree attempted database deletion"
+printf 'base\n' >"$native_worktree/tracked.txt"
+printf 'y\n' | (cd "$repo" && PATH="$stub_dir:$PATH" DOCKER_LOG="$docker_log" \
+  bash "$root_dir/scripts/remove-worktree.sh" "$native_worktree") >"$output" 2>&1
+[ ! -e "$native_worktree" ] || fail "successful native cleanup retained worktree"
+[ ! -s "$docker_log" ] || fail "native cleanup used caller Docker configuration"
+require_contains "$native_log" "postgres://native:native-secret@localhost:5544/postgres?sslmode=disable"
+require_contains "$native_log" "db_name=native_target"
+if grep -Eq 'wrong_target|caller_database|native-secret' "$output"; then
+  fail "native cleanup output exposed credentials or used the wrong target"
+fi
 
 dirty_worktree="$tmp_dir/dirty-worktree"
 git -C "$repo" worktree add -q -b dirty-feature "$dirty_worktree"

@@ -32,4 +32,10 @@ if [[ "$db_reset" != *'bash scripts/reset-database.sh ".env.example"'* ]] || [[ 
   exit 1
 fi
 
+db_restore="$(make --no-print-directory -n db-restore ENV_FILE=.env.example BACKUP=trusted.dump)"
+if [[ "$db_restore" != *'bash scripts/restore-database.sh ".env.example" "trusted.dump" --check'* ]]; then
+  printf 'FAIL: db-restore did not default to file-only validation\n' >&2
+  exit 1
+fi
+
 printf 'PASS: managed dev entrypoint and mode-aware database targets\n'

@@ -259,6 +259,12 @@ db-reset: ## Confirm deletion, recreate the configured local database, then run 
 		if [ "$$status" -eq 2 ]; then exit 0; fi; \
 		exit "$$status"
 
+.PHONY: db-restore
+RESTORE_ACTION ?= --check
+db-restore: ## Check a trusted custom dump; RESTORE_ACTION=--execute requires target-name confirmation
+	$(REQUIRE_ENV)
+	@bash scripts/restore-database.sh "$(ENV_FILE)" "$(BACKUP)" $(RESTORE_ACTION)
+
 worktree-env: ## Generate .env.worktree with a unique DB name and app ports for this worktree
 	@bash scripts/init-worktree-env.sh .env.worktree
 
