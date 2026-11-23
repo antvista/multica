@@ -482,6 +482,65 @@ export class TestApiClient {
     this.createdPropertyIds = [];
   }
 
+  private isolatedReviewUserId: string | null = null;
+  private isolatedReviewWorkspaceId: string | null = null;
+
+  async loginNewReviewAccount(email: string, name: string) {
+    if (!/^e2e-review-[a-f0-9-]+@multica\.ai$/.test(email)) {
+      throw new Error("Invalid isolated review test email");
+    }
+    const client = new pg.Client(DATABASE_URL);
+    await client.connect();
+    try {
+      const existing = await client.query('SELECT id FROM "user" WHERE email=$1', [email]);
+      if (existing.rowCount !== 0) throw new Error("Refusing to reuse an existing review test account");
+    } finally {
+      await client.end();
+    }
+    const auth = await this.login(email, name);
+    if (auth.user?.email !== email || !auth.user?.id) throw new Error("Unexpected review test identity");
+    this.isolatedReviewUserId = auth.user.id;
+    return auth;
+  }
+
+  async createReviewWorkspace(name: string, slug: string) {
+    if (!this.isolatedReviewUserId) throw new Error("Requires a newly created review account");
+    const res = await this.authedFetch("/api/workspaces", {
+      method: "POST",
+      body: JSON.stringify({ name, slug }),
+    });
+    if (!res.ok) throw new Error(`Review workspace creation failed: ${res.status}`);
+    const workspace = (await res.json()) as TestWorkspace;
+    if (workspace.slug !== slug || !workspace.id) throw new Error("Unexpected review workspace identity");
+    this.isolatedReviewWorkspaceId = workspace.id;
+    this.setWorkspaceId(workspace.id);
+    this.setWorkspaceSlug(workspace.slug);
+    return workspace;
+  }
+
+  async cleanupReviewWorkspace() {
+    if (!this.isolatedReviewWorkspaceId) return;
+    const res = await this.authedFetch(`/api/workspaces/${this.isolatedReviewWorkspaceId}`, { method: "DELETE" });
+    if (!res.ok) throw new Error(`Review workspace cleanup failed: ${res.status}`);
+    this.isolatedReviewWorkspaceId = null;
+    this.workspaceId = null;
+    this.workspaceSlug = null;
+  }
+
+  async deleteIsolatedReviewAccount(userId: string) {
+    if (!this.email?.startsWith("e2e-review-") || userId !== this.isolatedReviewUserId || this.isolatedReviewWorkspaceId || (await this.getWorkspaces()).length !== 0) {
+      throw new Error("Refusing account cleanup outside an empty isolated review account");
+    }
+    const client = new pg.Client(DATABASE_URL);
+    await client.connect();
+    try {
+      await client.query('DELETE FROM "user" WHERE id=$1 AND email=$2', [userId, this.email]);
+      await client.query("DELETE FROM verification_code WHERE email=$1", [this.email]);
+    } finally {
+      await client.end();
+    }
+  }
+
   getToken() {
     return this.token;
   }
