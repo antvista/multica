@@ -140,6 +140,13 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"596_issue_evidence_pkey_index":                             "issue_evidence_pkey_uidx",
+	"599_issue_review_decision_pkey_index":                      "issue_review_decision_pkey_uidx",
+	"601_issue_evidence_workspace_issue_sequence_index":         "idx_issue_evidence_workspace_issue_sequence",
+	"602_issue_evidence_request_index":                          "issue_evidence_request_uidx",
+	"603_issue_review_decision_workspace_issue_index":           "idx_issue_review_decision_workspace_issue_created",
+	"604_issue_review_decision_evidence_index":                  "issue_review_decision_evidence_uidx",
+	"605_issue_review_decision_request_index":                   "issue_review_decision_request_uidx",
 	"594_agent_task_process_cleanup_index":                      "idx_agent_task_queue_process_cleanup",
 	"563_search_index_change_changed_at_index":                  "idx_search_index_change_changed_at",
 	"562_search_index_change_workspace_index":                   "idx_search_index_change_workspace_xid",
