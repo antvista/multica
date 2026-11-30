@@ -861,6 +861,15 @@ func (h *Handler) DeleteIssueWorkflow(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "workflow not found")
 		return
 	}
+	if available, err := qtx.WorkflowGraphStorageExists(ctx); err != nil {
+		writeError(w, 500, "failed to check graph storage")
+		return
+	} else if available.Valid && available.Bool {
+		if err := qtx.DeleteWorkflowGraph(ctx, db.DeleteWorkflowGraphParams{WorkspaceID: wsUUID, WorkflowID: idUUID}); err != nil {
+			writeError(w, 500, "failed to delete graph definition")
+			return
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete workflow")
 		return

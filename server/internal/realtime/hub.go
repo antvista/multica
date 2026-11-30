@@ -102,7 +102,7 @@ func loadTrustedProxies() []netip.Prefix {
 		}
 		p, err := netip.ParsePrefix(s)
 		if err != nil {
-			slog.Warn("ws: ignoring invalid trusted proxy CIDR", "value", s, "error", err)
+			slog.Warn("ws: ignoring invalid trusted proxy CIDR")
 			continue
 		}
 		prefixes = append(prefixes, p)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/multica-ai/multica/server/internal/integrations/channel"
 	"github.com/multica-ai/multica/server/internal/integrations/slack"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -77,8 +78,8 @@ func (h *Handler) ListSlackInstallations(w http.ResponseWriter, r *http.Request)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"installations":     out,
-		"configured":        true,
-		"install_supported": true,
+		"configured":        channel.MessagingEnabled(slack.TypeSlack),
+		"install_supported": channel.MessagingEnabled(slack.TypeSlack),
 	})
 }
 
@@ -96,6 +97,10 @@ type RegisterSlackBYORequest struct {
 // at-rest key configured (SlackInstall != nil), NOT the hosted OAuth client
 // credentials — BYO is exactly the path for deployments without a hosted app.
 func (h *Handler) RegisterSlackBYO(w http.ResponseWriter, r *http.Request) {
+	if !channel.MessagingEnabled(slack.TypeSlack) {
+		writeFeatureDisabled(w, "channel_disabled", "this messaging channel is disabled")
+		return
+	}
 	if h.SlackInstall == nil {
 		writeFeatureDisabled(w, "slack_not_configured", "slack integration not enabled")
 		return

@@ -45,15 +45,17 @@ func sanitizeNullBytes(s string) string {
 // --- Response structs ---
 
 type SkillResponse struct {
-	ID          string  `json:"id"`
-	WorkspaceID string  `json:"workspace_id"`
-	Name        string  `json:"name"`
-	Description string  `json:"description"`
-	Content     string  `json:"content"`
-	Config      any     `json:"config"`
-	CreatedBy   *string `json:"created_by"`
-	CreatedAt   string  `json:"created_at"`
-	UpdatedAt   string  `json:"updated_at"`
+	VersioningEnabled  bool    `json:"versioning_enabled"`
+	PublishedVersionID *string `json:"published_version_id"`
+	ID                 string  `json:"id"`
+	WorkspaceID        string  `json:"workspace_id"`
+	Name               string  `json:"name"`
+	Description        string  `json:"description"`
+	Content            string  `json:"content"`
+	Config             any     `json:"config"`
+	CreatedBy          *string `json:"created_by"`
+	CreatedAt          string  `json:"created_at"`
+	UpdatedAt          string  `json:"updated_at"`
 }
 
 // SkillSummaryResponse is the list-endpoint shape: everything SkillResponse
@@ -62,14 +64,18 @@ type SkillResponse struct {
 // links (GH multica-ai/multica#2174). Detail endpoints still return the full
 // SkillResponse with content.
 type SkillSummaryResponse struct {
-	ID          string  `json:"id"`
-	WorkspaceID string  `json:"workspace_id"`
-	Name        string  `json:"name"`
-	Description string  `json:"description"`
-	Config      any     `json:"config"`
-	CreatedBy   *string `json:"created_by"`
-	CreatedAt   string  `json:"created_at"`
-	UpdatedAt   string  `json:"updated_at"`
+	VersioningEnabled  bool    `json:"versioning_enabled"`
+	PublishedVersionID *string `json:"published_version_id"`
+	PinnedVersionID    *string `json:"pinned_version_id"`
+	PinnedVersion      *int32  `json:"pinned_version"`
+	ID                 string  `json:"id"`
+	WorkspaceID        string  `json:"workspace_id"`
+	Name               string  `json:"name"`
+	Description        string  `json:"description"`
+	Config             any     `json:"config"`
+	CreatedBy          *string `json:"created_by"`
+	CreatedAt          string  `json:"created_at"`
+	UpdatedAt          string  `json:"updated_at"`
 	// Enabled is only populated for agent-scoped skill responses. Workspace
 	// skill lists describe the skill itself, so they omit assignment state.
 	Enabled *bool `json:"enabled,omitempty"`
@@ -172,15 +178,17 @@ func writeSkillImportDuplicateConflict(w http.ResponseWriter, existing ExistingS
 
 func skillToResponse(s db.Skill) SkillResponse {
 	return SkillResponse{
-		ID:          uuidToString(s.ID),
-		WorkspaceID: uuidToString(s.WorkspaceID),
-		Name:        s.Name,
-		Description: s.Description,
-		Content:     s.Content,
-		Config:      decodeSkillConfig(s.Config),
-		CreatedBy:   uuidToPtr(s.CreatedBy),
-		CreatedAt:   timestampToString(s.CreatedAt),
-		UpdatedAt:   timestampToString(s.UpdatedAt),
+		VersioningEnabled:  s.VersioningEnabled,
+		PublishedVersionID: uuidToPtr(s.PublishedVersionID),
+		ID:                 uuidToString(s.ID),
+		WorkspaceID:        uuidToString(s.WorkspaceID),
+		Name:               s.Name,
+		Description:        s.Description,
+		Content:            s.Content,
+		Config:             decodeSkillConfig(s.Config),
+		CreatedBy:          uuidToPtr(s.CreatedBy),
+		CreatedAt:          timestampToString(s.CreatedAt),
+		UpdatedAt:          s.UpdatedAt.Time.UTC().Format(time.RFC3339Nano),
 	}
 }
 
@@ -238,7 +246,7 @@ func skillSummaryToResponse(
 		Config:      decodeSkillConfig(config),
 		CreatedBy:   uuidToPtr(createdBy),
 		CreatedAt:   timestampToString(createdAt),
-		UpdatedAt:   timestampToString(updatedAt),
+		UpdatedAt:   updatedAt.Time.UTC().Format(time.RFC3339Nano),
 	}
 }
 
@@ -358,6 +366,8 @@ func (h *Handler) ListSkills(w http.ResponseWriter, r *http.Request) {
 			s.ID, s.WorkspaceID, s.Name, s.Description, s.Config,
 			s.CreatedBy, s.CreatedAt, s.UpdatedAt,
 		)
+		resp[i].VersioningEnabled = s.VersioningEnabled
+		resp[i].PublishedVersionID = uuidToPtr(s.PublishedVersionID)
 		// Own a non-nil slice so JSON is `labels: []` (not `null`/omitted).
 		// append(nil, xs...) keeps a nil header when xs is empty.
 		labels := append([]LabelResponse{}, labelsMap[resp[i].ID]...)
@@ -504,11 +514,11 @@ func (h *Handler) writeSkillMetadata(w http.ResponseWriter, r *http.Request, ski
 		fileResps[i] = skillFileMetadataToResponse(f)
 	}
 
+	summary := skillSummaryToResponse(skill.ID, skill.WorkspaceID, skill.Name, skill.Description, skill.Config, skill.CreatedBy, skill.CreatedAt, skill.UpdatedAt)
+	summary.VersioningEnabled = skill.VersioningEnabled
+	summary.PublishedVersionID = uuidToPtr(skill.PublishedVersionID)
 	writeJSON(w, http.StatusOK, SkillWithFileMetadataResponse{
-		SkillSummaryResponse: skillSummaryToResponse(
-			skill.ID, skill.WorkspaceID, skill.Name, skill.Description,
-			skill.Config, skill.CreatedBy, skill.CreatedAt, skill.UpdatedAt,
-		),
+		SkillSummaryResponse: summary,
 		ContentSize: int64(len(skill.Content)),
 		ContentHash: contentHash(skill.Content),
 		Files:       fileResps,
@@ -628,7 +638,7 @@ func (h *Handler) UpdateSkill(w http.ResponseWriter, r *http.Request) {
 	qtx := h.Queries.WithTx(tx)
 
 	params := db.UpdateSkillParams{
-		ID: parseUUID(id),
+		ID: skill.ID,
 	}
 	if req.Name != nil {
 		params.Name = pgtype.Text{String: sanitizeNullBytes(*req.Name), Valid: true}
@@ -720,6 +730,14 @@ func (h *Handler) DeleteSkill(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	qtx := h.Queries.WithTx(tx)
+	if _, err := qtx.LockSkillForVersion(r.Context(), db.LockSkillForVersionParams{ID: skill.ID, WorkspaceID: skill.WorkspaceID}); err != nil {
+		writeError(w, http.StatusNotFound, "skill not found")
+		return
+	}
+	if err := qtx.DeleteSkillVersions(r.Context(), db.DeleteSkillVersionsParams{SkillID: skill.ID, WorkspaceID: skill.WorkspaceID}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to remove skill versions")
+		return
+	}
 	if err := qtx.DeleteSkillLabelAssignmentsBySkill(r.Context(), skill.ID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to remove skill label assignments")
 		return
@@ -2581,6 +2599,12 @@ func (h *Handler) ListAgentSkills(w http.ResponseWriter, r *http.Request) {
 			s.CreatedBy, s.CreatedAt, s.UpdatedAt,
 		)
 		resp[i].Enabled = &s.Enabled
+		resp[i].VersioningEnabled = s.VersioningEnabled
+		resp[i].PublishedVersionID = uuidToPtr(s.PublishedVersionID)
+		resp[i].PinnedVersionID = uuidToPtr(s.PinnedVersionID)
+		if s.PinnedVersion.Valid {
+			resp[i].PinnedVersion = &s.PinnedVersion.Int32
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -2620,7 +2644,7 @@ func (h *Handler) SetAgentSkills(w http.ResponseWriter, r *http.Request) {
 
 	qtx := h.Queries.WithTx(tx)
 
-	if err := qtx.RemoveAllAgentSkills(r.Context(), agent.ID); err != nil {
+	if err := qtx.RemoveAgentSkillsExcept(r.Context(), db.RemoveAgentSkillsExceptParams{AgentID: agent.ID, SkillIds: skillUUIDs}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to clear agent skills")
 		return
 	}
@@ -2791,6 +2815,12 @@ func (h *Handler) writeUpdatedAgentSkills(w http.ResponseWriter, r *http.Request
 			s.CreatedBy, s.CreatedAt, s.UpdatedAt,
 		)
 		resp[i].Enabled = &s.Enabled
+		resp[i].VersioningEnabled = s.VersioningEnabled
+		resp[i].PublishedVersionID = uuidToPtr(s.PublishedVersionID)
+		resp[i].PinnedVersionID = uuidToPtr(s.PinnedVersionID)
+		if s.PinnedVersion.Valid {
+			resp[i].PinnedVersion = &s.PinnedVersion.Int32
+		}
 	}
 	actorType, actorID := h.resolveActor(r, requestUserID(r), uuidToString(agent.WorkspaceID))
 	h.publish(protocol.EventAgentStatus, uuidToString(agent.WorkspaceID), actorType, actorID, map[string]any{"agent_id": uuidToString(agent.ID), "skills": resp})

@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -17,8 +19,12 @@ import (
 func TestProbeAgentCLIs_QoderResolvesViaLoginShell(t *testing.T) {
 	orig := resolveAgentsViaLoginShell
 	t.Cleanup(func() { resolveAgentsViaLoginShell = orig })
+	path := filepath.Join(t.TempDir(), "qodercli")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	resolveAgentsViaLoginShell = func([]string) map[string]string {
-		return map[string]string{"qodercli": "/fake/npm-global/bin/qodercli"}
+		return map[string]string{"qodercli": path}
 	}
 	resetShellResolveCacheForTest(t)
 
@@ -32,8 +38,8 @@ func TestProbeAgentCLIs_QoderResolvesViaLoginShell(t *testing.T) {
 		t.Fatal("qoder was not discovered via the login-shell fallback; " +
 			"a GUI-launched daemon cannot see a qodercli installed on the interactive shell PATH")
 	}
-	if entry.Path != "/fake/npm-global/bin/qodercli" {
-		t.Errorf("qoder path = %q, want /fake/npm-global/bin/qodercli", entry.Path)
+	if entry.Path != path {
+		t.Errorf("qoder path = %q, want %q", entry.Path, path)
 	}
 	if entry.Command != "qodercli" {
 		t.Errorf("qoder command = %q, want qodercli", entry.Command)
@@ -43,10 +49,17 @@ func TestProbeAgentCLIs_QoderResolvesViaLoginShell(t *testing.T) {
 func TestProbeAgentCLIs_QoderCNResolvesIndependently(t *testing.T) {
 	orig := resolveAgentsViaLoginShell
 	t.Cleanup(func() { resolveAgentsViaLoginShell = orig })
+	dir := t.TempDir()
+	globalPath, cnPath := filepath.Join(dir, "qodercli"), filepath.Join(dir, "qoderclicn")
+	for _, path := range []string{globalPath, cnPath} {
+		if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	resolveAgentsViaLoginShell = func([]string) map[string]string {
 		return map[string]string{
-			"qodercli":   "/fake/bin/qodercli",
-			"qoderclicn": "/fake/bin/qoderclicn",
+			"qodercli":   globalPath,
+			"qoderclicn": cnPath,
 		}
 	}
 	resetShellResolveCacheForTest(t)
@@ -57,8 +70,8 @@ func TestProbeAgentCLIs_QoderCNResolvesIndependently(t *testing.T) {
 	if !ok {
 		t.Fatal("qoderclicn was not discovered via the login-shell fallback")
 	}
-	if entry.Path != "/fake/bin/qoderclicn" {
-		t.Errorf("qoderclicn path = %q, want /fake/bin/qoderclicn", entry.Path)
+	if entry.Path != cnPath {
+		t.Errorf("qoderclicn path = %q, want %q", entry.Path, cnPath)
 	}
 	if entry.Command != "qoderclicn" {
 		t.Errorf("qoderclicn command = %q, want qoderclicn", entry.Command)

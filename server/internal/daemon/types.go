@@ -75,6 +75,9 @@ type ProjectWorkflowData struct {
 // Task represents a claimed task from the server.
 // Agent data (name, skills) is populated by the claim endpoint.
 type Task struct {
+	Attempt                int  `json:"attempt,omitempty"`
+	SkillVersionsSupported bool `json:"skill_versions_supported,omitempty"`
+	SkillSelectionFrozen   bool `json:"skill_selection_frozen,omitempty"`
 	// StartClaimSupported gates retries when talking to older servers.
 	StartClaimSupported  bool                   `json:"start_claim_supported,omitempty"`
 	DispatchedAt         string                 `json:"dispatched_at,omitempty"`
@@ -251,6 +254,8 @@ type DisabledRuntimeSkillData struct {
 
 // SkillData represents a structured skill for task execution.
 type SkillData struct {
+	VersionID   string          `json:"version_id,omitempty"`
+	Version     int             `json:"version,omitempty"`
 	ID          string          `json:"id"`
 	Source      string          `json:"source,omitempty"`
 	Name        string          `json:"name"`
@@ -270,6 +275,8 @@ type SkillFileData struct {
 }
 
 type SkillRefData struct {
+	VersionID   string             `json:"version_id,omitempty"`
+	Version     int                `json:"version,omitempty"`
 	ID          string             `json:"id"`
 	Source      string             `json:"source"`
 	Name        string             `json:"name"`

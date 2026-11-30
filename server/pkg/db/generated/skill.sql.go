@@ -30,7 +30,7 @@ func (q *Queries) AddAgentSkill(ctx context.Context, arg AddAgentSkillParams) er
 const createSkill = `-- name: CreateSkill :one
 INSERT INTO skill (workspace_id, name, description, content, config, created_by)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id
+RETURNING id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id, versioning_enabled, published_version_id
 `
 
 type CreateSkillParams struct {
@@ -63,6 +63,8 @@ func (q *Queries) CreateSkill(ctx context.Context, arg CreateSkillParams) (Skill
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PluginInstallationID,
+		&i.VersioningEnabled,
+		&i.PublishedVersionID,
 	)
 	return i, err
 }
@@ -83,7 +85,11 @@ func (q *Queries) DeleteSkill(ctx context.Context, arg DeleteSkillParams) error 
 }
 
 const deleteSkillFile = `-- name: DeleteSkillFile :exec
-DELETE FROM skill_file WHERE id = $1
+WITH parent AS (
+    UPDATE skill SET updated_at=now()
+    WHERE id=(SELECT skill_id FROM skill_file WHERE id=$1) RETURNING id
+)
+DELETE FROM skill_file USING parent WHERE skill_file.id=$1 AND skill_file.skill_id=parent.id
 `
 
 func (q *Queries) DeleteSkillFile(ctx context.Context, id pgtype.UUID) error {
@@ -92,16 +98,19 @@ func (q *Queries) DeleteSkillFile(ctx context.Context, id pgtype.UUID) error {
 }
 
 const deleteSkillFilesBySkill = `-- name: DeleteSkillFilesBySkill :exec
-DELETE FROM skill_file WHERE skill_id = $1
+WITH parent AS (
+    UPDATE skill SET updated_at=now() WHERE skill.id=$1 RETURNING skill.id
+)
+DELETE FROM skill_file USING parent WHERE skill_file.skill_id=parent.id
 `
 
-func (q *Queries) DeleteSkillFilesBySkill(ctx context.Context, skillID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, deleteSkillFilesBySkill, skillID)
+func (q *Queries) DeleteSkillFilesBySkill(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteSkillFilesBySkill, id)
 	return err
 }
 
 const getSkill = `-- name: GetSkill :one
-SELECT id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id FROM skill
+SELECT id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id, versioning_enabled, published_version_id FROM skill
 WHERE id = $1
 `
 
@@ -119,12 +128,14 @@ func (q *Queries) GetSkill(ctx context.Context, id pgtype.UUID) (Skill, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PluginInstallationID,
+		&i.VersioningEnabled,
+		&i.PublishedVersionID,
 	)
 	return i, err
 }
 
 const getSkillByWorkspaceAndName = `-- name: GetSkillByWorkspaceAndName :one
-SELECT id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id FROM skill
+SELECT id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id, versioning_enabled, published_version_id FROM skill
 WHERE workspace_id = $1 AND name = $2
 `
 
@@ -149,6 +160,8 @@ func (q *Queries) GetSkillByWorkspaceAndName(ctx context.Context, arg GetSkillBy
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PluginInstallationID,
+		&i.VersioningEnabled,
+		&i.PublishedVersionID,
 	)
 	return i, err
 }
@@ -173,7 +186,7 @@ func (q *Queries) GetSkillFile(ctx context.Context, id pgtype.UUID) (SkillFile, 
 }
 
 const getSkillInWorkspace = `-- name: GetSkillInWorkspace :one
-SELECT id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id FROM skill
+SELECT id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id, versioning_enabled, published_version_id FROM skill
 WHERE id = $1 AND workspace_id = $2
 `
 
@@ -196,6 +209,8 @@ func (q *Queries) GetSkillInWorkspace(ctx context.Context, arg GetSkillInWorkspa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PluginInstallationID,
+		&i.VersioningEnabled,
+		&i.PublishedVersionID,
 	)
 	return i, err
 }
@@ -235,23 +250,28 @@ func (q *Queries) ListAgentSkillNamesByAgentIDs(ctx context.Context, agentIds []
 }
 
 const listAgentSkillSummaries = `-- name: ListAgentSkillSummaries :many
-SELECT s.id, s.workspace_id, s.name, s.description, s.config, s.created_by, s.created_at, s.updated_at, ask.enabled
+SELECT s.id, s.workspace_id, s.name, s.description, s.config, s.created_by, s.created_at, s.updated_at, ask.enabled, s.versioning_enabled, s.published_version_id, ask.pinned_version_id, sv.version AS pinned_version
 FROM skill s
 JOIN agent_skill ask ON ask.skill_id = s.id
+LEFT JOIN skill_version sv ON sv.id=ask.pinned_version_id AND sv.skill_id=s.id AND sv.workspace_id=s.workspace_id
 WHERE ask.agent_id = $1
 ORDER BY s.name ASC
 `
 
 type ListAgentSkillSummariesRow struct {
-	ID          pgtype.UUID        `json:"id"`
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	Name        string             `json:"name"`
-	Description string             `json:"description"`
-	Config      []byte             `json:"config"`
-	CreatedBy   pgtype.UUID        `json:"created_by"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	Enabled     bool               `json:"enabled"`
+	ID                 pgtype.UUID        `json:"id"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	Name               string             `json:"name"`
+	Description        string             `json:"description"`
+	Config             []byte             `json:"config"`
+	CreatedBy          pgtype.UUID        `json:"created_by"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	Enabled            bool               `json:"enabled"`
+	VersioningEnabled  bool               `json:"versioning_enabled"`
+	PublishedVersionID pgtype.UUID        `json:"published_version_id"`
+	PinnedVersionID    pgtype.UUID        `json:"pinned_version_id"`
+	PinnedVersion      pgtype.Int4        `json:"pinned_version"`
 }
 
 // Summary variant for the agent skills list endpoint — omits `content` for
@@ -275,6 +295,10 @@ func (q *Queries) ListAgentSkillSummaries(ctx context.Context, agentID pgtype.UU
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Enabled,
+			&i.VersioningEnabled,
+			&i.PublishedVersionID,
+			&i.PinnedVersionID,
+			&i.PinnedVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -288,7 +312,7 @@ func (q *Queries) ListAgentSkillSummaries(ctx context.Context, agentID pgtype.UU
 
 const listAgentSkills = `-- name: ListAgentSkills :many
 
-SELECT s.id, s.workspace_id, s.name, s.description, s.content, s.config, s.created_by, s.created_at, s.updated_at, s.plugin_installation_id FROM skill s
+SELECT s.id, s.workspace_id, s.name, s.description, s.content, s.config, s.created_by, s.created_at, s.updated_at, s.plugin_installation_id, s.versioning_enabled, s.published_version_id FROM skill s
 JOIN agent_skill ask ON ask.skill_id = s.id
 WHERE ask.agent_id = $1 AND ask.enabled = TRUE
 ORDER BY s.name ASC
@@ -315,6 +339,8 @@ func (q *Queries) ListAgentSkills(ctx context.Context, agentID pgtype.UUID) ([]S
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PluginInstallationID,
+			&i.VersioningEnabled,
+			&i.PublishedVersionID,
 		); err != nil {
 			return nil, err
 		}
@@ -327,7 +353,7 @@ func (q *Queries) ListAgentSkills(ctx context.Context, agentID pgtype.UUID) ([]S
 }
 
 const listAgentSkillsByIDs = `-- name: ListAgentSkillsByIDs :many
-SELECT s.id, s.workspace_id, s.name, s.description, s.content, s.config, s.created_by, s.created_at, s.updated_at, s.plugin_installation_id FROM skill s
+SELECT s.id, s.workspace_id, s.name, s.description, s.content, s.config, s.created_by, s.created_at, s.updated_at, s.plugin_installation_id, s.versioning_enabled, s.published_version_id FROM skill s
 JOIN agent_skill ask ON ask.skill_id = s.id
 WHERE ask.agent_id = $1
   AND ask.enabled = TRUE
@@ -366,6 +392,8 @@ func (q *Queries) ListAgentSkillsByIDs(ctx context.Context, arg ListAgentSkillsB
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PluginInstallationID,
+			&i.VersioningEnabled,
+			&i.PublishedVersionID,
 		); err != nil {
 			return nil, err
 		}
@@ -555,21 +583,23 @@ func (q *Queries) ListSkillFilesBySkillIDs(ctx context.Context, skillIds []pgtyp
 }
 
 const listSkillSummariesByWorkspace = `-- name: ListSkillSummariesByWorkspace :many
-SELECT id, workspace_id, name, description, config, created_by, created_at, updated_at
+SELECT id, workspace_id, name, description, config, created_by, created_at, updated_at, versioning_enabled, published_version_id
 FROM skill
 WHERE workspace_id = $1
 ORDER BY name ASC
 `
 
 type ListSkillSummariesByWorkspaceRow struct {
-	ID          pgtype.UUID        `json:"id"`
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	Name        string             `json:"name"`
-	Description string             `json:"description"`
-	Config      []byte             `json:"config"`
-	CreatedBy   pgtype.UUID        `json:"created_by"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	ID                 pgtype.UUID        `json:"id"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	Name               string             `json:"name"`
+	Description        string             `json:"description"`
+	Config             []byte             `json:"config"`
+	CreatedBy          pgtype.UUID        `json:"created_by"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	VersioningEnabled  bool               `json:"versioning_enabled"`
+	PublishedVersionID pgtype.UUID        `json:"published_version_id"`
 }
 
 // Same as ListSkillsByWorkspace but omits the SKILL.md `content` column. Used
@@ -594,6 +624,8 @@ func (q *Queries) ListSkillSummariesByWorkspace(ctx context.Context, workspaceID
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.VersioningEnabled,
+			&i.PublishedVersionID,
 		); err != nil {
 			return nil, err
 		}
@@ -607,7 +639,7 @@ func (q *Queries) ListSkillSummariesByWorkspace(ctx context.Context, workspaceID
 
 const listSkillsByWorkspace = `-- name: ListSkillsByWorkspace :many
 
-SELECT id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id FROM skill
+SELECT id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id, versioning_enabled, published_version_id FROM skill
 WHERE workspace_id = $1
 ORDER BY name ASC
 `
@@ -633,6 +665,8 @@ func (q *Queries) ListSkillsByWorkspace(ctx context.Context, workspaceID pgtype.
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PluginInstallationID,
+			&i.VersioningEnabled,
+			&i.PublishedVersionID,
 		); err != nil {
 			return nil, err
 		}
@@ -696,7 +730,7 @@ UPDATE skill SET
     config = COALESCE($5, config),
     updated_at = now()
 WHERE id = $1
-RETURNING id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id
+RETURNING id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id, versioning_enabled, published_version_id
 `
 
 type UpdateSkillParams struct {
@@ -727,13 +761,18 @@ func (q *Queries) UpdateSkill(ctx context.Context, arg UpdateSkillParams) (Skill
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PluginInstallationID,
+		&i.VersioningEnabled,
+		&i.PublishedVersionID,
 	)
 	return i, err
 }
 
 const upsertSkillFile = `-- name: UpsertSkillFile :one
+WITH parent AS (
+    UPDATE skill SET updated_at=now() WHERE skill.id=$3 RETURNING skill.id
+)
 INSERT INTO skill_file (skill_id, path, content)
-VALUES ($1, $2, $3)
+SELECT parent.id, $1::text, $2::text FROM parent
 ON CONFLICT (skill_id, path) DO UPDATE SET
     content = EXCLUDED.content,
     updated_at = now()
@@ -741,13 +780,14 @@ RETURNING id, skill_id, path, content, created_at, updated_at
 `
 
 type UpsertSkillFileParams struct {
-	SkillID pgtype.UUID `json:"skill_id"`
 	Path    string      `json:"path"`
 	Content string      `json:"content"`
+	SkillID pgtype.UUID `json:"skill_id"`
 }
 
+// File writes acquire the same parent lock as publication, and invalidate draft timestamps.
 func (q *Queries) UpsertSkillFile(ctx context.Context, arg UpsertSkillFileParams) (SkillFile, error) {
-	row := q.db.QueryRow(ctx, upsertSkillFile, arg.SkillID, arg.Path, arg.Content)
+	row := q.db.QueryRow(ctx, upsertSkillFile, arg.Path, arg.Content, arg.SkillID)
 	var i SkillFile
 	err := row.Scan(
 		&i.ID,

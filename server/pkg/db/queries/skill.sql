@@ -10,7 +10,7 @@ ORDER BY name ASC;
 -- by list endpoints (CLI table, web list page) where the body is never read;
 -- shipping it everywhere blew up payload size on workspaces with many skills
 -- and caused 15s CLI timeouts from high-latency regions (GH multica-ai/multica#2174).
-SELECT id, workspace_id, name, description, config, created_by, created_at, updated_at
+SELECT id, workspace_id, name, description, config, created_by, created_at, updated_at, versioning_enabled, published_version_id
 FROM skill
 WHERE workspace_id = $1
 ORDER BY name ASC;
@@ -93,18 +93,29 @@ SELECT * FROM skill_file
 WHERE id = $1;
 
 -- name: UpsertSkillFile :one
+-- File writes acquire the same parent lock as publication, and invalidate draft timestamps.
+WITH parent AS (
+    UPDATE skill SET updated_at=now() WHERE skill.id=sqlc.arg('skill_id') RETURNING skill.id
+)
 INSERT INTO skill_file (skill_id, path, content)
-VALUES ($1, $2, $3)
+SELECT parent.id, sqlc.arg('path')::text, sqlc.arg('content')::text FROM parent
 ON CONFLICT (skill_id, path) DO UPDATE SET
     content = EXCLUDED.content,
     updated_at = now()
 RETURNING *;
 
 -- name: DeleteSkillFile :exec
-DELETE FROM skill_file WHERE id = $1;
+WITH parent AS (
+    UPDATE skill SET updated_at=now()
+    WHERE id=(SELECT skill_id FROM skill_file WHERE id=$1) RETURNING id
+)
+DELETE FROM skill_file USING parent WHERE skill_file.id=$1 AND skill_file.skill_id=parent.id;
 
 -- name: DeleteSkillFilesBySkill :exec
-DELETE FROM skill_file WHERE skill_id = $1;
+WITH parent AS (
+    UPDATE skill SET updated_at=now() WHERE skill.id=$1 RETURNING skill.id
+)
+DELETE FROM skill_file USING parent WHERE skill_file.skill_id=parent.id;
 
 -- Agent-Skill junction
 
@@ -131,9 +142,10 @@ ORDER BY s.name ASC;
 -- name: ListAgentSkillSummaries :many
 -- Summary variant for the agent skills list endpoint — omits `content` for
 -- the same reason as ListSkillSummariesByWorkspace.
-SELECT s.id, s.workspace_id, s.name, s.description, s.config, s.created_by, s.created_at, s.updated_at, ask.enabled
+SELECT s.id, s.workspace_id, s.name, s.description, s.config, s.created_by, s.created_at, s.updated_at, ask.enabled, s.versioning_enabled, s.published_version_id, ask.pinned_version_id, sv.version AS pinned_version
 FROM skill s
 JOIN agent_skill ask ON ask.skill_id = s.id
+LEFT JOIN skill_version sv ON sv.id=ask.pinned_version_id AND sv.skill_id=s.id AND sv.workspace_id=s.workspace_id
 WHERE ask.agent_id = $1
 ORDER BY s.name ASC;
 

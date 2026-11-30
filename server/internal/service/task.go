@@ -3670,6 +3670,9 @@ func (s *TaskService) claimTask(ctx context.Context, agentID, runtimeID pgtype.U
 			outcome = "error_claim"
 			return fmt.Errorf("claim task: %w", err)
 		}
+		if err := s.freezeTaskSkillSelection(ctx, qtx, task, agent); err != nil {
+			return fmt.Errorf("freeze task skill selection: %w", err)
+		}
 
 		// An idle task-owned direct-chat row may already be visible as the
 		// positional queue head. Normal completion reanchors a successor beside
@@ -7090,7 +7093,14 @@ func (s *TaskService) LoadAgentSkills(ctx context.Context, agentID pgtype.UUID) 
 	if len(skills) == 0 {
 		return nil, nil
 	}
-	return s.skillsWithFiles(ctx, skills)
+	loaded, err := s.skillsWithFiles(ctx, skills)
+	if err != nil {
+		return nil, err
+	}
+	if hasVersionedSkills(skills) {
+		return s.applyPublishedSkillSelections(ctx, agentID, loaded)
+	}
+	return loaded, nil
 }
 
 // skillsWithFiles loads the files of every given skill in ONE round trip
@@ -7289,6 +7299,8 @@ func BuildAgentSkillBundles(skills []AgentSkillData) ([]AgentSkillData, []AgentS
 			})
 		}
 		refs = append(refs, AgentSkillRefData{
+			VersionID:   skill.VersionID,
+			Version:     skill.Version,
 			ID:          skill.ID,
 			Source:      skill.Source,
 			Name:        skill.Name,
@@ -7304,6 +7316,8 @@ func BuildAgentSkillBundles(skills []AgentSkillData) ([]AgentSkillData, []AgentS
 
 // AgentSkillData represents a skill for task execution responses.
 type AgentSkillData struct {
+	VersionID   string               `json:"version_id,omitempty"`
+	Version     int32                `json:"version,omitempty"`
 	ID          string               `json:"id"`
 	Source      string               `json:"source,omitempty"`
 	Name        string               `json:"name"`
@@ -7323,6 +7337,8 @@ type AgentSkillFileData struct {
 }
 
 type AgentSkillRefData struct {
+	VersionID   string                  `json:"version_id,omitempty"`
+	Version     int32                   `json:"version,omitempty"`
 	ID          string                  `json:"id"`
 	Source      string                  `json:"source"`
 	Name        string                  `json:"name"`

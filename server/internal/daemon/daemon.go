@@ -431,11 +431,12 @@ type repoCacheBackend interface {
 
 // Daemon is the local agent runtime that polls for and executes tasks.
 type Daemon struct {
-	cfg        Config
-	client     *Client
-	repoCache  repoCacheBackend
-	skillCache *SkillBundleCache
-	logger     *slog.Logger
+	cfg           Config
+	client        *Client
+	repoCache     repoCacheBackend
+	skillCache    *SkillBundleCache
+	logger        *slog.Logger
+	runtimeScanMu sync.Mutex
 
 	// gitCALastErr is the last applyGitCACerts failure, so a persistent one
 	// (e.g. on Windows) is logged once rather than on every repo refresh.
@@ -7050,6 +7051,12 @@ func (d *Daemon) ensureTaskSkillBundles(ctx context.Context, task *Task) error {
 		if !ok {
 			return fmt.Errorf("skill bundle missing after resolve: skill_id=%s source=%s hash=%s", ref.ID, ref.Source, ref.Hash)
 		}
+		if task.SkillSelectionFrozen {
+			if !validateSkillBundle(ref, bundle) {
+				return fmt.Errorf("frozen skill content mismatch: %s", ref.ID)
+			}
+			bundle.VersionID, bundle.Version = ref.VersionID, ref.Version
+		}
 		skills = append(skills, bundle)
 	}
 	task.Agent.Skills = skills
@@ -7081,7 +7088,7 @@ func (d *Daemon) resolveSkillBundle(ctx context.Context, task *Task, ref SkillRe
 	}
 	bundleRef := skillRefFromBundle(bundle)
 	validationRef := bundleRef
-	if ref.Source == skillbundle.SourcePlugin {
+	if task.SkillSelectionFrozen || ref.Source == skillbundle.SourcePlugin {
 		validationRef = ref
 	}
 	if !validateSkillBundle(validationRef, bundle) {
@@ -7509,6 +7516,8 @@ func skillRefFromBundle(bundle SkillData) SkillRefData {
 		fileRefs = append(fileRefs, SkillFileRefData{Path: file.Path, SHA256: file.SHA256, SizeBytes: file.SizeBytes})
 	}
 	return SkillRefData{
+		VersionID: bundle.VersionID,
+		Version:   bundle.Version,
 		ID:        bundle.ID,
 		Source:    bundle.Source,
 		Hash:      manifest.Hash,
@@ -8486,6 +8495,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	}
 	if supplementSupported {
 		taskCapabilities = append(taskCapabilities, protocol.DaemonCapabilityTaskSupplementV1)
+	}
+	if err := d.reportPreparedSkillVersions(prepareCtx, task); err != nil {
+		return TaskResult{}, fmt.Errorf("record prepared skill versions: %w", err)
 	}
 	taskSupplementNegotiated, err := d.client.StartTask(prepareCtx, task, taskCapabilities...)
 	if err != nil {

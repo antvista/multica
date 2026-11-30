@@ -102,10 +102,11 @@ type AgentRuntime struct {
 }
 
 type AgentSkill struct {
-	AgentID   pgtype.UUID        `json:"agent_id"`
-	SkillID   pgtype.UUID        `json:"skill_id"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	Enabled   bool               `json:"enabled"`
+	AgentID         pgtype.UUID        `json:"agent_id"`
+	SkillID         pgtype.UUID        `json:"skill_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	Enabled         bool               `json:"enabled"`
+	PinnedVersionID pgtype.UUID        `json:"pinned_version_id"`
 }
 
 type AgentTaskQueue struct {
@@ -1145,6 +1146,29 @@ type IssueWorkflow struct {
 	OwnerID          pgtype.UUID        `json:"owner_id"`
 }
 
+type IssueWorkflowGraph struct {
+	WorkflowID  pgtype.UUID        `json:"workflow_id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Version     int64              `json:"version"`
+	Definition  []byte             `json:"definition"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type IssueWorkflowGraphRun struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	IssueID         pgtype.UUID        `json:"issue_id"`
+	WorkflowID      pgtype.UUID        `json:"workflow_id"`
+	GraphVersion    int64              `json:"graph_version"`
+	OwnerID         pgtype.UUID        `json:"owner_id"`
+	ClientRequestID pgtype.UUID        `json:"client_request_id"`
+	Revision        int64              `json:"revision"`
+	State           []byte             `json:"state"`
+	Requests        []byte             `json:"requests"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
 type LarkBindingToken struct {
 	TokenHash      string             `json:"token_hash"`
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
@@ -1498,6 +1522,8 @@ type Skill struct {
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
 	PluginInstallationID pgtype.UUID        `json:"plugin_installation_id"`
+	VersioningEnabled    bool               `json:"versioning_enabled"`
+	PublishedVersionID   pgtype.UUID        `json:"published_version_id"`
 }
 
 type SkillFile struct {
@@ -1513,6 +1539,19 @@ type SkillToLabel struct {
 	SkillID   pgtype.UUID        `json:"skill_id"`
 	LabelID   pgtype.UUID        `json:"label_id"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type SkillVersion struct {
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	SkillID           pgtype.UUID        `json:"skill_id"`
+	Version           int32              `json:"version"`
+	RequestID         pgtype.UUID        `json:"request_id"`
+	ExpectedUpdatedAt pgtype.Timestamptz `json:"expected_updated_at"`
+	Snapshot          []byte             `json:"snapshot"`
+	ContentHash       string             `json:"content_hash"`
+	PublishedBy       pgtype.UUID        `json:"published_by"`
+	PublishedAt       pgtype.Timestamptz `json:"published_at"`
 }
 
 type Squad struct {
@@ -1576,6 +1615,23 @@ type TaskMessage struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	OutputTruncated pgtype.Bool        `json:"output_truncated"`
 	CallID          pgtype.Text        `json:"call_id"`
+}
+
+type TaskSkillPreparation struct {
+	ID           pgtype.UUID        `json:"id"`
+	TaskID       pgtype.UUID        `json:"task_id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	Attempt      int32              `json:"attempt"`
+	DispatchedAt pgtype.Timestamptz `json:"dispatched_at"`
+	PreparedAt   pgtype.Timestamptz `json:"prepared_at"`
+	Bundles      []byte             `json:"bundles"`
+}
+
+type TaskSkillSelection struct {
+	TaskID      pgtype.UUID        `json:"task_id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Bundles     []byte             `json:"bundles"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
 type TaskSupplement struct {

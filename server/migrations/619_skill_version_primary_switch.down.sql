@@ -1,0 +1,1 @@
+ALTER TABLE skill_version DROP CONSTRAINT skill_version_primary_v2, ADD CONSTRAINT skill_version_pkey PRIMARY KEY USING INDEX skill_version_primary_restore_idx;

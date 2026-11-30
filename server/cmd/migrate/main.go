@@ -140,6 +140,16 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"610_workflow_graph_unique":                                 "issue_workflow_graph_workflow_uidx",
+	"611_workflow_graph_run_unique":                             "issue_workflow_graph_run_id_uidx",
+	"612_workflow_graph_run_request":                            "issue_workflow_graph_run_request_uidx",
+	"613_workflow_graph_run_active":                             "issue_workflow_graph_run_active_uidx",
+	"615_skill_version_number":                                  "skill_version_number_idx",
+	"616_skill_version_request":                                 "skill_version_request_idx",
+	"617_task_skill_preparation_claim":                          "task_skill_preparation_claim_idx",
+	"618_skill_version_primary_index":                           "skill_version_primary_candidate_idx",
+	"621_task_skill_selection_primary_index":                    "task_skill_selection_primary_candidate_idx",
+	"624_task_skill_preparation_primary_index":                  "task_skill_preparation_primary_candidate_idx",
 	"596_issue_evidence_pkey_index":                             "issue_evidence_pkey_uidx",
 	"599_issue_review_decision_pkey_index":                      "issue_review_decision_pkey_uidx",
 	"601_issue_evidence_workspace_issue_sequence_index":         "idx_issue_evidence_workspace_issue_sequence",
@@ -375,6 +385,9 @@ var concurrentIndexCleanups = map[string]string{
 // the retry, while a bare CREATE would stay wedged on "already exists"; both
 // cases need direction-specific cleanup before the rollback can retry safely.
 var concurrentDownIndexCleanups = map[string]string{
+	"620_skill_version_primary_rollback":                    "skill_version_primary_restore_idx",
+	"623_task_skill_selection_primary_rollback":             "task_skill_selection_primary_restore_idx",
+	"626_task_skill_preparation_primary_rollback":           "task_skill_preparation_primary_restore_idx",
 	"144_drop_agent_task_queue_chat_pending_v1":             "idx_agent_task_queue_chat_pending",
 	"171_drop_legacy_label_namespace_index":                 "issue_label_workspace_name_lower_idx",
 	"256_drop_agent_task_queue_chat_pending_v2":             "idx_agent_task_queue_chat_pending_v2",

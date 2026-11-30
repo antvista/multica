@@ -385,6 +385,8 @@ type TaskCancellationActor struct {
 }
 
 type AgentTaskResponse struct {
+	SkillVersionsSupported   bool                   `json:"skill_versions_supported,omitempty"`
+	SkillSelectionFrozen     bool                   `json:"skill_selection_frozen,omitempty"`
 	StartClaimSupported      bool                   `json:"start_claim_supported,omitempty"`
 	CancelledByCommentChange bool                   `json:"cancelled_by_comment_change,omitempty"`
 	CancelledBy              *TaskCancellationActor `json:"cancelled_by,omitempty"`
@@ -895,7 +897,7 @@ func taskToResponse(t db.AgentTaskQueue, workspaceID string) AgentTaskResponse {
 		WorkspaceID:            workspaceID,
 		Status:                 t.Status,
 		Priority:               t.Priority,
-		DispatchedAt:           timestampToPtr(t.DispatchedAt),
+		DispatchedAt:           preciseTimestampPtr(t.DispatchedAt),
 		StartedAt:              timestampToPtr(t.StartedAt),
 		CompletedAt:            timestampToPtr(t.CompletedAt),
 		Result:                 result,

@@ -325,6 +325,13 @@ func newMainHTTPServer(addr string, handler http.Handler) *http.Server {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--check-config" {
+		if len(os.Args) != 2 {
+			fmt.Fprintln(os.Stderr, "Usage: server --check-config")
+			os.Exit(2)
+		}
+		os.Exit(writeConfigCheck(os.Stdout, os.Getenv))
+	}
 	logger.Init()
 	// Read the opt-out before constructing any telemetry dependency. In the
 	// disabled case no collector or HTTP client is ever created.

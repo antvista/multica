@@ -111,15 +111,23 @@ func clearShareLinksForTestWorkspace(t *testing.T) {
 func createTestUserAndMember(t *testing.T, role string) string {
 	t.Helper()
 	ctx := context.Background()
-	seq := testSeq.Add(1)
+	identity := "sharelink-test-" + uuid.NewString()
 	var userID string
 	if err := testPool.QueryRow(ctx,
 		`INSERT INTO "user" (name, email) VALUES ($1, $2) RETURNING id`,
-		fmt.Sprintf("sharelink-test-%d", seq),
-		fmt.Sprintf("sharelink-test-%d@multica.ai", seq),
+		identity,
+		identity+"@multica.ai",
 	).Scan(&userID); err != nil {
 		t.Fatalf("create share-link test user: %v", err)
 	}
+	t.Cleanup(func() {
+		if _, err := testPool.Exec(context.Background(), `DELETE FROM member WHERE user_id = $1`, parseUUID(userID)); err != nil {
+			t.Errorf("cleanup share-link member: %v", err)
+		}
+		if _, err := testPool.Exec(context.Background(), `DELETE FROM "user" WHERE id = $1`, parseUUID(userID)); err != nil {
+			t.Errorf("cleanup share-link user: %v", err)
+		}
+	})
 	if role != "" {
 		if _, err := testPool.Exec(ctx,
 			`INSERT INTO member (workspace_id, user_id, role) VALUES ($1, $2, $3)`,
@@ -128,10 +136,6 @@ func createTestUserAndMember(t *testing.T, role string) string {
 			t.Fatalf("create share-link test member: %v", err)
 		}
 	}
-	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM member WHERE user_id = $1`, parseUUID(userID))
-		testPool.Exec(context.Background(), `DELETE FROM "user" WHERE id = $1`, parseUUID(userID))
-	})
 	return userID
 }
 

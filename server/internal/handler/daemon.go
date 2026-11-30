@@ -3028,22 +3028,22 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	if agent.SystemKey.String == service.MikaSystemKey {
 		resp.Agent.Instructions = service.ComposeMikaInstructions(agent.Name, agent.Instructions)
 	}
-	if useSkillRefs {
-		_, skillRefs, err := h.TaskService.LoadAgentSkillBundles(r.Context(), task.AgentID, agent.SystemKey.String, legacySkillRedirects)
-		if err != nil {
-			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.rejectClaimSkillLoad(task, err)
+	skills, skillRefs, frozen, err := h.TaskService.LoadTaskSkillBundles(r.Context(), *task, agent, legacySkillRedirects)
+	if err != nil {
+		return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.rejectClaimSkillLoad(task, err)
+	}
+	resp.SkillVersionsSupported = frozen
+	resp.SkillSelectionFrozen = frozen
+	for _, skill := range skills {
+		if skill.Source == skillbundle.SourceBuiltin {
+			builtinSkillCount++
+		} else {
+			agentSkillCount++
 		}
-		agentSkillCount = len(skillRefs)
+	}
+	if useSkillRefs {
 		resp.Agent.SkillRefs = skillRefs
 	} else {
-		skills, err := h.TaskService.LoadAgentSkills(r.Context(), task.AgentID)
-		if err != nil {
-			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.rejectClaimSkillLoad(task, err)
-		}
-		agentSkillCount = len(skills)
-		builtinSkills := h.TaskService.BuiltinSkills(agent.SystemKey.String, legacySkillRedirects)
-		builtinSkillCount = len(builtinSkills)
-		skills = append(skills, builtinSkills...)
 		resp.Agent.Skills = skills
 	}
 	if !claimResponseAgentIdentityMatches(resp) {
@@ -4490,7 +4490,15 @@ func (h *Handler) ResolveTaskSkillBundles(w http.ResponseWriter, r *http.Request
 	// so serving these out of the agent's full bundle set meant reading and
 	// hashing every skill the agent has, once per request, to return one of
 	// them — quadratic in skill count across a cold dispatch.
-	allowed, err := h.TaskService.LoadRequestedAgentSkillBundles(r.Context(), task.AgentID, wanted)
+	frozenBundles, frozen, err := h.TaskService.FrozenTaskSkillBundles(r.Context(), task.ID)
+	allowed := make(map[string]service.AgentSkillData)
+	if err == nil && frozen {
+		for _, bundle := range frozenBundles {
+			allowed[service.AgentSkillBundleKey(bundle.Source, bundle.ID)] = bundle
+		}
+	} else if err == nil {
+		allowed, err = h.TaskService.LoadRequestedAgentSkillBundles(r.Context(), task.AgentID, wanted)
+	}
 	if err != nil {
 		// 5xx, not a partial answer: the daemon's resolve retry can recover a
 		// transient read, and a bundle assembled from a failed read would pass
@@ -4508,7 +4516,7 @@ func (h *Handler) ResolveTaskSkillBundles(w http.ResponseWriter, r *http.Request
 			writeError(w, http.StatusNotFound, "skill bundle not found")
 			return
 		}
-		if ref.Source == skillbundle.SourcePlugin && bundle.Hash != ref.Hash {
+		if (frozen || ref.Source == skillbundle.SourcePlugin) && bundle.Hash != ref.Hash {
 			writeError(w, http.StatusConflict, "pinned plugin skill bundle hash mismatch")
 			return
 		}
