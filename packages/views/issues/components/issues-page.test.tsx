@@ -704,11 +704,10 @@ describe("IssuesPage (shared)", () => {
     mockScope = "all";
   });
 
-  it("shows loading skeletons initially", () => {
-    renderWithQuery(<IssuesPage />);
-    expect(
-      screen.getAllByRole("generic").some((el) => el.getAttribute("data-slot") === "skeleton"),
-    ).toBe(true);
+  it("shows an accessible quiet loading state without fake rows initially", () => {
+    const {container}=renderWithQuery(<IssuesPage />);
+    expect(container.querySelector('[data-page-loading][role="status"][aria-busy="true"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="skeleton"]')).toBeNull();
   });
 
   it("renders issue titles after data loads", async () => {

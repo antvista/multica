@@ -9,6 +9,8 @@ import { DashboardGuard } from "./dashboard-guard";
 import { NavigationProgress } from "./navigation-progress";
 import { WorkspacePresencePrefetch } from "./workspace-presence-prefetch";
 import { GlobalShortcuts } from "./global-shortcuts";
+import { useNavigation } from "../navigation";
+import { productMaterialPage } from "./product-material";
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -26,6 +28,8 @@ export function DashboardLayout({
   searchSlot,
   loadingIndicator,
 }: DashboardLayoutProps) {
+  const navigation = useNavigation();
+  const materialPage = productMaterialPage(navigation.pathname);
   return (
     <DashboardGuard
       loadingFallback={
@@ -38,7 +42,7 @@ export function DashboardLayout({
         <GlobalShortcuts />
         <WorkspacePresencePrefetch />
         <AppSidebar searchSlot={searchSlot} />
-        <SidebarInset className="relative overflow-hidden">
+        <SidebarInset className="relative overflow-hidden" data-product-material={materialPage}>
           <NavigationProgress />
           {children}
           <ModalRegistry />

@@ -222,7 +222,7 @@ export function SquadDetailPage() {
       {/* Two-column grid mirrors agent-detail-page: left inspector (identity +
           properties + leader), right pane with tabs (Members | Instructions).
           Mobile collapses to stacked single column. */}
-      <div className="flex flex-1 min-h-0 flex-col gap-3 overflow-y-auto p-3 md:grid md:grid-cols-[280px_minmax(0,1fr)] md:gap-4 md:overflow-hidden md:p-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+      <div data-page-content className="flex flex-1 min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3 md:grid md:grid-cols-[280px_minmax(0,1fr)] md:gap-4 md:overflow-hidden md:py-6 lg:grid-cols-[320px_minmax(0,1fr)]">
         <SquadDetailInspector
           squad={squad}
           memberCount={members.length}
@@ -303,7 +303,7 @@ function SquadDetailSkeleton() {
       <PageHeader>
         <Skeleton className="h-5 w-48" />
       </PageHeader>
-      <div className="flex flex-1 min-h-0 flex-col gap-3 overflow-y-auto p-3 md:grid md:grid-cols-[280px_minmax(0,1fr)] md:gap-4 md:overflow-hidden md:p-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+      <div data-page-content className="flex flex-1 min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3 md:grid md:grid-cols-[280px_minmax(0,1fr)] md:gap-4 md:overflow-hidden md:py-6 lg:grid-cols-[320px_minmax(0,1fr)]">
         <div className="flex flex-col gap-4 rounded-lg border p-5">
           <Skeleton className="h-16 w-16 rounded-full" />
           <Skeleton className="h-5 w-40" />

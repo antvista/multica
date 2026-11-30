@@ -64,10 +64,10 @@ vi.mock("../../common/actor-issues-panel", () => ({
 const larkListingRef = vi.hoisted(() => ({
   current: { installations: [] as unknown[], configured: false },
 }));
-const slackListingRef = vi.hoisted(() => ({
+const dingtalkListingRef = vi.hoisted(() => ({
   current: { installations: [] as unknown[], configured: false },
 }));
-const telegramListingRef = vi.hoisted(() => ({
+const wecomListingRef = vi.hoisted(() => ({
   current: { installations: [] as unknown[], configured: false },
 }));
 vi.mock("@multica/core/hooks", () => ({
@@ -79,16 +79,16 @@ vi.mock("@multica/core/lark", () => ({
     queryFn: () => Promise.resolve(larkListingRef.current),
   }),
 }));
-vi.mock("@multica/core/slack", () => ({
-  slackInstallationsOptions: () => ({
-    queryKey: ["slack", "installations"],
-    queryFn: () => Promise.resolve(slackListingRef.current),
+vi.mock("@multica/core/dingtalk", () => ({
+  dingtalkInstallationsOptions: () => ({
+    queryKey: ["dingtalk", "installations"],
+    queryFn: () => Promise.resolve(dingtalkListingRef.current),
   }),
 }));
-vi.mock("@multica/core/telegram", () => ({
-  telegramInstallationsOptions: () => ({
-    queryKey: ["telegram", "installations"],
-    queryFn: () => Promise.resolve(telegramListingRef.current),
+vi.mock("@multica/core/wecom", () => ({
+  wecomInstallationsOptions: () => ({
+    queryKey: ["wecom", "installations"],
+    queryFn: () => Promise.resolve(wecomListingRef.current),
   }),
 }));
 
@@ -184,8 +184,8 @@ function openSettings() {
 
 beforeEach(() => {
   larkListingRef.current = { installations: [], configured: false };
-  slackListingRef.current = { installations: [], configured: false };
-  telegramListingRef.current = { installations: [], configured: false };
+  dingtalkListingRef.current = { installations: [], configured: false };
+  wecomListingRef.current = { installations: [], configured: false };
 });
 
 describe("AgentOverviewPane MCP tab visibility", () => {
@@ -235,10 +235,8 @@ describe("AgentOverviewPane Integrations tab visibility", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows the Integrations tab when only Slack is configured (Lark off)", async () => {
-    // Regression: the tab gate must consider Slack too, not just Lark —
-    // a Slack-only deployment was hiding the tab (and its bind entry).
-    slackListingRef.current = { installations: [], configured: true };
+  it("shows the Integrations tab when only DingTalk is configured (Lark off)", async () => {
+    dingtalkListingRef.current = { installations: [], configured: true };
     renderPane([makeRuntime("claude")]);
     openCapabilities();
     expect(
@@ -246,8 +244,8 @@ describe("AgentOverviewPane Integrations tab visibility", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows the Integrations tab when only Telegram is configured", async () => {
-    telegramListingRef.current = { installations: [], configured: true };
+  it("shows the Integrations tab when only WeCom is configured", async () => {
+    wecomListingRef.current = { installations: [], configured: true };
     renderPane([makeRuntime("claude")]);
     openCapabilities();
     expect(

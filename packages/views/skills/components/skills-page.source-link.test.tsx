@@ -177,6 +177,14 @@ beforeEach(() => {
 });
 
 describe("SkillsPage source link vs row navigation", () => {
+  it("uses the shared header and aligns cards to the page gutter without a second rail",async()=>{
+    renderPage(makeAdapter());
+    const header=screen.getByRole("banner");expect(header).toHaveClass("h-12","px-4");expect(header).not.toHaveClass("h-16");
+    fireEvent.click(screen.getByRole("button",{name:"Card view"}));
+    const card=(await screen.findByRole("link",{name:importedSkill.name})).closest("li")!;
+    expect(card.parentElement?.parentElement).toHaveClass("px-4");
+    expect(card.parentElement).not.toHaveClass("max-w-[1440px]");
+  });
   it("opens a skill and its original source from the card view", async () => {
     const adapter = makeAdapter();
     renderPage(adapter);

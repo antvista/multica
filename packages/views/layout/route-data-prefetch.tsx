@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   agentActivity30dOptions,
@@ -21,9 +21,10 @@ import {
   skillListOptions,
   squadListOptions,
 } from "@multica/core/workspace/queries";
-import { RouteDataPrefetchProvider } from "../navigation/route-data-prefetch";
+import { RouteDataPrefetchProvider, RouteNavigationPrepareProvider } from "../navigation/route-data-prefetch";
+import { useReportNavigating, useNavigationIntent } from "../navigation/context";
 
-type WarmRoute = (qc: QueryClient, wsId: string, userId: string | null) => void;
+type WarmRoute = (qc: QueryClient, wsId: string, userId: string | null) => Promise<unknown>;
 
 // Each entry warms what its page holds its first paint on — the list behind
 // the skeleton plus the queries its default sort or columns gate on (Agents'
@@ -31,42 +32,39 @@ type WarmRoute = (qc: QueryClient, wsId: string, userId: string | null) => void;
 // its page just prefetches the wrong keys, so keep them in step.
 // prefetchQuery honours each query's staleTime, so a warm cache costs nothing.
 const ROUTES = {
-  agents: (qc, wsId) => {
-    void qc.prefetchQuery(agentListOptions(wsId));
-    void qc.prefetchQuery(runtimeListOptions(wsId));
-    void qc.prefetchQuery(memberListOptions(wsId));
-    void qc.prefetchQuery(agentRunCounts30dOptions(wsId));
-    void qc.prefetchQuery(agentActivity30dOptions(wsId));
-    void qc.prefetchQuery(agentTaskSnapshotOptions(wsId));
-  },
-  skills: (qc, wsId) => {
-    void qc.prefetchQuery(skillListOptions(wsId));
-    void qc.prefetchQuery(agentListOptions(wsId));
-    void qc.prefetchQuery(memberListOptions(wsId));
-    void qc.prefetchQuery(runtimeListOptions(wsId));
-  },
-  squads: (qc, wsId) => {
-    void qc.prefetchQuery(squadListOptions(wsId));
-    void qc.prefetchQuery(agentListOptions(wsId));
-    void qc.prefetchQuery(memberListOptions(wsId));
-  },
-  autopilots: (qc, wsId) => {
-    void qc.prefetchQuery(autopilotListOptions(wsId));
-  },
-  projects: (qc, wsId, userId) => {
-    void qc.prefetchQuery(projectListOptions(wsId));
-    void qc.prefetchQuery(memberListOptions(wsId));
-    if (userId) void qc.prefetchQuery(pinListOptions(wsId, userId));
-  },
-  runtimes: (qc, wsId) => {
-    void qc.prefetchQuery(runtimeListOptions(wsId));
-    void qc.prefetchQuery(runtimeProfileListOptions(wsId));
-    void qc.prefetchQuery(agentListOptions(wsId));
-    void qc.prefetchQuery(chatSessionsOptions(wsId));
-  },
-  inbox: (qc, wsId) => {
-    void qc.prefetchQuery(inboxListOptions(wsId));
-  },
+  agents: (qc, wsId) => Promise.all([
+    qc.prefetchQuery(agentListOptions(wsId)),
+    qc.prefetchQuery(runtimeListOptions(wsId)),
+    qc.prefetchQuery(memberListOptions(wsId)),
+    qc.prefetchQuery(agentRunCounts30dOptions(wsId)),
+    qc.prefetchQuery(agentActivity30dOptions(wsId)),
+    qc.prefetchQuery(agentTaskSnapshotOptions(wsId)),
+  ]),
+  skills: (qc, wsId) => Promise.all([
+    qc.prefetchQuery(skillListOptions(wsId)),
+    qc.prefetchQuery(agentListOptions(wsId)),
+    qc.prefetchQuery(memberListOptions(wsId)),
+    qc.prefetchQuery(runtimeListOptions(wsId)),
+  ]),
+  squads: (qc, wsId) => Promise.all([
+    qc.prefetchQuery(squadListOptions(wsId)),
+    qc.prefetchQuery(agentListOptions(wsId)),
+    qc.prefetchQuery(memberListOptions(wsId)),
+  ]),
+  autopilots: (qc, wsId) => qc.prefetchQuery(autopilotListOptions(wsId)),
+  projects: (qc, wsId, userId) => Promise.all([
+    qc.prefetchQuery(projectListOptions(wsId)),
+    qc.prefetchQuery(memberListOptions(wsId)),
+    ...(userId ? [qc.prefetchQuery(pinListOptions(wsId, userId))] : []),
+  ]),
+  runtimes: (qc, wsId) => Promise.all([
+    qc.prefetchQuery(runtimeListOptions(wsId)),
+    qc.prefetchQuery(runtimeProfileListOptions(wsId)),
+    qc.prefetchQuery(agentListOptions(wsId)),
+    qc.prefetchQuery(chatSessionsOptions(wsId)),
+    qc.prefetchQuery(memberListOptions(wsId)),
+  ]),
+  inbox: (qc, wsId) => qc.prefetchQuery(inboxListOptions(wsId)),
 } satisfies Record<string, WarmRoute>;
 
 type RouteKey = keyof typeof ROUTES;
@@ -98,6 +96,12 @@ export function RouteDataPrefetch({
 }) {
   const qc = useQueryClient();
   const p = useWorkspacePaths();
+  const generation=useRef(0);
+  const [preparing,setPreparing]=useState(false);
+  useReportNavigating(preparing);
+  const invalidate=useCallback(()=>{generation.current++;setPreparing(false)},[]);
+  useNavigationIntent(invalidate);
+  useEffect(()=>{const counter=generation;counter.current++;setPreparing(false);return()=>{counter.current++}},[wsId,userId]);
 
   const routeByHref = useMemo(
     () =>
@@ -106,6 +110,21 @@ export function RouteDataPrefetch({
       ),
     [p],
   );
+
+  const prepare=useCallback((href:string,commit:()=>void)=>{
+    const current=++generation.current;
+    const path=href.split(/[?#]/)[0]??href;
+    const warm=routeByHref.get(path);
+    if(!wsId||!warm){setPreparing(false);return false}
+    setPreparing(true);
+    let timer:ReturnType<typeof setTimeout>;
+    const limit=new Promise<void>(resolve=>{timer=setTimeout(resolve,8000)});
+    void Promise.race([warm(qc,wsId,userId),limit]).catch(()=>undefined).then(()=>{
+      clearTimeout(timer);if(generation.current!==current)return;
+      setPreparing(false);commit();
+    });
+    return true;
+  },[qc,routeByHref,wsId,userId]);
 
   const prefetch = useCallback(
     (href: string) => {
@@ -131,7 +150,7 @@ export function RouteDataPrefetch({
 
   return (
     <RouteDataPrefetchProvider value={prefetch}>
-      {children}
+      <RouteNavigationPrepareProvider value={prepare}>{children}</RouteNavigationPrepareProvider>
     </RouteDataPrefetchProvider>
   );
 }

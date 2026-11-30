@@ -45,7 +45,22 @@ afterEach(() => {
   createWorkflow.mockReset();
 });
 
+vi.mock("../editor/mermaid-block",()=>({MermaidBlock:({chart,title}:{chart:string;title:string})=><pre aria-label={title}>{chart}</pre>}));
 describe("WorkflowEditorPage", () => {
+  it("shows the native step editor without the added diagram and conditional panels",async()=>{
+    renderEditor();
+    expect(screen.queryByRole("region",{name:"Workflow configuration preview"})).toBeNull();
+    expect(screen.queryByText("Conditional and parallel workflow",{exact:true})).toBeNull();
+    expect(screen.queryByText(/^flowchart /)).toBeNull();
+    expect(stepCard("In Progress")).toBeVisible();
+    await addNewStatus("QA");
+    expect(screen.getByRole("heading",{name:"QA"})).toBeVisible();
+    fireEvent.click(screen.getByRole("radio",{name:/Hand to an agent/}));
+    fireEvent.click(screen.getByRole("button",{name:"Choose an agent"}));
+    fireEvent.click(await screen.findByText("Builder"));
+    expect(stepCard("QA")).toHaveTextContent("Builder");
+    expect(createWorkflow).not.toHaveBeenCalled();
+  });
   it("edits a new status step's handoff before the save (MUL-8118)", async () => {
     createWorkflow.mockResolvedValue({ id: "wf-1" });
     renderEditor();

@@ -101,7 +101,7 @@ describe("DataTable pinned columns", () => {
     const statusCell = screen.getByRole("cell", { name: "In progress" });
 
     expect(titleHeader).toHaveClass(
-      "bg-[color-mix(in_oklab,var(--muted)_30%,var(--background))]",
+      "bg-[var(--table-header)]",
     );
     expect(titleHeader).not.toHaveClass("bg-muted/30", "backdrop-blur");
     expect(titleCell).toHaveClass(

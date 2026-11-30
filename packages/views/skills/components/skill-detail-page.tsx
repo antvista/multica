@@ -32,6 +32,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useTimeAgo } from "../../i18n";
+import { SkillVersionPanel } from "./skill-version-panel";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
 import {
@@ -463,8 +464,8 @@ function OverviewTab({
   const { t } = useT("skills");
 
   return (
-    <div className={cn(PAGE_RAIL, PAGE_GUTTER, "py-4 sm:py-6 md:py-8")}>
-      <div className="w-full max-w-3xl">
+    <div data-page-content className={cn(PAGE_RAIL, PAGE_GUTTER, "py-4 sm:py-6 md:py-8")}>
+      <div className="w-full">
         <section>
           <h2 className="text-title-sm font-medium">{t(($) => $.detail.overview.properties)}</h2>
           <details className="mt-1 text-caption text-muted-foreground">
@@ -1306,17 +1307,22 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
         )}
       >
         {activeView === "overview" ? (
-          <OverviewTab
-            skill={skill}
-            name={name}
-            description={description}
-            canEdit={canEdit}
-            creatorName={creator?.name ?? null}
-            skillAgents={skillAgents}
-            onNameChange={setName}
-            onDescriptionChange={setDescription}
-            onAddToAgents={() => setShowAddToAgents(true)}
-          />
+          <>
+            <OverviewTab
+              skill={skill}
+              name={name}
+              description={description}
+              canEdit={canEdit}
+              creatorName={creator?.name ?? null}
+              skillAgents={skillAgents}
+              onNameChange={setName}
+              onDescriptionChange={setDescription}
+              onAddToAgents={() => setShowAddToAgents(true)}
+            />
+            <div className={cn(PAGE_GUTTER, "pb-8")}>
+              <SkillVersionPanel wsId={wsId} skillId={skill.id} draftUpdatedAt={skill.updated_at} canEdit={canEdit} hasUnsavedChanges={isDirty} saving={saving} />
+            </div>
+          </>
         ) : (
           <FilesTab
             filePaths={filePaths}

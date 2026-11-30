@@ -1,4 +1,32 @@
 {
+  "graph": {
+    "configuration": {"title":"Workflow configuration preview","hint":"Generated automatically from the current steps and handlers. Solid lines show the suggested step order; dashed lines are next/return suggestions. This does not create or execute a graph, or overwrite the independent conditional workflow.","next":"Next suggestion","back":"Return suggestion","invalid":"Fix the workflow configuration before previewing."},
+    "designer": {
+      "diagram": "Execution flow diagram", "configure": "Configure nodes", "node": "Select node", "name": "Node name", "type": "Node type", "next": "Next node", "branches": "Parallel branches", "default_route": "Default route", "path": "Condition field", "operator": "Comparison", "value": "Comparison value JSON", "value_hint": "Use a JSON scalar, e.g. \"high\", 10, true or null. Missing fields do not match; exists tests presence.", "add_condition": "Add condition", "remove_condition": "Remove condition", "add_node": "Add task node", "delete_node": "Remove node", "guide": "Choose a node to configure. Conditions use the first match or the default route. Parallel branches converge at an ALL join. IDs are stable; connect new tasks before saving.", "advanced": "Advanced JSON", "invalid_form": "Resolve the invalid condition value before saving or previewing.", "preview": "Execution preview", "simulate": "Preview route", "mock_results": "Simulated task results JSON", "mock_hint": "Example: {\"build\":{\"output\":{\"ok\":true}},\"review\":{\"error\":\"needs changes\"}}. Omitted tasks wait for a result.", "preview_notice": "Simulation only. No run is created, no issue is changed and no agent or script is executed. Green means simulated success, not actual delivery.", "preview_failed": "Preview failed. Check the graph, input and simulated results. Your input is preserved.", "waiting": "Tasks without a supplied result remain ready; conditions and joins depending on them wait.", "types": {"start":"Start","task":"Task","condition":"Condition","fork":"Parallel fork","join":"ALL join","end":"End"}
+    },
+    "title": "Conditional and parallel workflow",
+    "definition": "Workflow graph JSON",
+    "template": "Use branching template",
+    "save": "Save graph",
+    "saved": "Graph saved",
+    "save_first": "Save the workflow before configuring its graph.",
+    "input": "Run input JSON",
+    "start": "Start graph run",
+    "refresh": "Refresh run",
+    "empty": "No graph runs yet. Configure a graph on the project's workflow first.",
+    "hint": "Conditions select one route; forks activate independent branches; ALL joins wait for every selected branch. Task nodes are advanced manually here. This does not launch agents or change issue status.",
+    "failed": "Could not save or advance the graph. Refresh and check permissions or graph storage; your input is preserved.",
+    "invalid": "Enter a valid JSON object or graph definition.",
+    "output": "Node output JSON",
+    "reason": "Failure reason",
+    "begin": "Begin node",
+    "complete": "Complete node",
+    "fail": "Mark failed",
+    "retry": "Retry failed node",
+    "cancel": "Cancel graph run",
+    "attempt": "Attempt {{count}}",
+    "states": { "pending": "Waiting", "ready": "Ready", "running": "Running", "succeeded": "Succeeded", "failed": "Failed", "skipped": "Skipped", "cancelled": "Cancelled", "active": "Active", "blocked": "Blocked" }
+  },
   "review": {
     "title": "Evidence and review",
     "empty": "No evidence submitted yet.",

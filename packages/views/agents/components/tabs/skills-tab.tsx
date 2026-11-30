@@ -43,6 +43,7 @@ import { Switch } from "@multica/ui/components/ui/switch";
 import { cn } from "@multica/ui/lib/utils";
 import { SkillAddDialog } from "../skill-add-dialog";
 import { useT } from "../../../i18n";
+import { SkillVersionPicker } from "./skill-version-picker";
 
 type SelectedSkill =
   | { kind: "workspace"; id: string }
@@ -199,6 +200,7 @@ export function SkillsTab({
                       </span>
                     </span>
                   </button>
+                  <SkillVersionPicker wsId={wsId} agentId={agent.id} skillId={skill.id} skillName={skill.name} canEdit={canEdit} />
                   {canEdit && (
                     <>
                       {busy ? (

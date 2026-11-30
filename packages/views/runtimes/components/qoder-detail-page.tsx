@@ -37,6 +37,7 @@ import {
 } from "@multica/ui/components/ui/alert-dialog";
 import { cn } from "@multica/ui/lib/utils";
 import { PAGE_GUTTER, PAGE_RAIL } from "../../layout/page-header";
+import { BreadcrumbHeader } from "../../layout/breadcrumb-header";
 import { AppLink, useNavigation } from "../../navigation";
 import { createPathWithParams } from "../../agents/create/squad-param";
 import { useT } from "../../i18n";
@@ -96,7 +97,12 @@ export function QoderDetailPage() {
   const data = connection.data;
   if (connection.isError || data?.available !== true) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+      <div className="flex min-h-0 flex-1 flex-col">
+        <BreadcrumbHeader
+          segments={[{ href: paths.runtimes(), label: t(($) => $.page.title) }]}
+          leaf={<span className="truncate text-foreground">{t(($) => $.qoder.title)}</span>}
+        />
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-16 text-center">
         <AlertCircle aria-hidden="true" className="size-8 text-destructive" />
         <p className="max-w-md text-body">
           {connection.isError
@@ -110,6 +116,7 @@ export function QoderDetailPage() {
         >
           {t(($) => $.detail.all_runtimes)}
         </Button>
+        </div>
       </div>
     );
   }
@@ -242,19 +249,14 @@ function QoderHeader({
       : t(($) => $.qoder.region_global);
   const failing = data.enabled && data.status === "error" && !!data.lastError;
   return (
-    <header className="shrink-0 border-b bg-background pb-5 pt-3">
+    <>
+      <BreadcrumbHeader
+        segments={[{ href: paths.runtimes(), label: t(($) => $.page.title) }]}
+        leaf={<span className="truncate text-foreground">{title}</span>}
+      />
+      <section className="shrink-0 border-b bg-background py-5" data-detail-summary>
       <div className={cn(PAGE_RAIL, PAGE_GUTTER)}>
-        <div className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
-          <AppLink
-            href={paths.runtimes()}
-            className="rounded-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {t(($) => $.page.title)}
-          </AppLink>
-          <span aria-hidden="true">/</span>
-          <span className="truncate text-foreground">{title}</span>
-        </div>
-        <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="flex min-w-0 items-start gap-4">
             <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border bg-card sm:size-14">
               <ProviderLogo provider="qoder_cloud" className="size-6" />
@@ -299,7 +301,8 @@ function QoderHeader({
           )}
         </div>
       </div>
-    </header>
+      </section>
+    </>
   );
 }
 
@@ -557,12 +560,17 @@ export function DisconnectQoderDialog({
 }
 
 function QoderPageSkeleton() {
+  const paths = useWorkspacePaths();
+  const { t } = useT("runtimes");
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b pb-5 pt-3">
+      <BreadcrumbHeader
+        segments={[{ href: paths.runtimes(), label: t(($) => $.page.title) }]}
+        leaf={<Skeleton className="h-4 w-36 max-w-full" />}
+      />
+      <div className="border-b py-5" data-detail-summary>
         <div className={cn(PAGE_RAIL, PAGE_GUTTER)}>
-          <Skeleton className="h-3 w-36" />
-          <div className="mt-4 flex items-start gap-4">
+          <div className="flex items-start gap-4">
             <Skeleton className="size-14 rounded-xl" />
             <div className="flex-1">
               <Skeleton className="h-7 w-64" />

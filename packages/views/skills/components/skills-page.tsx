@@ -64,6 +64,7 @@ import {
   CollectionPageHeaderAction,
   CollectionPageState,
 } from "../../layout/collection-page";
+import { PAGE_GUTTER } from "../../layout/page-header";
 import { canEditSkill } from "../hooks/use-can-edit-skill";
 import { originSourceUrl, readOrigin } from "../lib/origin";
 import { rowMatchesFilters, type SkillRow } from "./skill-list-filter";
@@ -111,8 +112,8 @@ import { docsLocalePrefix } from "../../common/docs-locale";
 // - Container < @2xl (phones, slim split panes): static core set
 //   (name + usedBy), no horizontal scroll, column toggles don't apply.
 const GRID_COLS =
-  "grid-cols-[0.75rem_1rem_minmax(120px,1fr)_var(--lgc-usedby)_1.75rem_0.75rem] " +
-  "@2xl:grid-cols-[0.75rem_1rem_minmax(200px,1fr)_var(--lgc-usedby)_var(--lgc-source)_var(--lgc-creator)_var(--lgc-updated)_var(--lgc-created)_1.75rem_0.75rem]";
+  "grid-cols-[0.25rem_1rem_minmax(120px,1fr)_var(--lgc-usedby)_1.75rem_0.25rem] " +
+  "@2xl:grid-cols-[0.25rem_1rem_minmax(200px,1fr)_var(--lgc-usedby)_var(--lgc-source)_var(--lgc-creator)_var(--lgc-updated)_var(--lgc-created)_1.75rem_0.25rem]";
 
 // h-12 rows. The virtualizer's fixed-size contract: every row renders at
 // exactly this height, which is what lets it skip per-row measurement.
@@ -128,10 +129,10 @@ const COLUMN_WIDTHS: Record<SkillColumnKey, number> = {
   created: 104,
 };
 
-// Fixed tracks (edges 12+12, checkbox 16, name min 200, kebab 28) plus the
+// Fixed tracks (edges 4+4, checkbox 16, name min 200, kebab 28) plus the
 // 9 gap-x-3 gaps between the wide template's 10 tracks (zero-width tracks
-// still carry gaps).
-const FIXED_TRACKS_WIDTH = 268 + 9 * 12;
+// still carry gaps). Edge 4 + gap 12 aligns the checkbox to the 16px gutter.
+const FIXED_TRACKS_WIDTH = 252 + 9 * 12;
 
 function columnTrackVars(
   isVisible: (key: SkillColumnKey) => boolean,
@@ -177,7 +178,6 @@ function PageHeaderBar({
   const { t, i18n } = useT("skills");
   return (
     <CollectionPageHeader
-      className="h-16 bg-card [&_h1]:text-display-sm [&_h1]:font-semibold [&_h1]:tracking-tight"
       icon={SkillIcon}
       title={t(($) => $.page.title)}
       count={totalCount}
@@ -551,7 +551,7 @@ function SkillListHeader({
 function LoadingSkeleton() {
   return (
     <ListGrid
-      className={GRID_COLS}
+      className={`loading-placeholder ${GRID_COLS}`}
       style={columnTrackVars((key) => !DEFAULT_HIDDEN_COLUMNS.includes(key))}
     >
       <ListGridHeader>
@@ -835,7 +835,7 @@ export default function SkillsPage() {
       {supportingQueryDown && (
         <div
           role="status"
-          className="flex shrink-0 items-start gap-2 border-b bg-warning/10 px-6 py-2 text-caption text-muted-foreground"
+          className={cn("flex shrink-0 items-start gap-2 border-b bg-warning/10 py-2 text-caption text-muted-foreground", PAGE_GUTTER)}
         >
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
           <span>{t(($) => $.page.supporting_data_warning)}</span>
@@ -871,19 +871,21 @@ export default function SkillsPage() {
               <LoadingSkeleton />
             </div>
           ) : view === "cards" ? (
-            <div className="min-h-0 flex-1 overflow-auto bg-background px-3 pb-16 pt-4 md:px-6">
+            <div className={cn("min-h-0 flex-1 overflow-auto bg-background pb-16 pt-4", PAGE_GUTTER)} data-page-content>
               {rows.length === 0 ? (
                 <p className="py-16 text-center text-body text-muted-foreground">
                   {t(($) => $.page.no_matches.title)}
                 </p>
               ) : (
-                <ul className="mx-auto grid w-full max-w-[1440px] grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-3">
+                <ul className="grid w-full grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-3">
                   {rows.slice(0, visibleCards).map((row) => {
                     const { skill } = row;
                     const selected = selectedIds.has(skill.id);
                     return (
                       <li
                         key={skill.id}
+                        data-material-part="card"
+                        data-material-selected={selected ? "true" : undefined}
                         className={cn(
                           "group/row flex min-w-0 flex-col gap-3 rounded-xl border border-surface-border bg-card p-4 shadow-[var(--surface-shadow)] transition-colors hover:border-brand/40 focus-within:border-brand/50",
                           selected && "border-brand bg-brand/5 hover:border-brand",
@@ -967,6 +969,7 @@ export default function SkillsPage() {
                 return (
               <ListGridRow
                 key={row.skill.id}
+                data-material-selected={selectedIds.has(row.skill.id) ? "true" : undefined}
                 className={`cursor-pointer ${
                   selectedIds.has(row.skill.id) ? "bg-accent/30" : ""
                 }`}

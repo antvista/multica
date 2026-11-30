@@ -190,6 +190,20 @@ function renderActionsCell(
 describe("runtime list row menu", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("has no quick-test entry for an owned runtime and preserves management actions",()=>{
+    renderActionsCell(makeRow(makeRuntime({owner_id:"user-me",runtime_mode:"local"}),true));
+    fireEvent.click(screen.getByLabelText("Row actions"));expect(screen.queryByText("Quick test")).toBeNull();expect(screen.getByRole("menuitem",{name:"Delete"})).toBeInTheDocument();
+  });
+  it("does not create a test-only menu when deletion is unavailable",()=>{
+    renderActionsCell(makeRow(makeRuntime({owner_id:"user-me",runtime_mode:"local"}),false));expect(screen.queryByLabelText("Row actions")).toBeNull();
+  });
+  it("does not offer testing to an admin who is not the runtime owner",()=>{
+    renderActionsCell(makeRow(makeRuntime({owner_id:"other"}),true));fireEvent.click(screen.getByLabelText("Row actions"));expect(screen.queryByText("Quick test")).toBeNull();
+  });
+  it("does not offer tests for a synthetic pending profile",()=>{
+    renderActionsCell(makeRow(makeRuntime({owner_id:"user-me",id:"pending-runtime-profile:p",metadata:{pending_custom_runtime:true}}),true));fireEvent.click(screen.getByLabelText("Row actions"));expect(screen.queryByText("Quick test")).toBeNull();
+  });
+
   it("renders the kebab menu for an online local runtime (self-healing is no longer hidden)", () => {
     // MUL-3352: hiding the kebab on a self-healing row left owners reading
     // it as a missing permission. The action stays available; the dialog

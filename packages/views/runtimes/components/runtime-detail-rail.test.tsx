@@ -6,6 +6,10 @@ import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../../locales/en/common.json";
 import enRuntimes from "../../locales/en/runtimes.json";
 import { RuntimeDetailPage } from "./runtime-detail-page";
+import { NavigationProvider, type NavigationAdapter } from "../../navigation";
+
+const queryState=vi.hoisted(()=>({isLoading:true}));
+const navigation:NavigationAdapter={push:vi.fn(),replace:vi.fn(),back:vi.fn(),pathname:"/runtimes/rt-1",searchParams:new URLSearchParams(),hash:"",getShareableUrl:path=>path};
 
 // MUL-7107: the loading header used to sit on a bare gutter while the header
 // that replaced it rode the rail, so on a wide window the title jumped inward
@@ -27,7 +31,7 @@ vi.mock("@tanstack/react-query", async () => {
     );
   return {
     ...actual,
-    useQuery: () => ({ data: [], isLoading: true }),
+    useQuery: () => ({ data: [], isLoading: queryState.isLoading }),
     useQueryClient: () => ({ invalidateQueries: vi.fn() }),
   };
 });
@@ -61,13 +65,14 @@ vi.mock("@multica/core/workspace/queries", () => ({
 }));
 
 describe("RuntimeDetailPage loading state", () => {
-  it("puts the loading header on the same rail as the loaded header", () => {
+  it("keeps the summary and body rail below an independent loading navigation bar", () => {
+    queryState.isLoading=true;
     const { container } = render(
       <I18nProvider
         locale="en"
         resources={{ en: { common: enCommon, runtimes: enRuntimes } }}
       >
-        <RuntimeDetailPage runtimeId="rt-1" />
+        <NavigationProvider value={navigation}><RuntimeDetailPage runtimeId="rt-1" /></NavigationProvider>
       </I18nProvider>,
     );
 
@@ -75,8 +80,14 @@ describe("RuntimeDetailPage loading state", () => {
     // Header band and body band; neither may be left on a bare gutter, or the
     // page shifts sideways when loading finishes.
     expect(railed.length).toBeGreaterThanOrEqual(2);
-    expect(container.querySelector(".border-b")).toContainElement(
-      container.querySelector(`.${RAIL_SENTINEL}`) as HTMLElement,
-    );
+    const header=container.querySelector("[data-page-header]");
+    expect(header).toHaveClass("h-12","px-4");
+    expect(header).not.toContainElement(railed[0] as HTMLElement);
+    expect(railed[0]?.parentElement).toBe(header?.nextElementSibling);
+  });
+  it("keeps a shared navigation header when the machine cannot be found",()=>{
+    queryState.isLoading=false;
+    const {container}=render(<I18nProvider locale="en" resources={{en:{common:enCommon,runtimes:enRuntimes}}}><NavigationProvider value={navigation}><RuntimeDetailPage runtimeId="missing-machine" /></NavigationProvider></I18nProvider>);
+    expect(container.querySelector('[data-page-header]')).toHaveClass("h-12","px-4");
   });
 });

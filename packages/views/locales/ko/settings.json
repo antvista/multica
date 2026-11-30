@@ -157,6 +157,7 @@
     "toast_saved": "변경사항을 저장했습니다"
   },
   "preferences": {
+    "palette": {"title":"색상 구성","aurora":"옵시디언 블루","nebula":"미스티 바이올렛","jade":"오션 제이드","hint":"라이트 및 다크 모드와 별도로 이 기기에 저장됩니다."},
     "theme": {
       "title": "테마",
       "light": "라이트",

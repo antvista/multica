@@ -204,7 +204,7 @@ export function ChooseRuntimePage({
       closeIcon
     >
       <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-5 py-8 sm:px-8">
+        <div data-page-content className="w-full px-4 py-8">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h2 className="min-w-0 text-balance text-title font-semibold tracking-tight">
               {t(($) => $.creation_studio.runtime_step.title)}
@@ -273,7 +273,7 @@ export function ChooseRuntimePage({
           </div>
         </div>
       </main>
-      <footer className="flex shrink-0 items-center gap-3 border-t bg-background px-5 py-3">
+      <footer className="flex shrink-0 items-center gap-3 border-t bg-background px-4 py-3">
         <p className="min-w-0 flex-1 truncate text-label text-muted-foreground">
           {summary ? (
             <>

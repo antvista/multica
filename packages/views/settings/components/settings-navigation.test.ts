@@ -6,6 +6,9 @@ const resolve = (search: string) =>
   resolveSettingsLocation(new URLSearchParams(search));
 
 describe("settings location", () => {
+  it.each(["tab=slack", "tab=telegram", "tab=channels&integration=slack", "tab=channels&integration=telegram"])("returns retired %s to the messaging directory", search=>{
+    expect(resolve(search)).toEqual({tab:"channels",section:null,integration:null});
+  });
   it.each([
     ["tab=issue-statuses", { tab: "workflows", section: null, integration: null }],
     ["tab=issue", { tab: "preferences", section: "issue", integration: null }],
@@ -14,7 +17,7 @@ describe("settings location", () => {
     ["tab=lark", { tab: "channels", section: null, integration: "lark" }],
     [
       "tab=integrations&integration=slack",
-      { tab: "channels", section: null, integration: "slack" },
+      { tab: "channels", section: null, integration: null },
     ],
     ["tab=integrations", { tab: "channels", section: null, integration: null }],
     [

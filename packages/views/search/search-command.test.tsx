@@ -1,7 +1,7 @@
 import { act, type ReactNode } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { buildIssueStatusCatalog } from "@multica/core/issue-statuses/queries";
 import { useCommandBarContextStore, type CommandBarContext } from "@multica/core/command-bar";
 import { inboxUnreadSummaryOptions } from "@multica/core/inbox/queries";
@@ -268,7 +268,7 @@ function ChineseI18nWrapper({ children }: { children: ReactNode }) {
 
 const renderSearchWith = async (wrapper: typeof I18nWrapper) => {
   const view = render(<SearchCommand />, { wrapper });
-  await act(async () => { await vi.dynamicImportSettled(); });
+  await act(async () => { await import("./palette-body"); });
   await screen.findByPlaceholderText(PLACEHOLDER);
   return view;
 };
@@ -363,6 +363,7 @@ const rowText = (text: string) =>
   screen.findByText((_, el) => el?.textContent === text && el?.tagName === "SPAN");
 
 describe("SearchCommand", () => {
+  beforeAll(async () => { await import("./palette-body"); });
   beforeEach(() => {
     queryData.clear();
     apiFns.clear();

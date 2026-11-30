@@ -1,4 +1,11 @@
 {
+  "graph": {
+    "configuration": {"title":"ワークフロー設定プレビュー","hint":"現在のステップと担当者から自動生成します。実線は推奨順序、破線は次のステップ・戻り先の提案です。実行グラフの作成や起動、独立した条件フローの上書きはしません。","next":"次の提案","back":"戻り先の提案","invalid":"設定を修正してからプレビューしてください。"},
+    "designer": {
+      "diagram": "実行フロー図", "configure": "ノード設定", "node": "ノードを選択", "name": "ノード名", "type": "ノード種類", "next": "次のノード", "branches": "並列分岐", "default_route": "既定の経路", "path": "条件フィールド", "operator": "比較方法", "value": "比較値 JSON", "value_hint": "JSON スカラー：\"high\"、10、true、null。存在しない値は一致せず、exists は存在を判定します。", "add_condition": "条件を追加", "remove_condition": "条件を削除", "add_node": "タスクを追加", "delete_node": "ノードを削除", "guide": "ノードを選択して設定します。最初の一致か既定経路を選び、並列分岐は ALL 合流を待ちます。追加ノードは保存前に接続してください。", "advanced": "詳細 JSON", "invalid_form": "保存やシミュレーションの前に条件値を修正してください。", "preview": "実行シミュレーション", "simulate": "経路をシミュレート", "mock_results": "模擬ノード結果 JSON", "mock_hint": "例：{\"build\":{\"output\":{\"ok\":true}},\"review\":{\"error\":\"修正必要\"}}。未指定タスクは待機します。", "preview_notice": "模擬のみ。実行の作成、タスク変更、Agent やスクリプト起動は行いません。緑は模擬成功です。", "preview_failed": "シミュレーション失敗。図、入力、模擬結果を確認してください。入力は保持されます。", "waiting": "結果がないタスクは実行可能のまま、依存する条件と合流は待機します。", "types": {"start":"開始","task":"タスク","condition":"条件","fork":"並列分岐","join":"ALL 合流","end":"終了"}
+    },
+    "title": "条件分岐と並列ワークフロー", "definition": "ワークフローグラフ JSON", "template": "分岐テンプレートを使用", "save": "グラフを保存", "saved": "保存しました", "save_first": "先にワークフローを保存してください。", "input": "実行入力 JSON", "start": "グラフ実行を開始", "refresh": "実行を更新", "empty": "実行はありません。プロジェクトのワークフローにグラフを設定してください。", "hint": "条件は単一路線を選択し、並列分岐は独立して進み、すべて成功してから合流します。ノードは手動操作で、Agent の起動やタスク状態の変更はしません。", "failed": "保存または操作に失敗しました。権限とストレージを確認してください。入力は保持されます。", "invalid": "有効な JSON オブジェクトまたはグラフを入力してください。", "output": "ノード結果 JSON", "reason": "失敗理由", "begin": "ノードを開始", "complete": "ノードを完了", "fail": "失敗を記録", "retry": "失敗ノードを再試行", "cancel": "グラフ実行を取消", "attempt": "試行 {{count}}", "states": { "pending": "待機", "ready": "実行可能", "running": "実行中", "succeeded": "成功", "failed": "失敗", "skipped": "スキップ", "cancelled": "取消済み", "active": "進行中", "blocked": "ブロック" }
+  },
   "review": {
     "title": "証拠とレビュー",
     "empty": "証拠はまだ提出されていません。",

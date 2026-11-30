@@ -21,6 +21,7 @@ import { ActorAvatar } from "../../common/actor-avatar";
 import { AgentAvatarStack } from "../../agents/components/agent-avatar-stack";
 import { formatDuration } from "../../agents/components/agent-activity-hover-content";
 import { TranscriptButton } from "../../common/task-transcript";
+import { TaskSkillVersionsButton } from "../../common/task-skill-versions";
 import { cancellationActorLabel, cancelReasonLabel, failureReasonLabel } from "../../agents/components/tabs/task-failure";
 import { IssueSidebarSectionHeader } from "./issue-sidebar-section";
 import { useT } from "../../i18n";
@@ -537,6 +538,7 @@ export function ActiveTaskRow({
         )}
       </RowStatus>
       <RowActions>
+        <TaskSkillVersionsButton taskId={task.id} active />
         {showTranscript && (
           <TranscriptButton
             task={task}
@@ -686,6 +688,7 @@ function PastRow({ task, issueId }: { task: AgentTask; issueId: string }) {
             )}
           </RowStatus>
           <RowActions>
+            <TaskSkillVersionsButton taskId={task.id} />
             <TranscriptButton task={task} agentName="" title={t(($) => $.execution_log.transcript_tooltip)} />
             {canRetryRun(task) && <RetryRunButton task={task} issueId={issueId} />}
           </RowActions>

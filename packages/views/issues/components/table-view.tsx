@@ -2460,7 +2460,7 @@ export function TableView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5">
+      <div data-material-part="toolbar" className="flex shrink-0 items-center gap-2 border-b px-4 py-1.5">
         <TableIssueSearch
           value={search}
           onChange={onSearchChange}
@@ -2538,6 +2538,8 @@ export function TableView({
               row.original.kind === "issue"
                 ? {
                     [PEEK_TARGET_ATTR]: row.original.issue.id,
+                    "data-material-peeked": row.original.issue.id === peekedId ? "true" : undefined,
+                    "data-material-selected": selection.selectedIds.has(row.original.issue.id) ? "true" : undefined,
                     className:
                       row.original.issue.id === peekedId ? PEEKED_TABLE_ROW_CLASS : undefined,
                   }

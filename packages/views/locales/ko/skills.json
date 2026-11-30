@@ -1,4 +1,7 @@
 {
+  "versions": {
+    "title": "버전", "publish": "버전 게시", "publish_confirm": "저장된 초안을 게시할까요?", "publish_hint": "게시 버전을 따르는 에이전트의 새 작업에 적용됩니다. 진행 중인 작업은 선택된 버전을 유지합니다.", "save_first": "게시하기 전에 초안을 저장하세요.", "empty": "게시된 버전이 없습니다. 첫 게시 전에는 현재 내용을 사용합니다.", "current": "현재 게시 버전", "rollback": "이 버전 사용", "rollback_confirm": "게시 버전을 변경할까요?", "rollback_hint": "이후 작업에만 적용됩니다. 초안과 실행 기록은 유지됩니다.", "snapshot": "내용 스냅샷", "hash": "내용 해시", "published_by": "게시자", "source": "출처", "follow": "게시 버전 따르기", "fixed": "v{{version}} 고정", "binding": "{{name}} 버전", "legacy": "현재 내용 (버전 관리 안 함)", "task_title": "스킬 버전", "prepared": "실행 호스트에서 준비됨", "unverified": "준비 확인 안 됨", "selected": "선택됨", "unrecorded": "이 작업에는 스킬 버전 기록이 없습니다.", "prepared_hint": "준비 상태는 실행 환경에 배치되었음을 뜻하며 모델이 호출했다는 의미는 아닙니다.", "attempt": "시도 {{attempt}}", "retry": "다시 시도", "cancel": "취소", "loading": "버전 불러오는 중…"
+  },
   "page": {
     "list_view": "목록 보기",
     "card_view": "카드 보기",

@@ -209,7 +209,7 @@ export function SkillListToolbar({
   );
 
   return (
-    <div className={`${PAGE_TOOLBAR} border-b border-surface-border bg-card`}>
+    <div data-material-part="toolbar" className={`${PAGE_TOOLBAR} border-b border-surface-border bg-card`}>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <div className="relative w-full min-w-0 max-w-64">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />

@@ -1,4 +1,15 @@
 {
+  "discovery": {
+    "unsupported":"目前連線的 Daemon 不支援掃描，請在這台機器升級並重新啟動。", "busy":"這台機器正在掃描，請稍後再試。", "unavailable":"目前 API 節點沒有這台機器的已驗證控制連線，請重新連線或確認連線所在節點。", "timeout":"掃描逾時，請檢查 Daemon 連線後重試。", "refreshing":"重新整理中…", "unchanged":"連線狀態沒有變化，已於 {{time}} 更新。不會重新掃描安裝情況。", "changed":"已更新 {{count}} 項連線狀態，時間 {{time}}。",
+    "refresh": "重新整理連線狀態",
+    "scan": "掃描已安裝執行時",
+    "scanning": "掃描中…",
+    "machine": "選擇掃描機器",
+    "failed": "掃描失敗，請連線或升級 Daemon 後重試。目前 API 節點沒有連線也可能表示連線位於其他節點。",
+    "refresh_failed": "連線狀態重新整理失敗，已保留原資料。",
+    "result": "掃描完成：發現 {{count}} 個已安裝執行時命令：{{providers}}。發現不等於已註冊或上線；自動註冊另行執行。",
+    "hint": "自動發現每 2 分鐘執行，版本每 10 分鐘重新整理。掃描僅發現已安裝命令，不安裝工具或啟動任務。離線機器請在原機器執行 multica daemon probe-runtimes。"
+  },
   "page": {
     "title": "執行時",
     "learn_more": "瞭解更多 →",

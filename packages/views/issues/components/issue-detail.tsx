@@ -7,6 +7,7 @@ import {
 } from "@multica/core/issues";
 import { IssueFlowCard } from "../../workflows/issue-flow-card";
 import { IssueReviewPanel } from "./issue-review-panel";
+import { IssueWorkflowGraphPanel } from "../../workflows/issue-workflow-graph-panel";
 import { useStatusLabel } from "../utils/status-label";
 import { priorityLabel } from "../utils/priority-label";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
@@ -1268,10 +1269,10 @@ export function IssueDetailSkeleton({
       <div className="flex flex-1 min-h-0">
         {/* Same scrollbar-gutter as the loaded scroller below, so the skeleton
             column doesn't shift sideways when real content mounts. */}
-        <div className="flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
+        <div className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
           {/* Gutters match the loaded column exactly (see its comment), so the
               skeleton doesn't reflow sideways when real content mounts. */}
-          <div className="mx-auto w-full max-w-4xl px-3 py-6 space-y-6 md:px-8 md:py-8">
+          <div data-page-content className="w-full px-4 py-6 space-y-6 md:py-8">
             <Skeleton className="h-8 w-3/4" />
             <div className="space-y-2">
               <Skeleton className="h-4 w-full" />
@@ -3320,29 +3321,16 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
           }
         />
 
-        {/* scrollbar-gutter both-edges: with classic (space-taking) scrollbars —
-            macOS with a mouse or "always show", Windows, Linux — the global
-            `scrollbar-width: thin` carves ~11px off the right side only, so the
-            centered column reads 32px left vs 43px right (MUL-4404). Mirroring
-            the gutter restores symmetry; overlay-scrollbar platforms reserve
-            nothing and render unchanged. */}
         <div
           ref={attachScrollContainer}
           data-tab-scroll-root={isPeek ? undefined : scrollContainerKey}
-          className="relative flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]"
+          className="relative flex-1 overflow-y-auto [scrollbar-gutter:stable]"
         >
-        {/* Gutters: 32px is a comfortable reading margin on a desktop column
-            but eats 16% of a 393px phone, so below `md` they drop to 12px.
-            `max-md:pb-chat-launcher` reserves the launcher's corner at the end
-            of the scroll: below `md` the composer is not pinned (see
-            `useStickyComposer`), so it lands here — right where the launcher
-            floats — once the reader scrolls to the bottom. */}
         <div
+          data-page-content
           className={cn(
-            "mx-auto w-full",
-            // The peek is already a narrow column, so it takes a tighter gutter
-            // and never reaches the chat launcher's corner (see IssuePeekHost).
-            isPeek ? "px-6 py-5" : "max-w-4xl px-3 py-6 max-md:pb-chat-launcher md:px-8 md:py-8",
+            "w-full", PAGE_GUTTER,
+            isPeek ? "py-5" : "py-6 max-md:pb-chat-launcher md:py-8",
           )}
         >
           <IssueDuplicateBanner
@@ -3535,7 +3523,7 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
             }}
           >
             {descriptionAnnotations.popup}
-            <div data-comment-content={descriptionSourceId}>
+            <div data-comment-content={descriptionSourceId} className="max-w-4xl">
               <ContentEditor
                 ref={descEditorRef}
                 key={id}
@@ -3599,6 +3587,7 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
           </div>
 
           <IssueReviewPanel key={issue.id} issue={issue} targetEvidenceId={highlightEvidenceId} targetRequestToken={highlightRequestToken} scrollContainer={scrollContainerEl} />
+          <IssueWorkflowGraphPanel key={`graph:${issue.workspace_id}:${issue.id}`} issueId={issue.id} hasProject={!!issue.project_id} />
 
           {/* Sub-issues — Linear-style */}
           {childIssues.length === 0 && (

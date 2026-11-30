@@ -88,8 +88,8 @@ import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 // the TWO-LINE form: avatar left, name + description right, 64px tall —
 // the documented exception to the single-line management-list rule.
 const GRID_COLS =
-  "grid-cols-[0.75rem_minmax(120px,1fr)_var(--agc-status-mobile)_1.75rem_0.75rem] " +
-  "@2xl:grid-cols-[0.75rem_1rem_minmax(200px,1fr)_var(--agc-status-desktop)_var(--agc-owner)_var(--agc-access)_var(--agc-runtime)_var(--agc-lastactive)_var(--agc-runs)_var(--agc-model)_var(--agc-created)_1.75rem_0.75rem]";
+  "gap-x-2 @2xl:gap-x-3 grid-cols-[0px_minmax(120px,1fr)_var(--agc-status-mobile)_1.75rem_0px] " +
+  "@2xl:grid-cols-[0.25rem_1rem_minmax(200px,1fr)_var(--agc-status-desktop)_var(--agc-owner)_var(--agc-access)_var(--agc-runtime)_var(--agc-lastactive)_var(--agc-runs)_var(--agc-model)_var(--agc-created)_1.75rem_0.25rem]";
 
 // Two-line rows; the virtualizer's fixed-size contract.
 const ROW_HEIGHT = 64;
@@ -111,10 +111,10 @@ const COLUMN_WIDTHS: Record<AgentColumnKey, number> = {
   created: 104,
 };
 
-// Fixed tracks (edges 12+12, checkbox 16, name min 200, kebab 28) plus the
-// 11 gap-x-3 gaps between the wide template's 12 tracks (zero-width tracks
-// still carry gaps).
-const FIXED_TRACKS_WIDTH = 268 + 11 * 12;
+// Fixed tracks (edges 4+4, checkbox 16, name min 200, kebab 28) plus the
+// 12 gap-x-3 gaps between the wide template's 13 tracks (zero-width tracks
+// still carry gaps). Mobile uses edge 0 + gap 8 + cell padding 8 = 16px.
+const FIXED_TRACKS_WIDTH = 252 + 12 * 12;
 
 function columnTrackVars(
   isVisible: (key: AgentColumnKey) => boolean,
@@ -687,7 +687,7 @@ function AgentListHeader({
 function LoadingSkeleton() {
   return (
     <ListGrid
-      className={GRID_COLS}
+      className={`loading-placeholder ${GRID_COLS}`}
       style={columnTrackVars(
         (key) => !AGENT_DEFAULT_HIDDEN_COLUMNS.includes(key),
       )}
@@ -1104,6 +1104,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
                   return (
                     <ListGridRow
                       key={row.agent.id}
+                      data-material-selected={selectedIds.has(row.agent.id) ? "true" : undefined}
                       className={`h-16 cursor-pointer ${
                         selectedIds.has(row.agent.id) ? "bg-accent/30" : ""
                       }`}

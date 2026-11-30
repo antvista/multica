@@ -159,6 +159,7 @@
     "toast_saved": "Modifications enregistrées"
   },
   "preferences": {
+    "palette": {"title":"Palette","aurora":"Bleu obsidienne","nebula":"Violet brume","jade":"Jade océan","hint":"Enregistrée sur cet appareil, indépendamment du mode clair ou sombre."},
     "theme": {
       "title": "Thème",
       "light": "Clair",

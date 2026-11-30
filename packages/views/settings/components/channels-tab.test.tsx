@@ -56,23 +56,24 @@ describe("ChannelsTab", () => {
   it("lists only messaging channels, each with its own mark and status", () => {
     renderWithI18n(<ChannelsTab />);
 
-    expect(screen.getByRole("link", { name: /Slack Connected/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /DingTalk Connected/ })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /GitHub/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Composio/ })).toBeNull();
-    expect(screen.queryByText("Slack detail")).toBeNull();
-    const shapes = ["lark", "slack", "dingtalk", "wecom", "telegram"].map(
+    expect(screen.queryByText("DingTalk detail")).toBeNull();
+    expect(screen.queryByRole("link", {name:/Slack|Telegram/})).toBeNull();
+    const shapes = ["lark", "dingtalk", "wecom"].map(
       (channel) => screen.getByTestId(`integration-channel-icon-${channel}`).innerHTML,
     );
-    expect(new Set(shapes).size).toBe(5);
+    expect(new Set(shapes).size).toBe(3);
 
-    fireEvent.click(screen.getByRole("link", { name: /Slack Connected/ }));
-    expect(state.push).toHaveBeenCalledWith("/acme/settings?tab=channels&integration=slack");
+    fireEvent.click(screen.getByRole("link", { name: /DingTalk Connected/ }));
+    expect(state.push).toHaveBeenCalledWith("/acme/settings?tab=channels&integration=dingtalk");
   });
 
   it("does not report a revoked bot as connected", () => {
     state.installationStatus = "revoked";
     renderWithI18n(<ChannelsTab />);
-    expect(screen.getByRole("link", { name: /Slack Not connected/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /DingTalk Not connected/ })).toBeInTheDocument();
   });
 
   it.each([
@@ -82,14 +83,14 @@ describe("ChannelsTab", () => {
     if (kind === "pending") state.pending = true;
     else state.connectionError = true;
     renderWithI18n(<ChannelsTab />);
-    expect(screen.getByRole("link", { name: new RegExp(`Slack ${label}`) })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: new RegExp(`DingTalk ${label}`) })).toBeInTheDocument();
   });
 
   it("opens one channel with a breadcrumb back to the list", () => {
-    state.search = "tab=channels&integration=slack";
+    state.search = "tab=channels&integration=dingtalk";
     renderWithI18n(<ChannelsTab />);
 
-    expect(screen.getByText("Slack detail")).toBeInTheDocument();
+    expect(screen.getByText("DingTalk detail")).toBeInTheDocument();
     expect(screen.queryByText("Lark detail")).toBeNull();
     expect(screen.getByRole("link", { name: "Messaging" })).toHaveAttribute(
       "href",

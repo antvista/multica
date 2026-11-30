@@ -102,8 +102,8 @@ import { DeferredTooltip } from "@multica/ui/components/common/deferred-tooltip"
 // / created are @2xl. The kebab track collapses when the viewer can't manage
 // any squad (workspace admin only).
 const GRID_COLS =
-  "grid-cols-[0.75rem_minmax(120px,1fr)_var(--sqc-leader)_var(--sqc-kebab)_0.75rem] " +
-  "@2xl:grid-cols-[0.75rem_minmax(200px,1fr)_var(--sqc-leader)_var(--sqc-members)_var(--sqc-creator)_var(--sqc-created)_var(--sqc-kebab)_0.75rem]";
+  "gap-x-2 grid-cols-[0px_minmax(120px,1fr)_var(--sqc-leader)_var(--sqc-kebab)_0px] " +
+  "@2xl:grid-cols-[0px_minmax(200px,1fr)_var(--sqc-leader)_var(--sqc-members)_var(--sqc-creator)_var(--sqc-created)_var(--sqc-kebab)_0px]";
 
 const LEADER_WIDTH = 160;
 const COLUMN_WIDTHS: Record<SquadColumnKey, number> = {
@@ -112,10 +112,10 @@ const COLUMN_WIDTHS: Record<SquadColumnKey, number> = {
   created: 104,
 };
 
-// Fixed tracks (edges 12+12, name min 200, leader 160) plus the 7 gap-x-3
+// Fixed tracks (edges 0+0, name min 200, leader 160) plus the 7 gap-x-2
 // gaps between the wide template's 8 tracks (zero-width tracks still carry
-// gaps).
-const FIXED_TRACKS_WIDTH = 224 + LEADER_WIDTH + 7 * 12;
+// gaps). Edge 0 + gap 8 + cell padding 8 aligns content to the 16px gutter.
+const FIXED_TRACKS_WIDTH = 200 + LEADER_WIDTH + 7 * 8;
 
 function columnTrackVars(
   isVisible: (key: SquadColumnKey) => boolean,
@@ -501,7 +501,7 @@ function SquadListToolbar({
   const sortLabel = SORT_LABELS[sortField];
 
   return (
-    <div className={PAGE_TOOLBAR}>
+    <div data-material-part="toolbar" className={PAGE_TOOLBAR}>
       <div className="flex min-w-0 items-center gap-2">
         <div className="hidden shrink-0 items-center gap-1 md:flex">
           {SQUAD_SCOPES.map((s) => (

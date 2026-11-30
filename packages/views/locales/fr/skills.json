@@ -1,4 +1,7 @@
 {
+  "versions": {
+    "title": "Versions", "publish": "Publier une version", "publish_confirm": "Publier le brouillon enregistré ?", "publish_hint": "Les nouvelles tâches des agents suivant la version publiée utiliseront cet instantané. Les tâches en cours conservent leur version.", "save_first": "Enregistrez le brouillon avant de publier.", "empty": "Aucune version publiée. Les affectations actuelles utilisent le contenu courant jusqu’à la première publication.", "current": "Version publiée", "rollback": "Utiliser cette version", "rollback_confirm": "Changer la version publiée ?", "rollback_hint": "Seules les tâches futures sont affectées. Le brouillon et les historiques restent inchangés.", "snapshot": "Instantané du contenu", "hash": "Empreinte du contenu", "published_by": "Publié par", "source": "Source", "follow": "Suivre la version publiée", "fixed": "Version v{{version}} fixe", "binding": "Version de {{name}}", "legacy": "Contenu courant (sans version)", "task_title": "Versions des skills", "prepared": "Préparé par l’hôte d’exécution", "unverified": "Préparation non vérifiée", "selected": "Sélectionné", "unrecorded": "Aucune version enregistrée pour cette tâche.", "prepared_hint": "La préparation confirme le montage dans l’environnement, pas un appel par le modèle.", "attempt": "Tentative {{attempt}}", "retry": "Réessayer", "cancel": "Annuler", "loading": "Chargement des versions…"
+  },
   "page": {
     "list_view": "Vue liste",
     "card_view": "Vue cartes",

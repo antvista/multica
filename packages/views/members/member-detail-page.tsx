@@ -53,7 +53,7 @@ export function MemberDetailPage({ userId }: { userId: string }) {
     <div className="flex flex-1 min-h-0 flex-col">
       <MemberBreadcrumb workspaceName={workspace?.name} workspaceAvatarUrl={workspace?.avatar_url} title={member.name} />
 
-      <div className="flex shrink-0 items-center gap-3 border-b px-6 py-4">
+      <div data-detail-summary className="flex shrink-0 items-center gap-3 border-b px-4 py-4">
         <ActorAvatarBase
           name={member.name}
           initials={initials}
@@ -122,7 +122,7 @@ function MemberDetailSkeleton() {
       <PageHeader>
         <Skeleton className="h-5 w-52" />
       </PageHeader>
-      <div className="flex shrink-0 items-center gap-3 border-b px-6 py-4">
+      <div data-detail-summary className="flex shrink-0 items-center gap-3 border-b px-4 py-4">
         <Skeleton className="h-11 w-11 rounded-full" />
         <div className="flex-1 space-y-2">
           <Skeleton className="h-5 w-40" />

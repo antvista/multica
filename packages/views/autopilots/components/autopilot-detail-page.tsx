@@ -713,7 +713,7 @@ export function AutopilotDetailPage({ autopilotId }: { autopilotId: string }) {
           <Skeleton className="h-4 w-32" />
         </PageHeader>
         <div className="flex-1 overflow-y-auto">
-          <div className="max-w-4xl mx-auto p-6 space-y-8">
+          <div data-page-content className="w-full px-4 py-6 space-y-8">
             <section className="space-y-4">
               <Skeleton className="h-3 w-20" />
               <div className="grid grid-cols-2 gap-4">
@@ -846,7 +846,7 @@ export function AutopilotDetailPage({ autopilotId }: { autopilotId: string }) {
       />
 
       {autopilot.pause_reason === "agent_runtime_required" && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-6 py-2 text-caption text-amber-900 dark:text-amber-100">
+        <div className="flex shrink-0 items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-caption text-amber-900 dark:text-amber-100">
           <Server className="size-3.5 shrink-0" />
           <span className="flex-1">
             {t(($) => $.detail.paused_runtime_required)}
@@ -863,7 +863,7 @@ export function AutopilotDetailPage({ autopilotId }: { autopilotId: string }) {
       )}
 
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-4xl mx-auto p-6 space-y-8">
+        <div data-page-content className="w-full px-4 py-6 space-y-8">
           {/* Properties */}
           <section className="space-y-4">
             <h2 className="text-body font-medium text-muted-foreground uppercase tracking-wider">

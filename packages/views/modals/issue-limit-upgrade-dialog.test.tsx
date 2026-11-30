@@ -233,12 +233,60 @@ describe("IssueLimitUpgradeDialog", () => {
     renderPrompt({ layered: true });
     const user = await openPrompt();
 
+    await waitFor(() => {
+      expect(queryRecoveryDialog()?.contains(document.activeElement)).toBe(true);
+    });
     await user.keyboard("{Escape}");
 
     await waitFor(() => expect(queryRecoveryDialog()).not.toBeInTheDocument());
     expect(
       screen.getByRole("dialog", { name: "Create an issue" }),
     ).toBeInTheDocument();
+  });
+
+  it("closes only recovery after delayed initial focus", async () => {
+    summaryState.value = { availableActions: actions({ checkout: true }) };
+    renderPrompt({ layered: true });
+    const trigger = screen.getByRole("button", { name: "Show recovery" });
+    await waitFor(() => expect(trigger).toHaveFocus());
+
+    const callbacks = new Map<number, FrameRequestCallback>();
+    let frameId = 0;
+    const requestFrame = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        callbacks.set(++frameId, callback);
+        return frameId;
+      });
+    const cancelFrame = vi
+      .spyOn(window, "cancelAnimationFrame")
+      .mockImplementation((id) => {
+        callbacks.delete(id);
+      });
+    try {
+      const user = await openPrompt();
+      expect(queryRecoveryDialog()).toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+
+      await act(async () => {
+        const pending = Array.from(callbacks.values());
+        callbacks.clear();
+        for (const callback of pending) callback(performance.now());
+      });
+      await waitFor(() => {
+        expect(queryRecoveryDialog()?.contains(document.activeElement)).toBe(true);
+      });
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(queryRecoveryDialog()).not.toBeInTheDocument());
+      expect(
+        screen.getByRole("dialog", { name: "Create an issue" }),
+      ).toBeInTheDocument();
+    } finally {
+      cleanup();
+      callbacks.clear();
+      requestFrame.mockRestore();
+      cancelFrame.mockRestore();
+    }
   });
 
   it("closes only recovery when its backdrop is pressed", async () => {

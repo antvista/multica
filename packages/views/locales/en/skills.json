@@ -1,4 +1,7 @@
 {
+  "versions": {
+    "title": "Versions", "publish": "Publish version", "publish_confirm": "Publish the saved draft?", "publish_hint": "Agents following published versions will use this snapshot in new tasks. Existing tasks keep their selected versions.", "save_first": "Save the draft before publishing.", "empty": "No published versions. Existing assignments use the current skill until the first publication.", "current": "Current release", "rollback": "Use this version", "rollback_confirm": "Change the published version?", "rollback_hint": "Only future tasks following this skill change. The draft and existing task records stay unchanged.", "snapshot": "Content snapshot", "hash": "Content hash", "published_by": "Published by", "source": "Source", "follow": "Follow published version", "fixed": "Fixed v{{version}}", "binding": "Version for {{name}}", "legacy": "Current content (unversioned)", "task_title": "Skill versions", "prepared": "Prepared by execution host", "unverified": "Preparation unverified", "selected": "Selected", "unrecorded": "No skill version record for this task.", "prepared_hint": "Preparation confirms the skill was mounted for execution, not that the model invoked it.", "attempt": "Attempt {{attempt}}", "retry": "Retry", "cancel": "Cancel", "loading": "Loading versions…"
+  },
   "page": {
     "list_view": "List view",
     "card_view": "Card view",
