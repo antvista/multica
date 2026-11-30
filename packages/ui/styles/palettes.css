@@ -1,0 +1,181 @@
+/* Appearance preferences apply only to the product theme root. */
+:root[data-palette] {
+  --app-shell: #e5e8e6;
+  --page-canvas: #edf0ed;
+  --surface: #f3f5f0;
+  --surface-raised: #f5f6f2;
+  --surface-hover: #e0e7e5;
+  --surface-selected: var(--palette-selection);
+  --foreground: #283734;
+  --muted-foreground: #53645d;
+  --faint-foreground: #69776f;
+  --surface-foreground: var(--foreground);
+  --surface-selected-foreground: var(--foreground);
+  --surface-border: #c6d0c8;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", sans-serif;
+  -webkit-font-smoothing: auto;
+  --background: var(--page-canvas);
+  --card: var(--surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface-raised);
+  --popover-foreground: var(--foreground);
+  --primary: var(--brand);
+  --primary-foreground: #f0f3f4;
+  --secondary: #e9eeea;
+  --secondary-foreground: var(--foreground);
+  --muted: #e9eeea;
+  --accent: var(--surface-hover);
+  --accent-foreground: var(--foreground);
+  --border: #c6d0c8;
+  --input: #a4b4aa;
+  --ring: var(--brand);
+  --brand-foreground: var(--primary-foreground);
+  --sidebar: #e5e8e6;
+  --sidebar-foreground: #465c56;
+  --sidebar-muted: #53645d;
+  --sidebar-faint: #69776f;
+  --sidebar-primary: var(--palette-selection);
+  --sidebar-primary-foreground: var(--brand);
+  --sidebar-accent: #dce4df;
+  --sidebar-accent-foreground: #283734;
+  --sidebar-border: #c6d0c8;
+  --sidebar-ring: var(--brand);
+  --surface-shadow: 0 1px 2px rgb(26 42 34 / 0.05), inset 0 1px 0 rgb(255 255 255 / 0.28);
+  --floating-shadow: 0 18px 48px rgb(26 42 34 / 0.14), 0 3px 10px rgb(26 42 34 / 0.06);
+  --menu-shadow: 0 10px 26px rgb(26 42 34 / 0.1), 0 1px 3px rgb(26 42 34 / 0.04);
+  --success: #3c6953;
+  --warning: #7a5e34;
+  --info: #405c7a;
+  --destructive: #8b5354;
+  --priority-high: #975d37;
+  --chart-1: var(--brand);
+  --chart-2: var(--palette-secondary);
+  --chart-3: #8d779c;
+  --chart-4: #9b804f;
+  --chart-5: #72877a;
+  --table-header: #e9eeea;
+  --table-pinned-hover: var(--surface-hover);
+  --issue-row-height: 44px;
+}
+:root.dark[data-palette] {
+  --app-shell: #121820;
+  --page-canvas: #19212b;
+  --surface: #202b37;
+  --surface-raised: #2a3644;
+  --surface-hover: #2b3846;
+  --surface-selected: var(--palette-selection);
+  --foreground: #dce3ec;
+  --muted-foreground: #a5b1c0;
+  --faint-foreground: #8fa0b3;
+  --surface-border: #354354;
+  --primary-foreground: #14243a;
+  --secondary: #25313e;
+  --muted: #25313e;
+  --border: #354354;
+  --input: #536477;
+  --sidebar: #121820;
+  --sidebar-foreground: #adbaca;
+  --sidebar-muted: #a5b1c0;
+  --sidebar-faint: #8fa0b3;
+  --sidebar-accent: #23303e;
+  --sidebar-accent-foreground: #dce3ec;
+  --sidebar-border: #2c3745;
+  --surface-shadow: 0 1px 3px rgb(4 10 18 / 0.2), inset 0 1px 0 rgb(255 255 255 / 0.035);
+  --floating-shadow: 0 20px 52px rgb(4 10 18 / 0.4), 0 4px 12px rgb(4 10 18 / 0.2);
+  --menu-shadow: 0 12px 32px rgb(4 10 18 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --success: #a4cbb5;
+  --warning: #d8bf96;
+  --info: #afc7e8;
+  --destructive: #e0aaa8;
+  --priority-high: #dab191;
+  --chart-3: #b7a6ca;
+  --chart-4: #c5ac81;
+  --chart-5: #91b5a4;
+  --table-header: #1d2733;
+}
+:root[data-palette="aurora"] {
+  --brand: #405c7a;
+  --palette-selection: #dde6ec;
+  --palette-secondary: #52786b;
+}
+:root.dark[data-palette="aurora"] {
+  --brand: #afc7e8;
+  --palette-selection: #283b51;
+  --palette-secondary: #a4cbb5;
+}
+:root[data-palette="nebula"] {
+  --brand: #67557e;
+  --palette-selection: #e7e0ec;
+  --palette-secondary: #537789;
+}
+:root.dark[data-palette="nebula"] {
+  --brand: #c7bee0;
+  --palette-selection: #373246;
+  --palette-secondary: #a1c4d0;
+}
+:root[data-palette="jade"] {
+  --brand: #38665d;
+  --palette-selection: #dae6df;
+  --palette-secondary: #57738f;
+}
+:root.dark[data-palette="jade"] {
+  --brand: #a6cec2;
+  --palette-selection: #283e37;
+  --palette-secondary: #afc1db;
+}
+:root[data-palette] :where([data-slot="sidebar-inner"], [data-slot="sidebar"][data-mobile="true"]) {
+  --foreground: var(--sidebar-foreground);
+  --muted-foreground: var(--sidebar-muted);
+  --faint-foreground: var(--sidebar-faint);
+}
+:root[data-palette] body {
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+[data-palette-swatch="aurora"] { background-color: #405c7a; }
+[data-palette-swatch="nebula"] { background-color: #67557e; }
+[data-palette-swatch="jade"] { background-color: #38665d; }
+:root[data-palette]:lang(zh-CN), :root[data-palette]:lang(zh-Hans) {
+  --font-sans: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+:root[data-palette]:lang(zh-TW), :root[data-palette]:lang(zh-Hant) {
+  --font-sans: "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+:root[data-palette]:lang(ja) {
+  --font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", "Noto Sans CJK JP", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+[data-nav-density="compact"] [data-slot="sidebar-group"] {
+  padding-block: 0;
+  padding-inline: 0;
+}
+[data-nav-density="compact"] [data-slot="sidebar-group-label"] {
+  height: 24px;
+  font-weight: 500;
+  color: var(--sidebar-foreground);
+  padding-inline: 12px;
+}
+[data-nav-density="compact"] [data-slot="sidebar-group"]:has([data-slot="sidebar-group-label"]) [data-slot="sidebar-group-content"] {
+  padding-inline-start: 8px;
+}
+@media (min-width: 768px) and (pointer: fine) {
+  [data-nav-density="compact"] [data-slot="sidebar-menu-button"],
+  [data-nav-density="compact"] [data-sidebar-control] {
+    height: 36px;
+    font-size: var(--text-label);
+    line-height: var(--text-label--line-height);
+  }
+}
+@media (pointer: coarse), (max-width: 767px) {
+  [data-nav-density="compact"] [data-slot="sidebar-menu-button"] {
+    min-height: 44px;
+  }
+}
+[data-slot="sidebar"][data-collapsible="icon"] [data-nav-density="compact"] [data-slot="sidebar-group-content"] {
+  padding-inline-start: 0;
+}
+[data-slot="sidebar"][data-collapsible="icon"] [data-nav-density="compact"] [data-slot="sidebar-group-label"] {
+  margin-top: -24px;
+}
+[data-slot="sidebar"][data-collapsible="icon"] [data-nav-density="compact"] [data-slot="sidebar-menu-button"] {
+  min-height: 0;
+}

@@ -2,6 +2,7 @@ import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes";
 
 export { useTheme };
 import { TooltipProvider } from "../ui/tooltip";
+import { PaletteProvider } from "./palette-provider";
 
 export function ThemeProvider({
   children,
@@ -15,9 +16,9 @@ export function ThemeProvider({
       disableTransitionOnChange
       {...props}
     >
-      <TooltipProvider>
-        {children}
-      </TooltipProvider>
+      <PaletteProvider nonce={props.nonce}>
+        <TooltipProvider>{children}</TooltipProvider>
+      </PaletteProvider>
     </NextThemesProvider>
   );
 }

@@ -38,6 +38,7 @@ function ListGrid({
   return (
     <div
       role="table"
+      data-material-part="list"
       className={cn("grid w-full min-w-0 content-start gap-x-3", className)}
       {...props}
     />
@@ -52,6 +53,7 @@ function ListGridHeader({
   return (
     <div
       role="row"
+      data-material-part="list-header"
       className={cn(
         "group/header sticky top-0 z-10 col-span-full grid h-9 grid-cols-subgrid items-center bg-background after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-gradient-to-b after:from-background after:to-transparent",
         className,
@@ -184,6 +186,7 @@ function ListGridRow({ className, children, ...props }: ListGridRowProps) {
   return (
     <div
       role="row"
+      data-material-part="row"
       className={cn(
         "group/row col-span-full grid h-12 grid-cols-subgrid items-center transition-colors hover:bg-accent/40",
         className,

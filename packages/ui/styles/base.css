@@ -1,6 +1,7 @@
 /* =============================================================================
  * Multica shared base styles — imported by all apps
  * ============================================================================= */
+@import "./materials.css";
 
 /* The UI locale is Chinese, Japanese or Korean. Han, kana and Hangul fill the
  * whole em square, so wrapped CJK text needs more leading than the Latin value
@@ -171,6 +172,13 @@
  * fights the pulse over the same property. */
 @keyframes skeleton-hold {
   from, to { visibility: hidden; }
+}
+
+.loading-placeholder {
+  animation: skeleton-hold 200ms step-end backwards;
+}
+.loading-placeholder [data-slot="skeleton"] {
+  visibility: inherit;
 }
 
 @keyframes skeleton-pulse {
