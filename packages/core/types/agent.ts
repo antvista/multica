@@ -660,6 +660,10 @@ export interface AgentSkillSummary {
   id: string;
   name: string;
   description: string;
+  versioning_enabled?: boolean;
+  published_version_id?: string | null;
+  pinned_version_id?: string | null;
+  pinned_version?: number | null;
 	/** Older servers omit this field; consumers must treat that as enabled. */
 	enabled?: boolean;
 }
@@ -866,6 +870,10 @@ export interface UpdateAgentEnvRequest {
  * the body. For skills embedded in an `Agent` payload see `AgentSkillSummary`.
  */
 export interface SkillSummary {
+  versioning_enabled?: boolean;
+  published_version_id?: string | null;
+  pinned_version_id?: string | null;
+  pinned_version?: number | null;
   id: string;
   workspace_id: string;
   name: string;
