@@ -38,6 +38,7 @@ Use `Makefile`, workspace `package.json` files, and `pnpm-workspace.yaml` for cu
 - `init-worktree-env.sh` inherits `DATABASE_URL` from its calling environment when `POSTGRES_MODE=native`, replacing only the database path and persisting the mode. Export both values or invoke it through the configured Makefile; do not copy the main env file. Native URL values are shell-quoted; Makefile decodes native connection fields before exporting them.
 - Worktrees share PostgreSQL but have isolated databases/ports. Use the environment scripts and `.env.worktree`; do not copy the main checkout's `.env` or manually create a database through an assumed PostgreSQL instance.
 - Regenerate sqlc with `make sqlc` after SQL changes.
+- `server --check-config` (or `go run ./cmd/server --check-config` from `server/`) checks the explicitly supplied process environment only; it does not load an env file or start services. Exit 0 means no static controlled-MVP blockers, 1 means blockers/output failure, and 2 means invalid check arguments. Diagnostics are redacted; runtime availability, effective rate limiting and Agent isolation remain unverified. Normal server startup is unchanged.
 - Run the narrowest useful checks while iterating, then broaden when risk warrants it. Report what actually ran and any skipped checks.
 
 Run these from the repository root:
