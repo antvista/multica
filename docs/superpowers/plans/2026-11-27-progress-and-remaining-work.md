@@ -148,7 +148,7 @@ Task 3 当前源码生产构建、API/Web切换和24项受控验收已完成。�
 
 ### Task 4：Skill 治理与岗位试点（P1）
 
-**12/01 隔离试点草案：**用户已授权在「轩辕十四」新建「Skill 岗位试点 — 数据工程」，负责人 `dev`；项目 `e3bd3e06-6623-4ed6-9b1b-f94e9b3c5982` 已通过正常API创建并GET复查，状态planned，岗位职责与禁止执行范围存项目描述，任务/资源均0。当前接口新建Agent必须有runtime_id，无法直接建立无运行时Agent；未使用数据库直插、先绑定后解绑或复用Mika绕过。Agent实际创建保持阻塞，后续独立离线runtime方案须确认。
+**12/01 隔离试点草案：**用户已授权在「轩辕十四」新建「Skill 岗位试点 — 数据工程」，负责人 `dev`；项目 `e3bd3e06-6623-4ed6-9b1b-f94e9b3c5982` 已通过正常API创建并GET复查，状态planned，岗位职责与禁止执行范围存项目描述，任务/资源均0。当前接口新建Agent必须有runtime_id，无法直接建立无运行时Agent；未使用数据库直插、先绑定后解绑或复用Mika绕过。Agent实际创建保持阻塞。接续只读核验确认：`/api/runtimes`没有普通创建入口，Daemon注册即使声明offline仍必须保存daemon_id；Runtime Profile只是启动定义，不是无Daemon实例。当前不存在已核验且满足约束的标准离线runtime方案，不伪造注册或用测试fixture直插；若需“未绑定运行时的Agent草案”，须另行确认产品方案。证据见 `.superpowers/sdd/2026-12-01-skill-pilot-draft/runtime-contract.json`。
 
 **Skill静态审核：**`bigdata-engineering-expert` 是总索引/选型路由，不是可直接执行数据工程作业的已验收技能；正文11735字节、辅助文件0，审核正文SHA-256为 `aed2639df57a56e7bdd8fd1bd2d8c5f284a2e12362355517f66b346fe0b59f70`（不是发布快照hash）。可只读参考，但发布前需补操作授权、覆写/回滚与隐私边界、六个子技能缺失处理、技术选择依据及专门验收案例；24项平台E2E不是该Skill业务验收。正文、发布版本/绑定及Mika均未改，版本0、Agent4、既有任务17保持。证据见 `.superpowers/sdd/2026-12-01-skill-pilot-draft/verification.json` 与 `skill-review.json`，更早零项目盘点仅为历史。
 
