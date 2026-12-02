@@ -1450,6 +1450,28 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	saveAsDraft, err := validateAgentDraftRequest(rawFields)
+	if err != nil {
+		var detail *agentDraftRequestError
+		if errors.As(err, &detail) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": detail.Message, "reason_code": detail.ReasonCode})
+		} else {
+			writeError(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+	if saveAsDraft {
+		req.RuntimeConfig = nil
+		req.CustomEnv = nil
+		req.CustomArgs = nil
+		req.McpConfig = nil
+		req.ComposioToolkitAllowlist = nil
+		req.SkillIDs = nil
+		req.ConversationStarters = nil
+		req.Model = ""
+		req.ThinkingLevel = ""
+		req.ServiceTier = ""
+	}
 
 	if req.Name == "" {
 		writeError(w, http.StatusBadRequest, "name is required")
@@ -1459,7 +1481,7 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("description must be %d characters or fewer", maxAgentDescriptionLength))
 		return
 	}
-	if req.RuntimeID == "" {
+	if !saveAsDraft && req.RuntimeID == "" {
 		writeError(w, http.StatusBadRequest, "runtime_id is required")
 		return
 	}
@@ -1476,9 +1498,12 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	runtimeUUID, ok := parseUUIDOrBadRequest(w, req.RuntimeID, "runtime_id")
-	if !ok {
-		return
+	var runtimeUUID pgtype.UUID
+	if !saveAsDraft {
+		runtimeUUID, ok = parseUUIDOrBadRequest(w, req.RuntimeID, "runtime_id")
+		if !ok {
+			return
+		}
 	}
 	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id")
 	if !ok {
@@ -1496,74 +1521,76 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, permErr.Error())
 		return
 	}
-	runtime, err := h.Queries.GetAgentRuntimeForWorkspace(r.Context(), db.GetAgentRuntimeForWorkspaceParams{
-		ID:          runtimeUUID,
-		WorkspaceID: wsUUID,
-	})
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid runtime_id")
-		return
-	}
-
 	member, ok := h.workspaceMember(w, r, workspaceID)
 	if !ok {
 		return
 	}
-	if !canUseRuntimeForAgent(member, runtime) {
-		writeError(w, http.StatusForbidden, "this runtime is private; ask its owner to grant you access before creating agents")
-		return
-	}
+	var runtime db.AgentRuntime
+	if !saveAsDraft {
+		runtime, err = h.Queries.GetAgentRuntimeForWorkspace(r.Context(), db.GetAgentRuntimeForWorkspaceParams{
+			ID:          runtimeUUID,
+			WorkspaceID: wsUUID,
+		})
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid runtime_id")
+			return
+		}
+		if !canUseRuntimeForAgent(member, runtime) {
+			writeError(w, http.StatusForbidden, "this runtime is private; ask its owner to grant you access before creating agents")
+			return
+		}
 
-	if err := agent.ValidateCustomArgs(runtime.Provider, req.CustomArgs); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if runtime.Provider == "qoder_cloud" {
-		raw, _ := json.Marshal(req.RuntimeConfig)
-		if err := validateQoderAgentConfig(raw); err != nil {
-			writeError(w, 400, err.Error())
+		if err := agent.ValidateCustomArgs(runtime.Provider, req.CustomArgs); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		overrides := qoderOverrides{skills: len(req.SkillIDs), customEnv: len(req.CustomEnv), customArgs: len(req.CustomArgs), mcpConfig: req.McpConfig, model: req.Model, thinkingLevel: req.ThinkingLevel, serviceTier: req.ServiceTier}
-		if err := overrides.validate(); err != nil {
-			writeError(w, 400, err.Error())
+		if runtime.Provider == "qoder_cloud" {
+			raw, _ := json.Marshal(req.RuntimeConfig)
+			if err := validateQoderAgentConfig(raw); err != nil {
+				writeError(w, 400, err.Error())
+				return
+			}
+			overrides := qoderOverrides{skills: len(req.SkillIDs), customEnv: len(req.CustomEnv), customArgs: len(req.CustomArgs), mcpConfig: req.McpConfig, model: req.Model, thinkingLevel: req.ThinkingLevel, serviceTier: req.ServiceTier}
+			if err := overrides.validate(); err != nil {
+				writeError(w, 400, err.Error())
+				return
+			}
+		}
+		// thinking_level validation: fixed-enum providers reject unknown literals;
+		// dynamic-catalog providers (Codex/OpenCode) reject malformed tokens here.
+		// Pi has a fixed token universe and a daemon-discovered per-model subset.
+		// Per-model gaps are enforced by the daemon at execution time (MUL-2339):
+		// combination-invalid values are logged and omitted from the invocation.
+		if !agent.IsKnownThinkingValue(runtime.Provider, req.ThinkingLevel) {
+			writeError(w, http.StatusBadRequest, thinkingLevelRejection(runtime.Provider, req.ThinkingLevel))
 			return
 		}
-	}
-	// thinking_level validation: fixed-enum providers reject unknown literals;
-	// dynamic-catalog providers (Codex/OpenCode) reject malformed tokens here.
-	// Pi has a fixed token universe and a daemon-discovered per-model subset.
-	// Per-model gaps are enforced by the daemon at execution time (MUL-2339):
-	// combination-invalid values are logged and omitted from the invocation.
-	if !agent.IsKnownThinkingValue(runtime.Provider, req.ThinkingLevel) {
-		writeError(w, http.StatusBadRequest, thinkingLevelRejection(runtime.Provider, req.ThinkingLevel))
-		return
-	}
-	// For ACP-catalog providers the provider name is not the capability answer
-	// — this runtime's own discovered catalog is. Keeps a Hermes Agent user's
-	// clear 400 instead of accepting a level the daemon would later drop.
-	if req.ThinkingLevel != "" {
-		switch h.acpThinkingDecision(r.Context(), runtime.Provider, runtime.ID) {
-		case acpEffortAbsent:
-			writeError(w, http.StatusBadRequest, thinkingCapabilityRejection(runtime.Provider))
-			return
-		case acpEffortUnknown:
-			writeError(w, http.StatusBadRequest, thinkingCapabilityUnknownRejection(runtime.Provider))
+		// For ACP-catalog providers the provider name is not the capability answer
+		// — this runtime's own discovered catalog is. Keeps a Hermes Agent user's
+		// clear 400 instead of accepting a level the daemon would later drop.
+		if req.ThinkingLevel != "" {
+			switch h.acpThinkingDecision(r.Context(), runtime.Provider, runtime.ID) {
+			case acpEffortAbsent:
+				writeError(w, http.StatusBadRequest, thinkingCapabilityRejection(runtime.Provider))
+				return
+			case acpEffortUnknown:
+				writeError(w, http.StatusBadRequest, thinkingCapabilityUnknownRejection(runtime.Provider))
+				return
+			}
+		}
+		// An effort with no pinned model is not storable for runtimes that resolve
+		// their own default model out of sight — it would save cleanly, show as set,
+		// and then run at a different level. Reject it here instead of letting the
+		// daemon drop it silently at launch (MUL-7412).
+		if agent.ThinkingLevelRejectedWithoutModel(runtime.Provider) &&
+			req.ThinkingLevel != "" && strings.TrimSpace(req.Model) == "" {
+			writeError(w, http.StatusBadRequest, thinkingNeedsExplicitModelRejection(runtime.Provider))
 			return
 		}
-	}
-	// An effort with no pinned model is not storable for runtimes that resolve
-	// their own default model out of sight — it would save cleanly, show as set,
-	// and then run at a different level. Reject it here instead of letting the
-	// daemon drop it silently at launch (MUL-7412).
-	if agent.ThinkingLevelRejectedWithoutModel(runtime.Provider) &&
-		req.ThinkingLevel != "" && strings.TrimSpace(req.Model) == "" {
-		writeError(w, http.StatusBadRequest, thinkingNeedsExplicitModelRejection(runtime.Provider))
-		return
-	}
-	if !agent.IsKnownServiceTier(runtime.Provider, req.ServiceTier) {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("service_tier %q is not a recognised value for runtime %q", req.ServiceTier, runtime.Provider))
-		return
+		if !agent.IsKnownServiceTier(runtime.Provider, req.ServiceTier) {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("service_tier %q is not a recognised value for runtime %q", req.ServiceTier, runtime.Provider))
+			return
+		}
 	}
 
 	// Probe workspace agent count BEFORE the insert so the funnel has a
@@ -1598,7 +1625,7 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 	sp, _ := json.Marshal(conversationStarters)
 
 	var mc []byte
-	if rawMcpConfig, ok := rawFields["mcp_config"]; ok && !bytes.Equal(bytes.TrimSpace(rawMcpConfig), []byte("null")) {
+	if rawMcpConfig, ok := rawFields["mcp_config"]; !saveAsDraft && ok && !bytes.Equal(bytes.TrimSpace(rawMcpConfig), []byte("null")) {
 		mc = append([]byte(nil), rawMcpConfig...)
 	}
 
@@ -1651,14 +1678,22 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	runtime, err = qtx.LockAgentRuntimeForAccessChange(r.Context(), runtimeUUID)
-	if err != nil || runtime.WorkspaceID != wsUUID {
-		writeError(w, http.StatusBadRequest, "invalid runtime_id")
-		return
+	if !saveAsDraft {
+		runtime, err = qtx.LockAgentRuntimeForAccessChange(r.Context(), runtimeUUID)
+		if err != nil || runtime.WorkspaceID != wsUUID {
+			writeError(w, http.StatusBadRequest, "invalid runtime_id")
+			return
+		}
+		if !canUseRuntimeForAgent(member, runtime) {
+			writeError(w, http.StatusForbidden, "this runtime is private; ask its owner to grant you access before creating agents")
+			return
+		}
 	}
-	if !canUseRuntimeForAgent(member, runtime) {
-		writeError(w, http.StatusForbidden, "this runtime is private; ask its owner to grant you access before creating agents")
-		return
+	runtimeMode := "local"
+	var runtimeID pgtype.UUID
+	if !saveAsDraft {
+		runtimeMode = runtime.RuntimeMode
+		runtimeID = runtime.ID
 	}
 
 	created, err := qtx.CreateAgent(r.Context(), db.CreateAgentParams{
@@ -1667,9 +1702,9 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		Description:              req.Description,
 		Instructions:             req.Instructions,
 		AvatarUrl:                avatarURL,
-		RuntimeMode:              runtime.RuntimeMode,
+		RuntimeMode:              runtimeMode,
 		RuntimeConfig:            rc,
-		RuntimeID:                runtime.ID,
+		RuntimeID:                runtimeID,
 		Visibility:               perm.legacyVisibility(),
 		PermissionMode:           perm.mode,
 		MaxConcurrentTasks:       req.MaxConcurrentTasks,
@@ -1714,7 +1749,7 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("agent created", append(logger.RequestAttrs(r), "agent_id", uuidToString(created.ID), "name", created.Name, "workspace_id", workspaceID)...)
 
-	if runtime.Status == "online" {
+	if !saveAsDraft && runtime.Status == "online" {
 		h.TaskService.ReconcileAgentStatus(r.Context(), created.ID)
 		created, _ = h.Queries.GetAgent(r.Context(), created.ID)
 	}
