@@ -1,0 +1,538 @@
+---
+task_id: multica-unbound-agent-draft-20261202
+stage: implementation-plan
+author: 主协调员
+date: 2026-12-02
+run_mode: manual
+---
+
+# 未绑定运行时 Agent 草案 Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use `subagent-driven-development` or `executing-plans` to implement this plan task-by-task. Steps use checkbox syntax. 本轮仅交付计划；实施、数据库测试、服务切换与实际试点配置遵循下方独立授权门槛。
+
+**Goal:** 用户可以显式保存无运行时的普通 Agent 配置，服务端禁止其实际执行；不创建假执行器或改变历史恢复合同。
+
+**Architecture:** 复用 `agent.runtime_id=NULL` 和既有未绑定响应。后端新增纯请求验证与显式创建分支，补足相关执行拒绝；Core 增加互斥请求及有限创建响应解析；Web/Desktop 在共享手工流程中提供草案模式，隔离本地存储槽。没有数据库迁移或新路由。
+
+**Tech Stack:** Go、现有 pgx/sqlc/PostgreSQL、TypeScript、Zod、React、TanStack Query、Zustand、Vitest、Playwright。
+
+**Spec:** [未绑定运行时的 Agent 草案：最小设计](../specs/2026-12-02-unbound-agent-draft-design.md)，规格提交 `0c585accd`。与计划冲突时以规格为准，记录裁决，不私自扩大范围。
+
+---
+
+## 0. 前置条件、边界与验证方式
+
+### 已知基线
+
+- 计划编写基线为 `0c585accd`；运行 API/Web 源码仍为 `29ca61a7b`。计划提交不更新运行版本。
+- 项目 `e3bd3e06-6623-4ed6-9b1b-f94e9b3c5982` 已存在，负责人 dev；本计划不再次创建项目或修改负责人。
+- Mika、其 Codex runtime、现有 Skill 草稿/发布指针/绑定以及机器人不属于实施对象。
+- `251_agent_runtime_unbind.up.sql` 已允许 Agent 未绑定；`001_init.up.sql` 的 status 默认 offline，runtime_mode 合法值为 local/cloud。草案使用 local 占位，不声称已经选定运行环境。
+- 当前 handler/service 的包级 TestMain 会在未配置时尝试默认数据库。`go test ./internal/handler -run ...` 不是无数据库检查。
+
+### 实施授权门槛
+
+1. 用户选择实施方式后，先核验/建立隔离 worktree；保持主工作树及本机运行服务不变。不要执行 `git clean -fdx` 或清理桌面产物。
+2. 纯 helper、Core/Views单元测试和类型/静态检查可以在实施 worktree 内运行，不调用真实 Agent。
+3. 在执行 handler/service DB 集成测试前，必须取得独立测试数据库的创建/fixture写入/清理范围授权，确认环境指向新测试库且所需 schema 已由获准步骤准备。不沿用 `multica_review_test_20261111` 或生产库；不使用错误变量 `TEST_DATABASE_URL`。
+4. DB 环境的明确名称采用 `agent-draft-20261202`。仅在该环境已被批准并登记后使用 `make env-exec`；环境不存在时停止，不通过默认环境回落补齐。
+5. 默认不运行 `make test`、`make check`、`make check-worktree`：这些入口可能准备数据库、应用迁移或启动服务。不得把名称中含 check 理解为只读。
+6. 新 E2E 只收集。实际运行需要新批准的专用身份/空间写入清理及服务范围；与12/01已结束的验收授权分开。暂不启动 Electron、Daemon，不发布 Skill或执行模型。
+7. 逐批显式暂存文件、检查差异和准确范围，按既有授权仅本地提交，不推送/合并/部署。新增设计功能的实际试点Agent要在实现验收后另行确认。
+
+### 日志与构建规则
+
+本计划产物/日志使用 `.superpowers/sdd/2026-12-02-unbound-agent-draft-implementation/`，不删除或覆盖前轮证据。测试输出重定向日志，保留退出码；skip不能当数据库验证通过。
+
+前端单测可以使用累计提交源码快照；生产CSS验证不能在父仓库 ignored archive 目录中直接认 build退出0为成功。使用正常Git源码的隔离输出和显式端点，核验工具类与版本身份。不要改安全shim或原 `.env`；Next自动修改的类型路径只恢复本轮确证变化。
+
+### 测试命令约定
+
+以下命令在实施 worktree 根目录运行，执行前确认正确cwd：
+
+- 无数据库：`go -C server test internal/handler/agent_draft.go internal/handler/agent_draft_test.go -count=1`，只编译两个自包含文件，不进入 handler TestMain。
+- 获准DB：`make env-exec ARGS='agent-draft-20261202 -- bash scripts/go-test-with-agent-cli-guard.sh -- go -C server test -p 1 -parallel 1 ./internal/handler ./internal/service -run AgentDraft -count=1'`。
+- CLI guard只拦截已登记命令，不是完整网络隔离；fixtures使用无真实Daemon的runtime，MCP/外部服务用测试替身，不解析或执行用户已安装CLI。
+- Core：`pnpm --filter @multica/core test --maxWorkers=1`、`pnpm --filter @multica/core typecheck`。
+- Views：`pnpm --filter @multica/views test --maxWorkers=1`、`pnpm --filter @multica/views typecheck`。
+
+## 1. 文件与接口地图
+
+| 工作单元 | 文件 | 责任 |
+| --- | --- | --- |
+| 请求验证 | 新增 `server/internal/handler/agent_draft.go`、`agent_draft_test.go` | 独立 raw JSON 意图/空值校验，无HTTP/数据库依赖 |
+| 创建分支 | 修改 `server/internal/handler/agent.go`；新增 `agent_draft_create_test.go` | 原事务内保存未绑定Agent，普通创建校验不变 |
+| 执行拒绝 | `server/internal/service/task.go`、`server/internal/handler/chat.go`、`task_lifecycle.go`；对应新草案门禁测试 | Chat事务拒绝结构化；rerun在清理前拒绝未绑定 |
+| Core | `packages/core/types/agent.ts`、`api/schemas.ts`、`api/client.ts`、`agents/draft.ts`、`agents/manual-draft-store.ts`及旁测 | 互斥请求、有限解析、草案字段白名单、本地槽隔离 |
+| 共享创建流程 | `packages/views/agents/create/choose-runtime-page.tsx`、`manual-create-agent-page.tsx`、`use-create-agent-form.ts`、`use-create-agent-submit.ts`、`use-manual-draft-sync.ts`、`agent-configuration-panel.tsx`、`create-agent-footer.tsx`及旁测 | 显式模式，无自动runtime/Builder/Skill/Squad，成功到详情 |
+| 文案 | `packages/views/locales/{en,fr,ja,ko,zh-Hans,zh-Hant}/agents.json` | 新入口/保存中/保存按钮，六语言一致 |
+| 集成验收 | 新增 `e2e/agent-draft.spec.ts`；现有Web手工route、Desktop routes只核对 | 专用数据真实验收入口；不新增全局route或桌面状态 |
+
+固定新接口：
+
+- Go：`validateAgentDraftRequest(rawFields map[string]json.RawMessage) (bool, error)`；错误类型 `agentDraftRequestError` 带 ReasonCode、Message。
+- Go：`ErrRerunAgentNoRuntime` 只用于手工rerun拒绝；不改 `CreateRetryTask` 或历史 retry sentinel。
+- Core：`CreateBoundAgentRequest`、`CreateAgentDraftRequest`、`CreateAgentRequest` union；`buildCreateAgentDraftRequest(draft: AgentDraft)`。
+- 存储：`manualDraftOwner(duplicateId: string | null, mode?: "bound" | "draft")`；sync/clear使用同一mode。
+- 页面：查询参数 `mode=draft` 是唯一草案意图；不会把单纯缺runtime当草案。
+- 表单/submit/panel/footer：统一可选 `mode: "bound" | "draft"`（默认 bound）。不要让Task5传 `saveAsDraft` 而Task4定义 `draftMode`。
+
+## Task 1：独立草案请求验证
+
+**Files:** Create `server/internal/handler/agent_draft.go`、`server/internal/handler/agent_draft_test.go`。
+
+### RED
+
+- [ ] 写自包含测试文件，package handler，只导入 encoding/json、errors、testing。表驱动覆盖：普通省略/false；true且无runtime；true搭配runtime缺省之外的空串/null/有效ID；意图null/数字/字符串；每个执行字段空值与非空。测试反例必须命中真实验证helper，不只判断mock。
+
+基础测试内容：
+
+```go
+package handler
+
+import (
+    "encoding/json"
+    "errors"
+    "testing"
+)
+
+func TestAgentDraftIntent(t *testing.T) {
+    cases := []struct {
+        payload string
+        draft bool
+        code string
+    }{
+        {`{"name":"Engineer"}`, false, ""},
+        {`{"save_as_draft":false,"runtime_id":"runtime-1"}`, false, ""},
+        {`{"save_as_draft":true}`, true, ""},
+        {`{"save_as_draft":null}`, false, "agent_draft_invalid_intent"},
+        {`{"save_as_draft":"true"}`, false, "agent_draft_invalid_intent"},
+        {`{"save_as_draft":1}`, false, "agent_draft_invalid_intent"},
+        {`{"save_as_draft":true,"runtime_id":""}`, false, "agent_draft_runtime_conflict"},
+        {`{"save_as_draft":true,"runtime_id":null}`, false, "agent_draft_runtime_conflict"},
+        {`{"save_as_draft":true,"runtime_id":"runtime-1"}`, false, "agent_draft_runtime_conflict"},
+        {`{"save_as_draft":true,"model":"codex"}`, false, "agent_draft_execution_config_not_allowed"},
+        {`{"save_as_draft":true,"skill_ids":["skill-1"]}`, false, "agent_draft_execution_config_not_allowed"},
+        {`{"save_as_draft":true,"custom_args":{},"model":""}`, false, "agent_draft_execution_config_not_allowed"},
+        {`{"save_as_draft":true,"runtime_config":{},"custom_args":[],"model":""}`, true, ""},
+    }
+    for _, tc := range cases {
+        t.Run(tc.payload, func(t *testing.T) {
+            var raw map[string]json.RawMessage
+            if err := json.Unmarshal([]byte(tc.payload), &raw); err != nil { t.Fatal(err) }
+            draft, err := validateAgentDraftRequest(raw)
+            if tc.code == "" {
+                if err != nil || draft != tc.draft { t.Fatalf("draft=%v err=%v", draft, err) }
+                return
+            }
+            var detail *agentDraftRequestError
+            if !errors.As(err, &detail) || detail.ReasonCode != tc.code {
+                t.Fatalf("want %s, got %v", tc.code, err)
+            }
+        })
+    }
+}
+```
+
+- [ ] 对 runtime_config/custom_env/mcp_config 的 `{}`/null vs非空对象，custom_args/composio_toolkit_allowlist/skill_ids/conversation_starters 的 `[]`/null vs非空数组，model/thinking_level/service_tier 的 `""`/null vs非空字符串各加入表驱动用例。不能把 `" "` 当空串。
+- [ ] 先执行 `go -C server test internal/handler/agent_draft_test.go -count=1`。
+  **Expected:** 编译失败指出 `validateAgentDraftRequest` / `agentDraftRequestError` 未定义。没有DB初始化。记录日志，不能称行为RED已完整验证；后续错误码反例再验证。
+
+### GREEN
+
+- [ ] 写纯helper，使用 raw字段存在性判定，错误优先顺序为意图 → runtime冲突 → 执行字段。具体实现：
+
+```go
+package handler
+
+import (
+    "encoding/json"
+    "fmt"
+)
+
+type agentDraftRequestError struct {
+    ReasonCode string
+    Message string
+}
+
+func (e *agentDraftRequestError) Error() string { return e.Message }
+
+func validateAgentDraftRequest(rawFields map[string]json.RawMessage) (bool, error) {
+    fail := func(code, message string) (bool, error) {
+        return false, &agentDraftRequestError{ReasonCode: code, Message: message}
+    }
+    raw, present := rawFields["save_as_draft"]
+    if !present { return false, nil }
+    var value any
+    if err := json.Unmarshal(raw, &value); err != nil {
+        return fail("agent_draft_invalid_intent", "save_as_draft must be a boolean")
+    }
+    draft, ok := value.(bool)
+    if !ok { return fail("agent_draft_invalid_intent", "save_as_draft must be a boolean") }
+    if !draft { return false, nil }
+    if _, present := rawFields["runtime_id"]; present {
+        return fail("agent_draft_runtime_conflict", "omit runtime_id when saving an Agent draft")
+    }
+    fields := []struct { name, kind string }{
+        {"runtime_config", "object"}, {"custom_env", "object"}, {"mcp_config", "object"},
+        {"custom_args", "array"}, {"composio_toolkit_allowlist", "array"},
+        {"skill_ids", "array"}, {"conversation_starters", "array"},
+        {"model", "string"}, {"thinking_level", "string"}, {"service_tier", "string"},
+    }
+    for _, field := range fields {
+        raw, present := rawFields[field.name]
+        if !present { continue }
+        var v any
+        if err := json.Unmarshal(raw, &v); err != nil {
+            return fail("agent_draft_execution_config_not_allowed", "invalid draft field: "+field.name)
+        }
+        if v == nil { continue }
+        empty := false
+        switch field.kind {
+        case "object":
+            x, ok := v.(map[string]any); empty = ok && len(x) == 0
+        case "array":
+            x, ok := v.([]any); empty = ok && len(x) == 0
+        case "string":
+            x, ok := v.(string); empty = ok && x == ""
+        }
+        if !empty {
+            return fail("agent_draft_execution_config_not_allowed",
+                fmt.Sprintf("%s must be empty or omitted when saving an Agent draft", field.name))
+        }
+    }
+    return true, nil
+}
+```
+
+- [ ] 执行本计划无数据库helper命令。
+  **Expected:** 全矩阵通过，无DB连接；将runtime存在性判定临时删除时冲突测试必须失败，再恢复验证。不要把handler全部测试运行作为此纯helper步骤。
+- [ ] 本地提交：`git add -- server/internal/handler/agent_draft.go server/internal/handler/agent_draft_test.go && git diff --cached --check && git commit -m "feat(agent): validate explicit unbound draft intent"`。
+  **Expected:** 只包含两个文件；产品创建仍未改变。
+
+## Task 2：普通 Agent 的无运行时创建分支
+
+**Files:** Modify `server/internal/handler/agent.go`。Create `server/internal/handler/agent_draft_create_test.go`。Test原 `agent_concurrency_test.go`、runtime binding/visibility及provider字段校验。
+
+### RED（需已批准测试DB）
+
+- [ ] 使用 `server/internal/testutil` 的 `Call(t,h,req).Want(...).JSON(&out)` 和 `Fixture` 建立只属于测试的新工作区/成员。普通请求仍用现有 `newRequest` / 工作区context助手；不改包级TestMain来借用业务身份。
+- [ ] 新增 `TestAgentDraftCreate_UnboundHasNoExecutionSideEffects`：POST `{name:"Draft Engineer",instructions:"read-only design",save_as_draft:true}`。先注册创建后Agent的准确ID清理；断言201、runtime_id空串/runtime_bound=false/status=offline/runtime_mode=local、owner等于调用用户；GetAgent的RuntimeID.Valid=false，权限private；runtime/Skill绑定/task/builder/chat计数前后不变。
+- [ ] 新增 `TestAgentDraftCreate_RejectsRuntimeAndExecutionFields`，通过原HTTP解码完整执行Task1矩阵；错误类型字段在typed decode阶段失败也必须400且无新Agent。
+- [ ] 新增 `TestAgentDraftCreate_BoundContractUnchanged`：普通缺runtime必填失败；无效/跨workspace/private拒绝；有效runtime成功；名称冲突、头像/描述/并发数/权限校验维持。
+- [ ] 运行获准DB定向命令。
+  **Expected:** 新无runtime成功用例原接口返回400而失败；旧bound控制用例按旧契约通过。若数据库不可用/用例skip，停止，不能判GREEN。
+
+### GREEN
+
+- [ ] 在CreateAgentRequest增加 `SaveAsDraft bool`。在 `rawFields` 解码成功且取得owner后调用Task1 helper；用 `errors.As` 区分该错误，`writeJSON(w,400,map[string]string{"error":detail.Message,"reason_code":detail.ReasonCode})`。typed错误依旧generic400。
+- [ ] 普通必填检查改为 `if !saveAsDraft && req.RuntimeID == ""`。保留名称、描述、conversation starters、并发数、member及permission校验。草案运行字段原始校验通过后才规范化为空，不先清洗输入。
+- [ ] runtimeUUID、runtime行声明移到两个分支共同可用处；仅普通分支解析/查询真实runtime及调用provider参数验证。草案不要为方便构造虚假的runtime ID/响应。
+- [ ] 复用原 `rc/ce/ca/sp/mc` 序列化及空值规则；SkillIDs草案为空，普通skillUUIDs检查保持；workspace事务锁共同保留，runtime锁/访问复检只在普通分支。
+- [ ] 在INSERT前显式分离绑定值：
+
+```go
+runtimeMode := "local"
+var runtimeID pgtype.UUID
+if !saveAsDraft {
+    runtimeMode = runtime.RuntimeMode
+    runtimeID = runtime.ID
+}
+```
+
+  在现有 `db.CreateAgentParams` 将 RuntimeMode/RuntimeID替换为这两个值；其余owner、permission、SkillIDs规则不变。INSERT仍用既有offline默认，若集成测试显示默认不符，先核验实际迁移，不补新迁移或直接改变业务DB。
+- [ ] 在线状态协调条件改为 `if !saveAsDraft && runtime.Status == "online"`；201响应沿用 `agentToResponse`、权限projection及AgentCreated事件。不创建Builder/chat/squad/resource。
+- [ ] 运行新矩阵以及原bound/provider回归；执行 `go -C server build ./...`。
+  **Expected:** 新草案成功且副作用计数不变；原普通/隐私/provider校验全部通过；无sqlc源变更，不运行migration。
+- [ ] 精确暂存 `agent.go`、新测试并提交 `feat(agent): persist unbound configuration drafts`。拒绝未授权DB测试时本任务保持未完成，不跳过集成门禁直接宣称交付。
+
+## Task 3：新触发拒绝与历史恢复合同
+
+**Files:** Modify `server/internal/service/task.go`、`server/internal/handler/chat.go`、`server/internal/handler/task_lifecycle.go`。Create `server/internal/service/agent_draft_admission_test.go`、`server/internal/handler/agent_draft_admission_test.go`。Test `agent_runtime_required_test.go`、`runtime_retry_binding_test.go`、`rerun_queue_behind_active_test.go`。
+
+### RED
+
+- [ ] 使用Task2真实handler创建born-unbound Agent，不通过临时runtime解绑模拟新保存草案。新增 `TestAgentDraftAdmission_ChatTransactionRuntimeRefusal`：控制service入参先含有效runtime但DB carrier已无绑定，调用原SendDirectChatMessage；HTTP结果409含agent_runtime_required，task/message/attachments/session更新时间不变。provider/MCP网络用测试替身。
+- [ ] 新增 `TestAgentDraftAdmission_RerunDoesNotClearPending`：测试专用旧queued行和Agent解绑，调用RerunIssue；断言runtime-required拒绝、旧queued状态/内容/receipt不变，无task/message/取消事件新增。权限拒绝须先于runtime理由，防私有对象枚举。
+- [ ] 同矩阵验证issue分配/推进/mention可按原合同保存非执行数据但task计数不增加；active Autopilot/run_only、用户wakeup、系统child/squad target不可为草案派发。
+- [ ] 验证新草案绑定有效专用runtime动作不产生任务；非法/跨workspace/无权目标拒绝且岗位职责不丢失。
+- [ ] 定向执行新测试。
+  **Expected:** Chat事务返回无reason_code、rerun先清pending等原缺陷会使相关断言失败。其他入口已有正确行为的测试是回归控制，不冒称均为新增RED。
+
+### GREEN
+
+- [ ] `SendDirectChatMessage` 在buildRuntimeMCPOverlay之前增加现有archived/runtime防线，并保留事务内carrier锁/复检：
+
+```go
+if agent.ArchivedAt.Valid { return nil, ErrChatTaskAgentArchived }
+if !agent.RuntimeID.Valid { return nil, ErrChatTaskAgentNoRuntime }
+```
+
+- [ ] handler `SendChatMessage` 的 `ErrChatTaskAgentNoRuntime` 分支改为：
+
+```go
+h.writeDispatchBlocked(w, http.StatusConflict, ReasonAgentRuntimeRequired)
+```
+
+- [ ] 在task.go错误声明区增加 `ErrRerunAgentNoRuntime = errors.New("rerun agent has no runtime")`。RerunIssue解析历史source/current assignee目标之后，共同加载targetAgent，权限检查保持在最前，随后无runtime返回该sentinel；不是读取当前assignee来替代历史sourceAgent。
+- [ ] `clearPendingSlot` 由 `func() int` 改为 `func() (int,error)`：在其 `runInTx` 内先 `qtx.GetAgentForClaimUpdate(ctx,agentID)` 取Agent锁，检查runtime和权限，再cancel/settle。无runtime错误从闭包返回到RerunIssue，不只记录日志后继续。初次和pending collision第二次清理都必须检查error；enqueue自身原门禁保持。这样不能在初次预检后解绑的窗口取消未知pending记录。
+- [ ] handler RerunIssue错误映射在generic400前新增：
+
+```go
+if errors.Is(err, service.ErrRerunAgentNoRuntime) {
+    h.writeDispatchBlocked(w, http.StatusConflict, ReasonAgentRuntimeRequired)
+    return
+}
+```
+
+- [ ] `CreateRetryTask`、FailTask、MaybeRetryFailedTask的历史child合同不改；现有claim仍核验当前绑定。issue/Autopilot/wakeup已有理由结构不全局统一，仅修明确会为无runtime目标执行/误报派发的缺口。新增修改必须配对应失败用例，不扩大成调度系统重写。
+- [ ] 获准环境运行 `-run 'AgentDraft|UnboundAgent|RetryPreservesChildAcrossRuntimeBindingChanges|Rerun' -p 1 -parallel 1` 的handler/service套件。
+  **Expected:** 新拒绝/并发复检和旧恢复child保留全部通过，无skip；普通rerun pending替换与active排队控制不退化。未绑定不实际执行不等于历史队列全部删除。
+- [ ] 本地提交 `fix(agent): reject unbound execution before turn mutations`，只暂存上述实际改动及旁测。
+
+## Task 4：Core 互斥请求、有限响应解析与草稿槽
+
+**Files:** Modify `packages/core/types/agent.ts`、`api/client.ts`、`api/schemas.ts`、`agents/draft.ts`、`agents/manual-draft-store.ts`。Test `api/client.test.ts`、`api/schema.test.ts`、`agents/draft.test.ts`、`agents/manual-draft-store.test.ts`、`workspace/queries.test.ts`。Export新增helper沿用 `packages/core/agents/index.ts`。
+
+### RED
+
+- [ ] 在draft.test.ts写独立构造测试（import补 `buildCreateAgentDraftRequest`）：
+
+```ts
+it("builds an unbound private request without carrying execution config", () => {
+  const draft = { ...EMPTY_AGENT_DRAFT, name: " Engineer ", description: " Design ", instructions: "Read only" };
+  expect(buildCreateAgentDraftRequest(draft)).toEqual({
+    name: "Engineer", description: "Design", instructions: "Read only",
+    save_as_draft: true, permission_mode: "private",
+  });
+});
+```
+
+- [ ] API真实fetch mock返回完整创建响应；无ID、缺workspace、非字符串ID、无runtime字段、true绑定与空runtime矛盾、草案返回非空runtime必须拒绝。旧服务器400返回不触发第二次POST。保留conversation-starter能力检查测试，但将原create响应 `{id}` 替身改成明确完整Agent（旧update测试可继续独立用原响应），不是修改断言放行。
+- [ ] manual-draft-store加入：`manualDraftOwner(null,"draft") !== manualDraftOwner(null)`，存/删草案槽不影响blank或duplicate槽；带runtime/model的旧blank草稿不得恢复到草案模式。
+- [ ] 定向运行core `agents/draft.test.ts api/client.test.ts agents/manual-draft-store.test.ts --maxWorkers=1`。
+  **Expected:** 新helper/模式未定义或新不变量测试失败；记录具体RED，不要求旧行为测试失败。
+
+### GREEN
+
+- [ ] 原CreateAgentRequest接口重命名CreateBoundAgentRequest并新增 `save_as_draft?: false`，普通runtime_id仍必填。以 `Pick` 复用可保存字段构造互斥类型：
+
+```ts
+export type CreateAgentDraftRequest = Pick<CreateBoundAgentRequest,
+  "name" | "description" | "instructions" | "avatar_url" | "visibility" |
+  "permission_mode" | "invocation_targets" | "max_concurrent_tasks"
+> & { save_as_draft: true; runtime_id?: never };
+export type CreateAgentRequest = CreateBoundAgentRequest | CreateAgentDraftRequest;
+```
+
+  需要访问conversation_starters等原字段的helpers先窄化到bound，不能通过as cast解除union检查；加编译用 `@ts-expect-error` 覆盖普通缺runtime/草案带runtime或model，并检查expect-error被实际使用。
+- [ ] 独立草案构造：
+
+```ts
+export function buildCreateAgentDraftRequest(draft: AgentDraft): CreateAgentDraftRequest {
+  return {
+    name: draft.name.trim(), description: draft.description.trim(),
+    instructions: draft.instructions, save_as_draft: true, permission_mode: "private",
+    ...(draft.avatarUrl ? { avatar_url: draft.avatarUrl } : {}),
+  };
+}
+```
+
+  不把普通draft的Skill/model/runtime/permission targets静默带入；页面明确禁止把普通模式draft拿来保存，无复制/模板路径。
+- [ ] `api/schemas.ts` 新增 `AgentCreateResponseSchema` 为 `z.looseObject`：必需非空string `id/workspace_id/name` 和string `runtime_id`，`runtime_bound` 可选bool；status为原已知enum，未知回退offline；runtime_mode合法local/cloud。按 `Agent` Required字段对description/instructions/runtime_config/custom_args/avatar_url/model/owner_id/skills/权限目标/日期/归档字段提供兼容默认或验证，保留unknown字段。私有权限是缺失时的fail-closed默认；不是用 `{id}` 缓存完整Agent。
+- [ ] 创建只读取一次真实JSON，有限schema解析后额外校验草案未绑定状态：
+
+```ts
+const raw = await this.fetch<unknown>("/api/agents", { method: "POST", body: JSON.stringify(data) });
+const parsed = parseWithFallback<Agent | null>(raw, AgentCreateResponseSchema, null, { endpoint: "createAgent" });
+if (!parsed) throw new Error("Invalid Agent creation response");
+if (data.save_as_draft === true &&
+    (parsed.runtime_id !== "" || parsed.runtime_bound === true || parsed.status !== "offline")) {
+  throw new Error("Invalid unbound Agent draft response");
+}
+return parsed;
+```
+
+  该代码替换原fetch return，不再重复请求。普通create里缺runtime_bound的旧服务可按runtime_id兼容；矛盾信号不能包装成ready。保留原starter capability guard且不对草案错误访问不存在字段。
+- [ ] 存储 `manualDraftOwner(duplicateId,mode="bound")`：draft返回固定 `unbound`，bound保持blank/duplicate原值。setManualDraftEntry逻辑不改；存储namespace沿用workspace和登出清理，不声称已有userID namespace。
+- [ ] 运行Core全量/类型及限定eslint。
+  **Expected:** 全量无新增失败；创建畸形响应拒绝；真实有效bound与草案返回保持完整缓存字段；新参数调用者编译通过。
+- [ ] 本地提交 `feat(core): add typed unbound Agent draft contract`，精确暂存源码与测试，Core不能依赖UI或浏览器storage API。
+
+## Task 5：Web/Desktop 共用草案保存流程
+
+**Files:** 参见文件地图的8个shared创建文件、6个locale文件；旁测使用现有 `manual-create-agent-page.test.tsx`、`use-create-agent-submit.test.tsx`、`use-manual-draft-sync.test.tsx`、`create-agent-ui.test.ts`。Create `choose-runtime-draft.test.tsx`、`use-create-agent-form.test.tsx`（只在需要新canonical层时创建）。
+
+### RED
+
+- [ ] 在现有manual page测试补：
+
+```ts
+it("stays in manual draft mode without a runtime", () => {
+  nav.searchParams = new URLSearchParams("mode=draft");
+  mount();
+  expect(nav.replace).not.toHaveBeenCalled();
+});
+```
+
+- [ ] 在submit hook的现有wrapper及CREATED_AGENT fixture基础上补：
+
+```ts
+it("saves an unbound draft directly into the detail route", async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const agent = { ...CREATED_AGENT, runtime_id: "", runtime_bound: false, status: "offline" as const,
+    permission_mode: "private" as const, visibility: "private" as const, invocation_targets: [] };
+  mockCreateAgent.mockResolvedValue(agent);
+  const { result } = renderHook(() => useCreateAgentSubmit({
+    mode: "draft", draft: { ...EMPTY_AGENT_DRAFT, name: "Engineer" }, runtimeId: null, squadId: "squad-1",
+  }), { wrapper: wrapper(qc) });
+  await act(async () => { await result.current.create(); });
+  expect(mockCreateAgent).toHaveBeenCalledExactlyOnceWith({
+    name: "Engineer", description: "", instructions: "", save_as_draft: true, permission_mode: "private",
+  });
+  expect(mockReplace).toHaveBeenCalledExactlyOnceWith("/acme/agents/agent-new");
+});
+```
+
+  原api mock的addSquadMember改为命名可断言mock，并补 `not.toHaveBeenCalled`；不是仅看导航就认未入Squad。失败用ApiError400验证formError与输入保留、没有cache/clear/nav。
+- [ ] form实测mode=draft且在线runtime存在也不自动填runtime；runtime/member/Skill query在草案模式disabled、名称为空/说明超长禁保存。sync用真store验证restore/save/clear都同unbound槽，blank/duplicate原样。
+- [ ] chooser从带squad/runtime/duplicate query选择草案，最终只有 `mode=draft`；直接手工缺runtime仍回原选择页。真实panel渲染验证无模型/Skill/starters/权限picker及AI按钮，职责仍可编辑。
+- [ ] 定向Views测试。
+  **Expected:** 原runtime guard回跳、submit不提交或去done、store槽污染等新断言失败；不要通过删普通路径断言修绿。
+
+### GREEN
+
+- [ ] chooser仅构造 `paths.newAgentManual() + "?mode=draft"`，不用复制location query；现有路径函数无需为了单一参数扩展通用query框架。
+- [ ] manual里从 `navigation.searchParams.get("mode") === "draft"` 取得mode；该mode将runtimeParam/duplicateId/squadId归null，忽略执行上下文。needsRuntime只影响bound；duplicate seeding和agentList query在draft不触发，AI按钮不可见且askAi有mode前置拒绝。
+- [ ] `useCreateAgentForm({mode,runtimeSeed})` 草案seed为ready=true/runtimeId=""/fallbackToFirstUsable=false；runtime/member/Skill query用enabled限制。返回draftReady草案只看说明长度和安全字段，不要求selectedRuntime。名称非空由现有按钮逻辑检查；runtime-independent权限默认private。
+- [ ] `AgentConfigurationPanel({mode="bound"})` 草案只渲染现有名称/说明/职责控件；不挂载会查询runtime或自动清理model的执行sections。名称/职责共用已有控件，不复制整个大型文件。头像保持API允许，首期草案UI无新增头像操作。
+- [ ] `CreateAgentFooter({mode="bound"})` 草案用专用保存/保存中label，按钮disabled须包含creating；普通create/squad/discard标签不变。
+- [ ] `useCreateAgentSubmit` 只有bound且无runtime时return；draft调用Task4 builder，跳过addSquadMember，成功解析后cacheAgentResponse→清本槽→invalidate列表→replace agentDetail；bound原onCreated/done/squad流程保持。错误不清理草稿、不反复POST。
+- [ ] `useManualDraftSync` 与 `clearManualDraftForOwner` 各加同名mode参数传Task4 owner函数。草案恢复只采用安全字段：从EMPTY_AGENT_DRAFT起复制name/description/instructions/avatarUrl，其余runtime/model/Skill/targets均为空/默认private；存储也只写该安全配置。恢复完成再允许save，切换模式须使用不同store owner并重新初始化恢复状态，不让同一mounted组件沿用上次restored标志。
+- [ ] 六locale在 `creation_studio.unbound_draft` 下加入同样三个键，具体文案：
+
+| locale | entry | save | saving |
+| --- | --- | --- | --- |
+| en | Configure first, save a draft | Save draft | Saving draft… |
+| fr | Configurer d’abord, enregistrer un brouillon | Enregistrer le brouillon | Enregistrement… |
+| ja | 先に設定して下書きを保存 | 下書きを保存 | 保存中… |
+| ko | 먼저 설정하고 초안 저장 | 초안 저장 | 저장 중… |
+| zh-Hans | 先配置，保存草案 | 保存草案 | 正在保存… |
+| zh-Hant | 先設定，儲存草案 | 儲存草案 | 正在儲存… |
+
+  保存后沿用Agent详情未绑定提示，不新增多余介绍段落。文案修改前读 `apps/docs/content/docs/developers/conventions.mdx` / `.zh.mdx`、Button/Dialog组件契约；这里不新增模态框或视觉伴侣服务。
+- [ ] 运行Views全量、类型/限定lint、六locale parity，Web/Desktop类型。读取actual commands输出，不以旧6685项冒称新代码通过；新增测试总数按实际记录。
+  **Expected:** 新保存/错误/恢复/槽隔离全部通过，普通bound/duplicate/Builder/旧弹窗回归不变；Web/Desktop routes已指向同一manual组件无需增加路由。
+- [ ] 本地提交 `feat(views): allow saving unbound Agent configuration drafts`，实际触达locale和旁测必须同批，旧create dialog不纳入改造。
+
+## Task 6：跨层验收入口与交付记录
+
+**Files:** Create `e2e/agent-draft.spec.ts`；更新 `docs/superpowers/plans/2026-11-27-progress-and-remaining-work.md` 的Task4及计划本身执行checkbox。既有 `e2e/fixtures.ts` 优先复用，不默认扩展DB直插工具。
+
+### RED→GREEN：专用集成场景
+
+- [ ] E2E文件显式授权开关，先写用例并仅在批准新环境后运行；旧部署缺草案保存支持应失败。初始用例内容：
+
+```ts
+import { test, expect } from "@playwright/test";
+import { TestApiClient } from "./fixtures";
+
+test("unbound Agent draft saves without execution side effects", async ({ page }) => {
+  test.skip(process.env.MULTICA_RUN_AGENT_DRAFT_ACCEPTANCE !== "1", "Requires separate isolated Agent draft acceptance authorization");
+  const base = process.env.NEXT_PUBLIC_API_URL;
+  expect(base).toBeTruthy();
+  const api = new TestApiClient();
+  const run = crypto.randomUUID();
+  let userId: string | undefined;
+  let workspaceId: string | undefined;
+  const failures: unknown[] = [];
+  const attempt = async (action: () => Promise<unknown>) => {
+    try { await action(); } catch (error) { failures.push(error); }
+  };
+  try {
+    const auth = await api.loginNewReviewAccount(`e2e-review-${run}@multica.ai`, "Agent Draft Acceptance");
+    userId = auth.user.id;
+    const ws = await api.createReviewWorkspace("Isolated Agent Draft Acceptance", `e2e-review-${run}`);
+    workspaceId = ws.id;
+    await api.markUserOnboarded();
+    await page.addInitScript(token => {
+      localStorage.setItem("multica_token", token);
+      localStorage.setItem("multica:chat:isOpen", "false");
+    }, api.getToken()!);
+    await page.goto(`/${ws.slug}/agents/new`);
+    await page.getByRole("button", { name: "Configure first, save a draft", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/${ws.slug}/agents/new/manual\\?mode=draft$`));
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill(`Draft Engineer ${run}`);
+    const saved = page.waitForResponse(r => new URL(r.url()).pathname === "/api/agents" && r.request().method() === "POST");
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
+    const response = await saved;
+    expect(response.status()).toBe(201);
+    const agent = await response.json();
+    expect(agent).toMatchObject({ runtime_id: "", runtime_bound: false, status: "offline", owner_id: userId });
+    await expect(page).toHaveURL(new RegExp(`/${ws.slug}/agents/${agent.id}$`));
+    const headers = { Authorization: `Bearer ${api.getToken()}`, "X-Workspace-ID": ws.id };
+    const runtimes = await page.request.get(`${base}/api/runtimes?workspace_id=${ws.id}`, { headers });
+    expect(runtimes.ok()).toBeTruthy();
+    expect(await runtimes.json()).toEqual([]);
+    const read = await page.request.get(`${base}/api/agents/${agent.id}`, { headers });
+    expect(read.ok()).toBeTruthy();
+    expect((await read.json()).skills).toEqual([]);
+    const session = await page.request.post(`${base}/api/chat/sessions`, { headers, data: { agent_id: agent.id, title: "Blocked draft send" } });
+    expect(session.ok()).toBeTruthy();
+    const chat = await session.json();
+    const blocked = await page.request.post(`${base}/api/chat/sessions/${chat.id}/messages`, { headers, data: { content: "Must not execute" } });
+    expect(blocked.status()).toBe(409);
+    expect(await blocked.json()).toMatchObject({ reason_code: "agent_runtime_required" });
+  } finally {
+    await attempt(() => page.close());
+    if (workspaceId) await attempt(() => api.cleanupReviewWorkspace());
+    if (userId) {
+      const createdUserId = userId;
+      await attempt(() => api.deleteIsolatedReviewAccount(createdUserId));
+    }
+    if (failures.length) throw new AggregateError(failures, "Agent draft acceptance cleanup failed");
+  }
+});
+```
+
+- [ ] 以实际page名称/既有文本字段契约核对label，不用force click或降低断言。handler/service矩阵负责task/message/Builder/绑定写入计数；E2E补专用空间前后只读DB计数与API对应结果，不能只看409宣称零副作用。若缺专用权限，保持未验证。
+- [ ] 新增独立用例覆盖普通有效runtime绑定动作不派发、旧服务草案请求失败保留表单；runtime使用测试创建且无真实Daemon，不借用Mika。绑定无权/跨workspace矩阵以Task3集成层为canonical，不重复全部排列到浏览器层。
+- [ ] 无需写入的数据验证命令：`pnpm exec playwright test e2e/agent-draft.spec.ts --list`。
+  **Expected:** 可收集新用例，无服务启动/fixture执行；记录“仅收集”，不计为真实验收通过。严格定向tsc检查包含spec/fixtures/import链。
+- [ ] 获准真实执行才使用 `make env-exec ARGS='agent-draft-20261202 -- env MULTICA_RUN_AGENT_DRAFT_ACCEPTANCE=1 pnpm exec playwright test e2e/agent-draft.spec.ts --reporter=line,json'`。该flag只在环境清理后的测试子进程设置，不写入原env或用户配置。执行前确认环境提供的API/Web地址指向获准端口和新实现commit，数据库归属一致；地址缺失/不一致即停止，不自动启动/切换服务。
+  **Expected:** 新场景全部通过、无skip/非预期重试；本轮创建的身份/空间/Agent/task/消息清理复查0，非本轮对象保持。若未获准，明确Task6真实验收pending，不伪造绿灯。
+
+### 宽门禁与交付
+
+- [ ] 实际代码实施结束，顺序跑Core/Views/UI/Desktop全量，shared/Web/Desktop类型、lint；Go全量只在批准的独立环境串行及CLI guard下运行。测试文件增量/失败/skip全部写报告，旧数字仅作基线。
+- [ ] 形成实际差异包，调用一轮独立代码审查；覆盖草案请求矩阵、权限/绑定锁、执行入口、历史retry、旧客户端和cache/store串扰。纯代码review不能冒称真实DB/模型验收。
+- [ ] 严重/重要发现先RED→GREEN修复，再全套件；次要延后明确记录。不强推、不跳hook，不自动部署或删除实施worktree/证据。
+- [ ] 按真实完成程度更新Task4：保存功能代码、验证、部署、试点Agent配置、Skill审核/发布/绑定必须各自分项；当前项目职责草案不等于试点Agent已建。旧SQL/真实渠道/Git/广告/业务恢复/桌面打包不关闭。
+- [ ] 本地提交 `test(agent): cover unbound draft save and execution refusal`；只包含E2E/必要fixture增量及实际计划更新，不捎带已有本机配置/密钥/备份/产物。
+
+## 2. 依赖、覆盖与完成合同
+
+顺序：Task1→Task2→Task3，Task4可在后端接口约定固定后并行编写但提交依赖Task2；Task5依赖Task4，Task6依赖全部。允许Task1纯helper中间提交，但不能称产品草案创建可用。每个提交验证准确累计快照，不让后续未提交代码掩盖依赖缺口。
+
+| 规格章节 | 负责任务 |
+| --- | --- |
+| 1–3 目标/已有模型/显式意图 | Task1–2；全局授权门槛 |
+| 4 请求空值/错误/安全配置/事务副作用 | Task1–2 |
+| 5 Core创建响应/旧服务/共享页面/存储 | Task4–5 |
+| 6 新触发门禁/历史恢复例外 | Task3及Task6 |
+| 7 绑定/非目标 | Task3回归、Task6；不改试点现有对象 |
+| 8 可验证矩阵 | 每任务RED/GREEN与Task6宽门禁 |
+| 9 交付/回退 | 本节与Task6 |
+
+完成合同：用户批准实施方式；所有实际实施任务的命名测试存在并运行，完整门禁有退出码与失败/skip记录；请求与响应兼容、执行副作用及历史恢复已验证；实际授权范围未扩展；准确提交范围已核验。没有数据库/E2E授权时，仅能称相关离线工作完成，不能将整功能发布或试点配置标绿。
+
+回退代码入口时保留已保存未绑定Agent和历史，无迁移/删除/假绑定操作。后续新绑定不能伪造为已执行；已有历史queued恢复仍受原claim合同约束。实施结束前不按“所有Agent都无排队记录”改写历史测试。
+
+## 3. 本轮计划审阅检查
+
+- [x] 规格覆盖与上表逐项对应；固定新接口和mode参数从owner到sync/submit/UI一致，历史retry没有被误改为禁止所有队列记录。
+- [x] 命令前置门槛明确要求获准独立环境和schema；未提供时停止，不回落默认数据库。实际授权尚未取得，本轮未建立或连接测试库。
+- [x] 已核对现有文件/函数、六语言路径、文档元数据/引用和无占位检查；本轮仅新增计划文档，没有业务源码、数据库或服务变更。
+- [x] 用户选择实施方式后再执行本计划；部署、真实模型、试点配置和数据库测试仍有各自授权边界。
+
+自检裁决：`save_as_draft` 的非布尔输入错误码确定为 `agent_draft_invalid_intent`，其HTTP状态400满足规格；草案执行字段空值按JSON类型判断，错误类型不自动清洗。现有创建测试的 `{id}` 简化返回不满足新增有限解析，计划要求更新成功fixture为完整合法响应而保留原业务断言。Chat会话创建现有入口允许无runtime；发送由独立门禁拒绝，E2E不把创建空会话误称任务执行。生产工具类扫描与运行端点必须分开核验，不复用前轮ignored快照构建经验错误。
