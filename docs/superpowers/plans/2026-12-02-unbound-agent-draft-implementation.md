@@ -30,6 +30,15 @@ run_mode: manual
 - `251_agent_runtime_unbind.up.sql` 已允许 Agent 未绑定；`001_init.up.sql` 的 status 默认 offline，runtime_mode 合法值为 local/cloud。草案使用 local 占位，不声称已经选定运行环境。
 - 当前 handler/service 的包级 TestMain 会在未配置时尝试默认数据库。`go test ./internal/handler -run ...` 不是无数据库检查。
 
+### 12/02 实施进展（隔离分支，不代表运行服务升级）
+
+- 请求纯验证已交付 `41219494d`，创建分支基础已交付 `64f2f4d3f`；现有项目/Skill/Mika与主工作树均不修改。
+- 用户已独立授权新测试库创建、现有schema准备及测试数据写入/清理。现有native脚本创建并核验原不存在的 `multica_agent_draft_20261202_300`；测试显式加载隔离 `.env.worktree`，没有注册或回落 `env-exec` 默认环境，不访问业务/旧验收库。
+- 已复现并修复：预检后成员撤销仍创建、聊天调用权限撤销仍写turn、rerun取消提交后替代入队失败丢失旧pending。采用现有成员行锁、qtx权限复检、事务外准备/事务内原子取消替代；历史retrychild和无绑定claim拒绝不改。回归证明省略替代插入会失败；原测试中的成功提交后解绑改为核验取消与替代同时可见，已提交queued记录由claim拒绝，不能误改为删除历史恢复。
+- 最终定向200个leaf用例通过，0失败/skip；后端build/vet通过。后端全量并非绿灯：`TestIssuePropertiesBigramIndexBuildsOnlyWherePGBigmExists` 因测试角色无 `pg_statistic` 读取权限失败；`TestCursorExecuteReportsScannerOverflow` 全量一次5秒超时，原断言/超时独立复跑3次通过，未宣称根治。原日志保留，不提权、不跳过测试。
+- 真实DB回归的旧rerun测试补入现有pool作为事务启动器，来源/session/trigger断言不降低。全量套件遗留账号按精确ID/email/name清理，用户/工作区/Agent/任务均0；schema及证据保留。
+- 后端修复按本地提交交付；Core请求/响应解析、共享草案页面和六语言入口尚未实施，Task 6真实E2E/部署仍未授权。整个草案功能不标为可用；下一阶段先做Task 4，不重复准备测试库或既有回归诊断。
+
 ### 实施授权门槛
 
 1. 用户选择实施方式后，先核验/建立隔离 worktree；保持主工作树及本机运行服务不变。不要执行 `git clean -fdx` 或清理桌面产物。
@@ -275,7 +284,8 @@ h.writeDispatchBlocked(w, http.StatusConflict, ReasonAgentRuntimeRequired)
 ```
 
 - [ ] 在task.go错误声明区增加 `ErrRerunAgentNoRuntime = errors.New("rerun agent has no runtime")`。RerunIssue解析历史source/current assignee目标之后，共同加载targetAgent，权限检查保持在最前，随后无runtime返回该sentinel；不是读取当前assignee来替代历史sourceAgent。
-- [ ] `clearPendingSlot` 由 `func() int` 改为 `func() (int,error)`：在其 `runInTx` 内先 `qtx.GetAgentForClaimUpdate(ctx,agentID)` 取Agent锁，检查runtime和权限，再cancel/settle。无runtime错误从闭包返回到RerunIssue，不只记录日志后继续。初次和pending collision第二次清理都必须检查error；enqueue自身原门禁保持。这样不能在初次预检后解绑的窗口取消未知pending记录。
+- [ ] 12/02 实施修正：原计划仅锁定取消事务，不能防止取消提交后、替代入队前解绑造成旧pending丢失。保留已复现的RED，将人工rerun改为事务前准备归因、overlay、comment/HEAD及创建参数；同一事务内锁定Agent、用qtx复核权限/绑定/配置、cancel/settle并插入替代任务。任一步失败整体回滚，成功提交后才广播取消/排队并通知；不再采用独立取消提交及第二次清理。复用现有query，不改自动retrychild。配置在准备后发生变化时安全拒绝，旧pending不动，网络不得进入持锁事务。
+- [ ] 创建事务复用现有成员FOR SHARE查询，在workspace锁后、runtime锁前复读成员与角色；覆盖预检后成员撤销RED。Chat调用门禁在carrier锁内用事务Queries重新评估，handler预检先权限后readiness；保留既有A2A/system规则，不使用缓存或外部池绕出事务。
 - [ ] handler RerunIssue错误映射在generic400前新增：
 
 ```go
