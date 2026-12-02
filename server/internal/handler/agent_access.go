@@ -71,6 +71,10 @@ func (h *Handler) canInvokeAgent(ctx context.Context, agent db.Agent, actorType,
 // invokeAgentDecision is canInvokeAgent's pure verdict, split out so the gate has
 // exactly one place to observe a denial from.
 func (h *Handler) invokeAgentDecision(ctx context.Context, agent db.Agent, actorType, actorID, originatorUserID, workspaceID string) bool {
+	return invokeAgentDecisionWithQueries(ctx, h.Queries, agent, actorType, actorID, originatorUserID, workspaceID)
+}
+
+func invokeAgentDecisionWithQueries(ctx context.Context, queries *db.Queries, agent db.Agent, actorType, actorID, originatorUserID, workspaceID string) bool {
 	effectiveUser := actorID
 	if actorType != "member" {
 		// agent / system: never trust the immediate principal, only the
@@ -89,7 +93,7 @@ func (h *Handler) invokeAgentDecision(ctx context.Context, agent db.Agent, actor
 		return false
 	}
 
-	targets, err := h.Queries.ListAgentInvocationTargets(ctx, agent.ID)
+	targets, err := queries.ListAgentInvocationTargets(ctx, agent.ID)
 	if err != nil {
 		return false
 	}
@@ -107,8 +111,14 @@ func (h *Handler) invokeAgentDecision(ctx context.Context, agent db.Agent, actor
 	workspaceBroad := actorType == "agent" || actorType == "system"
 	isWorkspaceMember := false
 	if effectiveUser != "" {
-		if _, err := h.getWorkspaceMember(ctx, effectiveUser, workspaceID); err == nil {
-			isWorkspaceMember = true
+		userUUID, userErr := util.ParseUUID(effectiveUser)
+		workspaceUUID, workspaceErr := util.ParseUUID(workspaceID)
+		if userErr == nil && workspaceErr == nil {
+			if _, err := queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{
+				UserID: userUUID, WorkspaceID: workspaceUUID,
+			}); err == nil {
+				isWorkspaceMember = true
+			}
 		}
 	}
 

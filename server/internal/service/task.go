@@ -2361,6 +2361,10 @@ var ErrChatSessionAlreadyStarted = errors.New("chat session already has a user m
 // The caller must have already gated the session and preflighted the agent
 // (archived / no-runtime), passing the loaded agent in. Those checks are repeated
 // under the transaction locks below because either row may change before enqueue.
+type AgentInvocationGate func(context.Context, *db.Queries, db.Agent) bool
+
+var ErrChatInvokeNotAllowed = errors.New("chat: invocation not allowed")
+
 func (s *TaskService) SendDirectChatMessage(
 	ctx context.Context,
 	session db.ChatSession,
@@ -2370,7 +2374,14 @@ func (s *TaskService) SendDirectChatMessage(
 	attachmentIDs []pgtype.UUID,
 	uploaderType string,
 	uploaderID pgtype.UUID,
+	invokeGates ...AgentInvocationGate,
 ) (*DirectChatSendResult, error) {
+	if agent.ArchivedAt.Valid {
+		return nil, ErrChatTaskAgentArchived
+	}
+	if !agent.RuntimeID.Valid {
+		return nil, ErrChatTaskAgentNoRuntime
+	}
 	// Build the per-task Composio overlay before the transaction — it can do
 	// network I/O and must not run with a DB transaction open.
 	overlay := s.buildRuntimeMCPOverlay(ctx, initiatorUserID, agent)
@@ -2410,6 +2421,11 @@ func (s *TaskService) SendDirectChatMessage(
 		carrier, err := qtx.GetAgentForClaimUpdate(ctx, session.AgentID)
 		if err != nil {
 			return fmt.Errorf("reload chat agent: %w", err)
+		}
+		for _, gate := range invokeGates {
+			if gate == nil || !gate(ctx, qtx, carrier) {
+				return ErrChatInvokeNotAllowed
+			}
 		}
 		if carrier.ArchivedAt.Valid {
 			return ErrChatTaskAgentArchived
@@ -5854,6 +5870,8 @@ func transferPendingSourceContextToRetry(ctx context.Context, q *db.Queries, par
 // to a structured 403 (no task was cancelled or created).
 var ErrRerunInvokeNotAllowed = errors.New("rerun: operator not allowed to invoke target agent")
 
+var ErrRerunAgentNoRuntime = errors.New("rerun: agent has no runtime")
+
 // IsFreshRerun reports whether a manual rerun explicitly discards continuity.
 // The source lineage stays intact for attribution and execution history.
 func IsFreshRerun(task db.AgentTaskQueue) bool {
@@ -5875,7 +5893,7 @@ func IsFreshRerun(task db.AgentTaskQueue) bool {
 // caller who can see the issue but cannot invoke its private agent cannot use
 // rerun as a back door — and a blocked rerun mutates nothing. Pass nil only
 // from trusted internal callers (tests, backfill) that have already gated.
-func (s *TaskService) RerunIssue(ctx context.Context, issueID pgtype.UUID, sourceTaskID pgtype.UUID, triggerCommentID pgtype.UUID, actorUserID pgtype.UUID, fresh bool, canInvoke func(agent db.Agent) bool) (*db.AgentTaskQueue, error) {
+func (s *TaskService) RerunIssue(ctx context.Context, issueID pgtype.UUID, sourceTaskID pgtype.UUID, triggerCommentID pgtype.UUID, actorUserID pgtype.UUID, fresh bool, canInvoke func(agent db.Agent) bool, invokeGates ...AgentInvocationGate) (*db.AgentTaskQueue, error) {
 	issue, err := s.Queries.GetIssue(ctx, issueID)
 	if err != nil {
 		return nil, fmt.Errorf("load issue: %w", err)
@@ -5978,14 +5996,15 @@ func (s *TaskService) RerunIssue(ctx context.Context, issueID pgtype.UUID, sourc
 	// so a since-reassigned issue can't be used to re-fire a private agent the
 	// operator may only view. A block fails closed: no prior task is cancelled,
 	// no new task is created.
-	if canInvoke != nil {
-		targetAgent, err := s.Queries.GetAgent(ctx, agentID)
-		if err != nil {
-			return nil, fmt.Errorf("load target agent: %w", err)
-		}
-		if !canInvoke(targetAgent) {
-			return nil, ErrRerunInvokeNotAllowed
-		}
+	targetAgent, err := s.Queries.GetAgent(ctx, agentID)
+	if err != nil {
+		return nil, fmt.Errorf("load target agent: %w", err)
+	}
+	if canInvoke != nil && !canInvoke(targetAgent) {
+		return nil, ErrRerunInvokeNotAllowed
+	}
+	if !targetAgent.RuntimeID.Valid {
+		return nil, ErrRerunAgentNoRuntime
 	}
 
 	// Clear only the tasks that have not begun executing. Those are the rows the
@@ -6002,65 +6021,65 @@ func (s *TaskService) RerunIssue(ctx context.Context, issueID pgtype.UUID, sourc
 	// asking an agent for another pass silently killed the pass it was still
 	// working on; interrupting an in-flight run is what CancelTask /
 	// `multica issue cancel-task` is for.
-	clearPendingSlot := func() int {
-		var cancelled []db.AgentTaskQueue
-		// Atomic with the cancel: a pending coordinator task can already hold a
-		// recovery receipt, and nothing downstream could repair a settlement
-		// that failed after this committed.
-		cerr := s.runInTx(ctx, func(qtx *db.Queries) error {
-			var err error
-			cancelled, err = qtx.CancelPendingTasksByIssueAndAgentInThread(ctx, db.CancelPendingTasksByIssueAndAgentInThreadParams{
-				ThreadCommentID: triggerCommentID,
-				IssueID:         issueID,
-				AgentID:         agentID,
-			})
-			if err != nil {
-				return err
-			}
-			return SettleTerminalTaskState(ctx, qtx, cancelled...)
-		})
-		if cerr != nil {
-			slog.Warn("rerun: cancel pending tasks failed",
-				"issue_id", util.UUIDToString(issueID),
-				"agent_id", util.UUIDToString(agentID),
-				"error", cerr,
-			)
-		}
-		for _, t := range cancelled {
-			s.captureTaskCancelled(ctx, t)
-			s.ReconcileAgentStatus(ctx, t.AgentID)
-			s.broadcastTaskEvent(ctx, protocol.EventTaskCancelled, t)
-		}
-		return len(cancelled)
+	if s.TxStarter == nil {
+		return nil, errors.New("rerun: transaction starter is required")
 	}
-	cancelledCount := clearPendingSlot()
-
-	// A manual rerun is a NEW direct_human trigger attributed to the rerunning
-	// member, not the original run's human (MUL-4302 §5); actorUserID carries them.
-	// sourceTaskID is the rerun lineage: it rides the CreateAgentTask insert
-	// (rerun_of_task_id) so the queued event / daemon claim never sees a NULL
-	// lineage, and it stays distinct from system-retry's retry_of_task_id (§5).
-	task, err := s.enqueueRerunTask(ctx, issue, agentID, triggerCommentID, coalescedCommentIDs, isLeader, squadID, actorUserID, sourceTaskID, rerunOrigin, fresh)
-	if pendingSlotTakenErr(err) {
-		// The clear above and this enqueue are separate commits, so a system
-		// retry created by a concurrent FailTask can take the pending slot in
-		// between. CreateRetryTask yields the slot when it is already occupied,
-		// but it cannot yield to a row that does not exist yet, so a retry
-		// committing inside this window gets there first. Clear once more and
-		// retry: the deliberate human action is the one that should hold the
-		// slot. Bounded to a single extra attempt — a second collision would mean
-		// something is enqueueing in a loop, which is worth surfacing rather than
-		// spinning on.
-		slog.Info("issue rerun: pending slot taken concurrently, reclaiming",
-			"issue_id", util.UUIDToString(issueID),
-			"agent_id", util.UUIDToString(agentID),
-		)
-		cancelledCount += clearPendingSlot()
-		task, err = s.enqueueRerunTask(ctx, issue, agentID, triggerCommentID, coalescedCommentIDs, isLeader, squadID, actorUserID, sourceTaskID, rerunOrigin, fresh)
-	}
+	prepared, err := s.prepareRerunTask(ctx, issue, targetAgent, triggerCommentID, coalescedCommentIDs, isLeader, squadID, actorUserID, sourceTaskID, rerunOrigin, fresh)
 	if err != nil {
 		return nil, err
 	}
+	var cancelled []db.AgentTaskQueue
+	var task db.AgentTaskQueue
+	// Cancel and replacement commit together; failed admission leaves the old slot intact.
+	err = s.runInTx(ctx, func(qtx *db.Queries) error {
+		lockedAgent, err := qtx.GetAgentForClaimUpdate(ctx, agentID)
+		if err != nil {
+			return fmt.Errorf("lock rerun agent: %w", err)
+		}
+		if len(invokeGates) == 0 && canInvoke != nil && !canInvoke(lockedAgent) {
+			return ErrRerunInvokeNotAllowed
+		}
+		for _, gate := range invokeGates {
+			if gate == nil || !gate(ctx, qtx, lockedAgent) {
+				return ErrRerunInvokeNotAllowed
+			}
+		}
+		if !lockedAgent.RuntimeID.Valid {
+			return ErrRerunAgentNoRuntime
+		}
+		if lockedAgent.ArchivedAt.Valid {
+			return errors.New("agent is archived")
+		}
+		if lockedAgent.RuntimeID != targetAgent.RuntimeID || lockedAgent.OwnerID != targetAgent.OwnerID || lockedAgent.UpdatedAt != targetAgent.UpdatedAt {
+			return errors.New("rerun: agent configuration changed; retry the request")
+		}
+		if err := guardIssueNotInTriage(ctx, qtx, issue.ID, rerunOrigin); err != nil {
+			return err
+		}
+		cancelled, err = qtx.CancelPendingTasksByIssueAndAgentInThread(ctx, db.CancelPendingTasksByIssueAndAgentInThreadParams{
+			ThreadCommentID: triggerCommentID, IssueID: issueID, AgentID: agentID,
+		})
+		if err != nil {
+			return err
+		}
+		if err := SettleTerminalTaskState(ctx, qtx, cancelled...); err != nil {
+			return err
+		}
+		task, err = qtx.CreateAgentTask(ctx, prepared.params)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, cancelledTask := range cancelled {
+		s.captureTaskCancelled(ctx, cancelledTask)
+		s.ReconcileAgentStatus(ctx, cancelledTask.AgentID)
+		s.broadcastTaskEvent(ctx, protocol.EventTaskCancelled, cancelledTask)
+	}
+	cancelledCount := len(cancelled)
+	s.RecordHumanDelegation(ctx, prepared.attr)
+	s.broadcastTaskEvent(ctx, protocol.EventTaskQueued, task)
+	s.NotifyTaskEnqueued(ctx, task)
 	slog.Info("issue rerun enqueued",
 		"task_id", util.UUIDToString(task.ID),
 		"issue_id", util.UUIDToString(issueID),
@@ -6124,29 +6143,6 @@ func (s *TaskService) promoteNewestSurvivingComment(ctx context.Context, ids []p
 		}
 	}
 	return survivors[newest].id, remaining, nil
-}
-
-// enqueueRerunTask enqueues a fresh task for the given agent on the issue.
-// When the target agent is the issue's single-agent assignee we use the
-// assignee-driven path (enqueueIssueTask) so the issue-assignee bookkeeping
-// stays in sync; otherwise (squad member, prior assignee that has since been
-// reassigned, mention agent) we use the mention path.
-//
-// force_fresh_session is pinned to true on every rerun row on purpose. It is
-// the rollback-safe legacy signal: an OLD claim handler (mid rolling deploy)
-// gates the whole resume lookup on !force_fresh_session, so it starts clean
-// instead of resuming via the (agent, issue) most-recent query — which could
-// pick a different execution than the one the user clicked. The NEW claim
-// handler ignores this flag for reruns and instead reads the exact source task
-// (rerun_of_task_id) to reuse its workdir and, when the failure did not poison
-// the conversation, resume its session (MUL-4869). An explicit fresh rerun stamps
-// context.fresh_rerun in the same insert so claim cannot race ahead of that choice.
-func (s *TaskService) enqueueRerunTask(ctx context.Context, issue db.Issue, agentID pgtype.UUID, triggerCommentID pgtype.UUID, coalescedCommentIDs []pgtype.UUID, isLeader bool, squadID pgtype.UUID, actorUserID pgtype.UUID, rerunOfTaskID pgtype.UUID, origin RunOrigin, fresh bool) (db.AgentTaskQueue, error) {
-	if issue.AssigneeType.String == "agent" && issue.AssigneeID.Valid &&
-		util.UUIDToString(issue.AssigneeID) == util.UUIDToString(agentID) {
-		return s.enqueueIssueTaskWithCommentPlan(ctx, issue, triggerCommentID, coalescedCommentIDs, true, "", actorUserID, rerunOfTaskID, pgtype.Timestamptz{}, origin, fresh)
-	}
-	return s.enqueueMentionTaskWithCommentPlan(ctx, issue, agentID, triggerCommentID, coalescedCommentIDs, isLeader, squadID, true, "", actorUserID, rerunOfTaskID, origin, fresh)
 }
 
 // The bulk terminal writes below are the sweeper, archive and daemon-recovery

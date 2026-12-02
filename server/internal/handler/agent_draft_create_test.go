@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -177,6 +178,31 @@ func TestAgentDraftCreate_BoundContractUnchanged(t *testing.T) {
 	testutil.Call(t, testHandler.CreateAgent, request(map[string]any{"name": "Invalid provider override", "runtime_id": ownRuntime, "service_tier": "invalid tier!"})).Want(400)
 	if n := fx.Count(t, `SELECT count(*) FROM agent WHERE workspace_id=$1`, fx.WorkspaceID); n != 1 {
 		t.Fatalf("bound contract created %d agents, want 1", n)
+	}
+}
+
+func TestAgentDraftCreate_MembershipRevokedBeforeTransaction(t *testing.T) {
+	fx, request := agentDraftFixture(t)
+	h := *testHandler
+	req := request(map[string]any{"name": "Revoked draft", "save_as_draft": true})
+	changed := false
+	h.TxStarter = privacyBeginHook(func(ctx context.Context) (pgx.Tx, error) {
+		changed = true
+		fx.Exec(t, `DELETE FROM member WHERE workspace_id=$1 AND user_id=$2`, fx.WorkspaceID, fx.UserID)
+		return testPool.Begin(ctx)
+	})
+	response := testutil.Call(t, h.CreateAgent, req)
+	if response.Code == http.StatusCreated {
+		var created AgentResponse
+		response.JSON(&created)
+		t.Cleanup(func() { fx.Exec(t, `DELETE FROM agent WHERE id=$1 AND workspace_id=$2`, created.ID, fx.WorkspaceID) })
+	}
+	if !changed {
+		t.Fatal("test did not reach post-membership-preflight transaction")
+	}
+	response.Want(http.StatusNotFound)
+	if n := fx.Count(t, `SELECT count(*) FROM agent WHERE workspace_id=$1`, fx.WorkspaceID); n != 0 {
+		t.Fatalf("revoked membership still created %d agents", n)
 	}
 }
 

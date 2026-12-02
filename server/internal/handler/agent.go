@@ -1678,6 +1678,17 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	member, err = qtx.LockWorkflowGraphMember(r.Context(), db.LockWorkflowGraphMemberParams{
+		UserID: parseUUID(ownerID), WorkspaceID: wsUUID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "workspace not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "failed to verify workspace membership")
+		}
+		return
+	}
 	if !saveAsDraft {
 		runtime, err = qtx.LockAgentRuntimeForAccessChange(r.Context(), runtimeUUID)
 		if err != nil || runtime.WorkspaceID != wsUUID {
