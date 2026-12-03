@@ -20,9 +20,9 @@ run_mode: manual
 
 ## 一、总体结论
 
-**12/03 当前落地结论：**无runtime Agent草案的后端/Core/共享页面代码已完成，独立生产Web/API基础浏览器2/2通过，本地交付 `695176ae7`；隔离服务已停、10张测试关系表残留0，主与业务运行服务不变。**业务上线、绑定验收、实际Desktop及岗位Skill试点未完成。** 最新离线结果为Core2490、Views6704、UI347；Desktop758项为显式排除package测试的限定范围。最新Go全量仍有pg_statistic权限失败和117skip，不采用旧全量通过数字覆盖当前缺口。
+**12/03 当前落地结论：**无runtime Agent草案的后端/Core/共享页面代码已完成，独立生产Web/API基础浏览器2/2通过，本地交付 `695176ae7`；隔离服务已停、10张测试关系表残留0，主与业务运行服务不变。**B1绑定接口验收另获授权后1/1通过、无skip/重试；业务上线、异常setup故障验证、实际Desktop及岗位Skill试点未完成。** 最新离线结果为Core2490、Views6704、UI347；Desktop758项为显式排除package测试的限定范围。最新Go全量仍有pg_statistic权限失败和117skip，不采用旧全量通过数字覆盖当前缺口。
 
-**接续顺序：**先获准B1绑定不执行验收，再做B2异常setup故障清理与B3桌面/全量门禁收敛；门禁结论满足后单独批准B4业务API/Web上线；B5岗位Agent创建、Skill补审/发布/绑定与模型预算最后分别批准。详细文件、命令、责任与回退见 [草案专项落地计划](2026-12-02-unbound-agent-draft-implementation.md) 的“执行状态主表/后续落地批次”。用户尚未批准这些新增执行范围，本轮仅更新计划，不重启服务或创建业务对象。
+**接续顺序：**B1已完成，下一步单独批准B2异常setup故障清理，并收敛B3桌面/全量门禁；满足后另批B4业务API/Web上线，B5岗位Agent创建、Skill补审/发布/绑定与模型预算最后分别批准。详细文件、命令、责任与回退见 [草案专项落地计划](2026-12-02-unbound-agent-draft-implementation.md) 的“执行状态主表/后续落地批次”。B1仅在新测试空间插入一个daemon_id=NULL runtime fixture，经正常PUT绑定验证任务/消息/Builder不变；10表清理0，新API/Web已停、原API/Web/Daemon保持，未创建业务Agent或runtime。B2–B5仍未取得新执行范围。
 
 **12/01 历史平台交付：**当前阶段是 **已完成本地源码交付及受控当前版本 Web 验收，尚未正式放行**。六批已本地提交，文档批次为 `29ca61a7b`。12/01 用户进一步授权核验空闲后只切换 API 18257/Web 13178，并创建/清理专用 E2E 数据；保持认证与 Daemon，不迁移、不打包、不推送或调用真实模型。最终 24 项桌面 Web 真实验收通过（96.3 秒、0 跳过/非预期失败/不稳定重试），修正后的迟到响应恢复场景已实测。窄屏专项按既有暂缓范围排除。
 
@@ -154,7 +154,7 @@ Task 3 当前源码生产构建、API/Web切换和24项受控验收已完成。�
 
 **12/01 隔离试点草案：**用户已授权在「轩辕十四」新建「Skill 岗位试点 — 数据工程」，负责人 `dev`；项目 `e3bd3e06-6623-4ed6-9b1b-f94e9b3c5982` 已通过正常API创建并GET复查，状态planned，岗位职责与禁止执行范围存项目描述，任务/资源均0。当前接口新建Agent必须有runtime_id，无法直接建立无运行时Agent；未使用数据库直插、先绑定后解绑或复用Mika绕过。Agent实际创建保持阻塞。接续只读核验确认：`/api/runtimes`没有普通创建入口，Daemon注册即使声明offline仍必须保存daemon_id；Runtime Profile只是启动定义，不是无Daemon实例。当前不存在已核验且满足约束的标准离线runtime方案，不伪造注册或用测试fixture直插；若需“未绑定运行时的Agent草案”，须另行确认产品方案。证据见 `.superpowers/sdd/2026-12-01-skill-pilot-draft/runtime-contract.json`。
 
-**12/03 草案能力代码进展（不等于试点Agent已建）：**独立分支 `feat/agent-draft-20261202` 已本地交付后端保存/执行门禁、Core契约及Web/Desktop共享草案入口；最终输入校验修复 `cdaff9d17`，共享页面 `3f49e4f93`。专用E2E三场景已编写，新增基础验收授权后在源码 `6d9e06ac6` 的独立生产Web/API上运行两场景2/2通过（保存/聊天拒绝、旧服务HTTP模拟），绑定场景未运行；运行进程数据库真实对应已只读核验，最终10张测试关系表残留0、新服务进程已停止且原服务不变。Core2490/Views6704和UI347单测来自各自已验证提交；Desktop离线758项明确排除package测试文件，不称全量通过。最新Go全量仍有pg_statistic权限失败及117跳过，未提权或忽略；既有Cursor偶发超时历史保留。原业务运行服务未切换、绑定/异常setup故障/桌面运行及发布门禁尚未完成，所以原试点Agent创建/Skill发布/绑定、模型预算和岗位业务验收均保持未完成。后续按 [草案实施计划](2026-12-02-unbound-agent-draft-implementation.md) 的独立授权门槛推进，不复用旧验收空间或伪造运行时。
+**12/03 草案能力代码进展（不等于试点Agent已建）：**独立分支 `feat/agent-draft-20261202` 已本地交付后端保存/执行门禁、Core契约及Web/Desktop共享草案入口；最终输入校验修复 `cdaff9d17`，共享页面 `3f49e4f93`。专用E2E三场景分批获准执行：基础保存/聊天拒绝与旧服务HTTP模拟2/2通过，B1独立绑定接口1/1通过，均无skip/重试；同为准确源码 `6d9e06ac6` 的生产Web/API构建，B1核验产品无差异后复用。绑定仅一个新测试空间内daemon_id=NULL的runtime fixture，经正常PUT验证配置保留且无任务/消息/Builder增量，不称真实执行器方案或UI按钮实测。每批运行进程/数据库真实对应都重新只读核验，最终10表残留0、新API/Web已停，原API/Web/Daemon不变。Core2490/Views6704和UI347单测来自各自已验证提交；Desktop离线758项明确排除package测试文件，不称全量通过。最新Go全量仍有pg_statistic权限失败及117跳过，未提权或忽略；既有Cursor偶发超时历史保留。原业务运行服务未切换、异常setup故障/桌面运行及发布门禁尚未完成，所以原试点Agent创建/Skill发布/绑定、模型预算和岗位业务验收均保持未完成。后续按 [草案实施计划](2026-12-02-unbound-agent-draft-implementation.md) 的独立授权门槛推进，不复用旧验收空间或伪造运行时。
 
 **Skill静态审核：**`bigdata-engineering-expert` 是总索引/选型路由，不是可直接执行数据工程作业的已验收技能；正文11735字节、辅助文件0，审核正文SHA-256为 `aed2639df57a56e7bdd8fd1bd2d8c5f284a2e12362355517f66b346fe0b59f70`（不是发布快照hash）。可只读参考，但发布前需补操作授权、覆写/回滚与隐私边界、六个子技能缺失处理、技术选择依据及专门验收案例；24项平台E2E不是该Skill业务验收。正文、发布版本/绑定及Mika均未改，版本0、Agent4、既有任务17保持。证据见 `.superpowers/sdd/2026-12-01-skill-pilot-draft/verification.json` 与 `skill-review.json`，更早零项目盘点仅为历史。
 

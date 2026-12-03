@@ -4,7 +4,7 @@ stage: implementation-plan
 author: 主协调员
 date: 2026-12-02
 updated_at: 2026-12-03
-status: basic-accepted-release-pending
+status: basic-and-binding-accepted-release-pending
 run_mode: manual
 ---
 
@@ -24,7 +24,7 @@ run_mode: manual
 
 ## 执行状态主表（2026-12-03）
 
-**当前结论：代码落地与隔离基础Web验收完成；绑定/桌面实际接入和业务发布未完成。** 当前交付头为 `695176ae7`，已验生产API/Web源码为 `6d9e06ac6`；两个隔离服务已停止，不能把其测试端口当作当前业务入口。下列状态优先于后文原TDD步骤；原步骤/示例保留为历史实施说明，重新接续必须读实际提交源码及带日期裁决，不能复制旧示例覆盖已修复代码。特别是早期raw小写字段校验与简化E2E清理示例已被实际大小写校验、安全证明和失败清理取代。
+**当前结论：代码落地、隔离基础Web验收与B1绑定接口端到端验收完成；异常setup故障/桌面实际接入和业务发布未完成。** 功能及E2E交付为 `695176ae7`，计划更新 `b4a71531e`；B1复用了生产源码 `6d9e06ac6` 的已验证构建，当前生产目录差异为空。本轮新隔离服务已停止，不能把其测试端口当作当前业务入口。下列状态优先于后文原TDD步骤；原步骤/示例保留为历史实施说明，重新接续必须读实际提交源码及带日期裁决，不能复制旧示例覆盖已修复代码。特别是早期raw小写字段校验与简化E2E清理示例已被实际大小写校验、安全证明和失败清理取代。
 
 | 工作项 | 当前状态 | 本地交付/证据 | 完成边界 |
 | --- | --- | --- | --- |
@@ -34,7 +34,8 @@ run_mode: manual
 | Task 4 Core契约/响应/草稿槽 | 已完成 | `5afd82331`；Core187文件/2490项 | 畸形成功拒绝、互斥请求、独立unbound槽 |
 | Task 5 共享页面/六语言 | 已完成 | `3f49e4f93`；Views542文件/6704项、创建87项 | Web/Desktop共享源码；迟到响应/重复提交/复制seed回归 |
 | Task 6 基础生产Web/API验收 | 已完成获准部分 | `e19e9b99d`、`695176ae7`；实际2/2、0skip/重试 | 保存/聊天拒绝；旧服务是HTTP模拟；10表清理0，新进程停止 |
-| Task 6 绑定、异常setup故障、桌面运行 | 未完成 | E2E绑定用例仅收集；Desktop758项为限定范围 | 需要新授权及对应运行证据 |
+| Task 6 / B1 绑定不执行 | 已完成获准部分 | `b1-binding-results.json`：1/1、0失败/skip/重试 | 正常PUT绑定、无Daemon fixture；配置保留、任务/消息/Builder计数不变、10表清理0 |
+| Task 6 / B2–B3 异常setup故障、桌面运行 | 未完成 | Desktop758项为限定范围；故障注入未开展 | 需要新授权及对应运行证据 |
 | 整体发布/岗位试点/Skill发布绑定 | 未完成 | 现有业务服务、试点项目与Mika保持 | 不因隔离验收通过自动上线或创建业务Agent |
 
 ### 已执行确认
@@ -43,6 +44,7 @@ run_mode: manual
 - [x] Core/Views/UI离线完整测试分别2490/6704/347项，shared/Web/Desktop及UI类型检查通过。
 - [x] Desktop限定测试67文件/758项通过；明确排除 `apps/desktop/scripts/package.test.mjs`，不声称全量通过。
 - [x] 固定生产Web/API独立构建、进程/新库对应证明、两个基础场景及精确数据/进程清理完成。
+- [x] B1单个绑定接口场景1/1通过、0skip/重试；本轮fresh证明和10表清理0、新进程停止均复查，未进行页面绑定按钮交互或真实模型执行。
 - [x] 保留Go全量1项统计权限失败、117skip与Cursor历史偶发超时，不提权或放宽断言。
 - [ ] 完成下列剩余落地批次后再决定整体放行；此项不是已经取得的新授权。
 
@@ -591,32 +593,42 @@ test("unbound Agent draft saves without execution side effects", async ({ page }
 
 ## 后续落地批次与放行门槛
 
-按B1/B2/B3补验证，满足门禁后才进入B4；B5是业务子阶段，不与平台代码放行混在一起。可以并行做只读材料准备，任何实际服务/数据库/模型操作都先满足该行授权。当前没有批准B1–B5的新执行范围，不重复已通过的基础验收来替代剩余项。
+按B1/B2/B3补验证，满足门禁后才进入B4；B5是业务子阶段，不与平台代码放行混在一起。可以并行做只读材料准备，任何实际服务/数据库/模型操作都先满足该行授权。B1已新增授权并完成；B2–B5未取得新执行范围，不重复基础或绑定验收来替代剩余项。
 
 | 顺序/优先级 | 可交付结果 | 执行角色与批准方 | 前置依赖/授权 | 通过标准与失败处理 |
 | --- | --- | --- | --- | --- |
-| B1 / P1 绑定不执行 | 已有绑定E2E真实证据 | 执行助手；用户批准 | 独立API/Web重启、fresh进程/DB proof、一个新空间内无Daemon runtime fixture写入清理 | 绑定成功且配置保留，任务/消息/Builder数不变，精确清理0；不接业务runtime或Mika |
+| B1 / P1 绑定不执行（已完成） | 单个绑定接口E2E 1/1通过 | 执行助手；用户已批准 | 本轮新API/Web、fresh进程/DB proof、仅一个新空间内无Daemon runtime fixture | 绑定成功且职责/Skill配置保留，任务/消息/Builder数不变；10表清理0，新进程停止，原服务保持 |
 | B2 / P1 异常setup清理 | 邮件/响应中断失败路径证据 | 执行助手；用户批准故障注入与清理 | 同一专用新库；只在专用账号HTTP边界注入，不改真实邮件/网络或其他服务 | 原失败可见；本轮精确邮箱/slug资源找回，验证码/用户/空间/任务/消息清理0；归属不明保留并报错 |
 | B3 / P0 发布门禁收敛 | 非全量/权限缺口结论及桌面实测 | 执行助手；用户批准桌面启动及测试角色方案 | Go统计测试角色问题先单独决策；Desktop package fixture不得写Git配置，实际Electron/Daemon范围另批 | 无未解释失败/跳过；若门禁仍不满足就不正式放行，不抬权限、不删测试或承诺负载永久稳定 |
 | B4 / P0 受控上线 | 指定业务环境版本与回退证据 | 发布执行者；环境负责人/用户批准 | B1–B3结论、全分支差异范围、具体端口/目标库/备份身份/维护窗口及回退版本 | 只切换批准API/Web；版本、CSS、基础保存/拒绝复查正确；失败按回退方案切回，不删未绑定Agent/历史 |
 | B5 / P1 数据工程岗位试点 | 独立岗位Agent与受审Skill版本 | 产品/岗位负责人dev；用户批准创建/发布/绑定/模型预算 | B4可用；原planned项目职责确认，Skill补审及固定发布版本 | 无runtime岗位草案可先建但仍私有且不可执行；固定Skill绑定/真实运行另批，不复用测试fixture或改Mika |
 
-### B1：下一项绑定验收的执行清单
+### B1：已完成绑定验收与执行清单
+
+**12/03 实际结果：**用户追加批准本轮独立服务启动、单个无Daemon runtime fixture写入及精确清理；已有场景 `binding a saved draft to an unconnected test runtime creates no run` 1/1通过，0失败/跳过/重试（1.6秒）。只通过正常Agent PUT接口绑定，未点击页面绑定控件、未发送聊天或claim，不是实际执行器/模型验收。
+
+- 当前工作树头 `b4a71531e` 的产品目录与已验生产源码 `6d9e06ac6` 无差异，复用原固定API二进制与Next生产BUILD_ID `LIbFasXAPdl28ei0CCcZ9`；不重复构建或迁移，不编辑env/Next配置。本轮API31727、Web launcher31756启动前确认18300/13300空闲；白名单环境不带真实邮件/模型/云/渠道密钥。
+- fresh证明重新观察health PID/commit/start、实际二进制及cwd、API TCP客户端端口与Postgres同实例会话client_port/datname/usename；Web监听属于本轮launcher且代理同一API。前轮proof未复用，本轮进程停止后该proof也不可再次使用。
+- 本用例创建私有未绑定草案，再在本轮新空间创建唯一owned runtime fixture，daemon_id=NULL。PUT绑定成功，runtime_bound=true、职责原样、skills=[]；绑定前后Agent/runtime/任务/消息/系统Builder/会话/Skill绑定计数完全一致。测试runtime的online字段仅为fixture声明，不证明CLI或模型可用，不能借作业务runtime方案。
+- finally正常删除本轮空间及精确账号/验证码；最终只读10表用户/空间/成员/Agent/runtime/Skill绑定/任务/会话/消息/验证码全0，schema保留。仅停止新API31727/Web launcher31756并释放18300/13300；原API22374/18257、Web35784/13178及Daemon29531/20221复查保持。
+- 证据在本计划目录：`b1-preflight.json`、`b1-service-observation.json`、`b1-binding-results.json`、`b1-binding-run.log`、`b1-cleanup.json`。没有产品源码改动、没有额外创建runtime、没有推送或业务部署。下一步B2故障注入/清理验证和B3发布门禁仍独立待批准。
+
+以下勾选对应本轮已执行事实，不能用来自动授权后续重复服务或写入操作。
 
 **涉及既有文件：** `e2e/agent-draft.spec.ts`（已有独立绑定场景）、`e2e/fixtures.ts`（仅复用已存在的 `seedRuntime` 测试方法）、当前计划。没有新产品接口或表。
 
-- [ ] 用户显式批准“重启隔离API/Web + 一个新测试空间的无Daemon runtime fixture + 精确清理”。基础验收的授权不覆盖此项。
-- [ ] 确认现有主/隔离源码干净；原测试库存在，不初始化、不迁移。重新选择空闲端口，重建或使用准确已构建版本并核验；旧18300/13300进程已经停止，不能继续使用上一轮proof。
-- [ ] 重新观察API监听PID、cwd和TCP数据库客户端端口，与同实例Postgres会话client_port/datname/usename匹配；新Web代理指向同API。生成10分钟内新鲜脱敏proof，只在本计划产物目录保存。
-- [ ] 将已批准的 `DATABASE_URL`、`NEXT_PUBLIC_API_URL`、`PLAYWRIGHT_BASE_URL`、`MULTICA_AGENT_DRAFT_ACCEPTANCE_COMMIT`、`MULTICA_AGENT_DRAFT_SERVICE_PROOF` 注入该测试子进程；不写主env、不复用业务认证。以上缺失或不匹配由测试前置检查停止。
-- [ ] 从隔离工作树根目录执行以下定向命令，仅在前述批准后设置两个flag：
+- [x] 用户显式批准“重启隔离API/Web + 一个新测试空间的无Daemon runtime fixture + 精确清理”。基础验收的授权不覆盖此项。
+- [x] 确认现有主/隔离源码干净；原测试库存在，不初始化、不迁移。重新选择空闲端口，重建或使用准确已构建版本并核验；旧18300/13300进程已经停止，不能继续使用上一轮proof。
+- [x] 重新观察API监听PID、cwd和TCP数据库客户端端口，与同实例Postgres会话client_port/datname/usename匹配；新Web代理指向同API。生成10分钟内新鲜脱敏proof，只在本计划产物目录保存。
+- [x] 将已批准的 `DATABASE_URL`、`NEXT_PUBLIC_API_URL`、`PLAYWRIGHT_BASE_URL`、`MULTICA_AGENT_DRAFT_ACCEPTANCE_COMMIT`、`MULTICA_AGENT_DRAFT_SERVICE_PROOF` 注入该测试子进程；不写主env、不复用业务认证。以上缺失或不匹配由测试前置检查停止。
+- [x] 从隔离工作树根目录执行以下定向命令，仅在前述批准后设置两个flag：
 
 ```sh
 env MULTICA_RUN_AGENT_DRAFT_ACCEPTANCE=1 MULTICA_AGENT_DRAFT_BINDING_FIXTURES=1 pnpm exec playwright test e2e/agent-draft.spec.ts --config=playwright.config.ts --project=chromium --grep 'binding a saved draft' --reporter=line,json
 ```
 
   **Expected:** 仅1项绑定场景passed，0失败/跳过/非预期重试。该runtime由测试fixture插入、daemon_id=NULL，绑定走正常PUT Agent接口；不调用发送、claim或模型。fixture不是可在业务空间使用的“标准离线执行器”。
-- [ ] 按现有finally核验本轮账号/验证码/空间/Agent/runtime/任务/消息精确清理0；停止本轮进程并复查空闲端口和原服务PID不变。失败不能跨空间宽泛清理；记录实际失败及残留，不直接重试整批写入。
+- [x] 按现有finally核验本轮账号/验证码/空间/Agent/runtime/任务/消息精确清理0；停止本轮进程并复查空闲端口和原服务PID不变。失败不能跨空间宽泛清理；记录实际失败及残留，不直接重试整批写入。
 
 ### B2–B3：只在独立范围决策后执行
 
