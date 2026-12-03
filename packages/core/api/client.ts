@@ -1,5 +1,5 @@
 import type { ZodType } from "zod";
-import { SkillVersionSchema, SkillVersionsResponseSchema, PublishedSkillVersionSchema, TaskSkillVersionsResponseSchema, SkillWriteSchema } from "./schemas";
+import { AgentCreateResponseSchema, SkillVersionSchema, SkillVersionsResponseSchema, PublishedSkillVersionSchema, TaskSkillVersionsResponseSchema, SkillWriteSchema } from "./schemas";
 import { GraphDefinitionResponseSchema, GraphRunSchema, GraphRunsSchema, GraphPreviewSchema, type GraphMockResults, type WorkflowGraph, type GraphAction } from "../issue-workflows/graph-schema";
 import type { IssueEvidence, IssueReviewDecision, CreateIssueEvidenceRequest, CreateIssueReviewDecisionRequest, ListIssueEvidenceResponse, ListIssueReviewDecisionsResponse } from "../types/issue-review";
 import { IssueEvidenceSchema, IssueReviewDecisionWriteSchema, ListIssueEvidenceResponseSchema, ListIssueReviewDecisionsResponseSchema } from "./issue-review-schema";
@@ -1883,10 +1883,17 @@ export class ApiClient {
 
   async createAgent(data: CreateAgentRequest): Promise<Agent> {
     assertAgentConversationStartersWriteSupported(data);
-    return this.fetch("/api/agents", {
+    const raw = await this.fetch<unknown>("/api/agents", {
       method: "POST",
       body: JSON.stringify(data),
     });
+    const parsed = parseWithFallback<Agent | null>(raw, AgentCreateResponseSchema, null, { endpoint: "createAgent" });
+    if (!parsed) throw new Error("Invalid Agent creation response");
+    if (data.save_as_draft === true &&
+      (parsed.runtime_id !== "" || parsed.runtime_bound === true || parsed.status !== "offline")) {
+      throw new Error("Invalid unbound Agent draft response");
+    }
+    return parsed;
   }
 
   /**

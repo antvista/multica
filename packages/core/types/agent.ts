@@ -668,7 +668,8 @@ export interface AgentSkillSummary {
 	enabled?: boolean;
 }
 
-export interface CreateAgentRequest {
+export interface CreateBoundAgentRequest {
+  save_as_draft?: false;
   name: string;
   description?: string;
   instructions?: string;
@@ -701,6 +702,20 @@ export interface CreateAgentRequest {
   /** Workspace skill IDs attached atomically with the agent row. */
   skill_ids?: string[];
 }
+
+type AgentDraftConfiguration = Pick<CreateBoundAgentRequest,
+  "name" | "description" | "instructions" | "avatar_url" | "visibility" |
+  "permission_mode" | "invocation_targets" | "max_concurrent_tasks" | "template"
+>;
+
+export type CreateAgentDraftRequest = AgentDraftConfiguration & {
+  save_as_draft: true;
+  runtime_id?: never;
+  mcp_config?: never;
+  composio_toolkit_allowlist?: never;
+} & Partial<Record<Exclude<keyof CreateBoundAgentRequest, keyof AgentDraftConfiguration | "save_as_draft">, never>>;
+
+export type CreateAgentRequest = CreateBoundAgentRequest | CreateAgentDraftRequest;
 
 export interface AgentBuilderSession {
   session_id: string;

@@ -38,7 +38,11 @@ export const EMPTY_MANUAL_DRAFT_ENTRY: ManualDraftEntry = {
 
 export const MANUAL_DRAFT_BLANK_OWNER = "blank";
 
-export function manualDraftOwner(duplicateId: string | null): string {
+export function manualDraftOwner(
+  duplicateId: string | null,
+  mode: "bound" | "draft" = "bound",
+): string {
+  if (mode === "draft") return "unbound";
   return duplicateId ? `duplicate:${duplicateId}` : MANUAL_DRAFT_BLANK_OWNER;
 }
 

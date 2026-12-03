@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { Agent, RuntimeDevice } from "../types";
+import type { Agent, CreateAgentRequest, RuntimeDevice } from "../types";
 import {
   applyDraftModelChange,
   applyDraftRuntimeChange,
+  buildCreateAgentDraftRequest,
   buildCreateAgentRequest,
   buildDuplicateDraft,
   buildInvocationTargets,
@@ -26,6 +27,50 @@ const draft = (): AgentDraft => ({
   permissionScope: "private",
   memberIds: new Set(),
   teamIds: new Set(),
+});
+
+describe("unbound Agent draft request", () => {
+  it("saves only identity and instructions, never execution or access grants", () => {
+    const input = { ...draft(), name: " Engineer ", description: " Design ",
+      instructions: " Read only ", thinkingLevel: "high", serviceTier: "priority",
+      qoderAgentId: "cloud-agent", conversationStarters: [{ label: "Run", prompt: "Run" }],
+      permissionScope: "members" as const, memberIds: new Set(["user-2"]), teamIds: new Set(["team-1"]),
+    };
+    expect(buildCreateAgentDraftRequest(input)).toEqual({
+      name: "Engineer", description: "Design", instructions: " Read only ",
+      save_as_draft: true, permission_mode: "private",
+    });
+    expect(input.runtimeId).toBe("runtime-1");
+    expect([...input.skillIds]).toEqual(["skill-1"]);
+  });
+
+  it("includes an explicitly selected avatar without execution context", () => {
+    expect(buildCreateAgentDraftRequest({ ...draft(), avatarUrl: "emoji:star" })).toEqual({
+      name: "Old name", description: "Old description", instructions: "Old instructions",
+      avatar_url: "emoji:star", save_as_draft: true, permission_mode: "private",
+    });
+  });
+
+  it("keeps bound and draft requests mutually exclusive at compile time", () => {
+    const valid: CreateAgentRequest = { name: "Engineer", save_as_draft: true };
+    // @ts-expect-error Ordinary creation still requires a runtime.
+    const missingRuntime: CreateAgentRequest = { name: "Engineer" };
+    // @ts-expect-error A draft cannot also bind a runtime.
+    const boundDraft: CreateAgentRequest = { name: "Engineer", save_as_draft: true, runtime_id: "runtime-1" };
+    // @ts-expect-error A draft cannot carry execution overrides.
+    const modelDraft: CreateAgentRequest = { name: "Engineer", save_as_draft: true, model: "codex" };
+    const nonLiteral = { name: "Engineer", save_as_draft: true as const, skill_ids: ["skill-1"] };
+    // @ts-expect-error Execution configuration is forbidden on widened objects too.
+    const skillDraft: CreateAgentRequest = nonLiteral;
+    const withMcp = { name: "Engineer", save_as_draft: true as const, mcp_config: { servers: {} } };
+    // @ts-expect-error MCP execution configuration is forbidden on non-literal drafts.
+    const mcpDraft: CreateAgentRequest = withMcp;
+    const withApps = { name: "Engineer", save_as_draft: true as const, composio_toolkit_allowlist: ["github"] };
+    // @ts-expect-error Connected-app execution grants cannot enter draft requests.
+    const appsDraft: CreateAgentRequest = withApps;
+    expect(valid.save_as_draft).toBe(true);
+    expect([missingRuntime, boundDraft, modelDraft, skillDraft, mcpDraft, appsDraft]).toHaveLength(6);
+  });
 });
 
 const CODEX_RUNTIME: RuntimeDevice = {
