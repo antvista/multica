@@ -150,6 +150,8 @@ Task 3 当前源码生产构建、API/Web切换和24项受控验收已完成。�
 
 **12/01 隔离试点草案：**用户已授权在「轩辕十四」新建「Skill 岗位试点 — 数据工程」，负责人 `dev`；项目 `e3bd3e06-6623-4ed6-9b1b-f94e9b3c5982` 已通过正常API创建并GET复查，状态planned，岗位职责与禁止执行范围存项目描述，任务/资源均0。当前接口新建Agent必须有runtime_id，无法直接建立无运行时Agent；未使用数据库直插、先绑定后解绑或复用Mika绕过。Agent实际创建保持阻塞。接续只读核验确认：`/api/runtimes`没有普通创建入口，Daemon注册即使声明offline仍必须保存daemon_id；Runtime Profile只是启动定义，不是无Daemon实例。当前不存在已核验且满足约束的标准离线runtime方案，不伪造注册或用测试fixture直插；若需“未绑定运行时的Agent草案”，须另行确认产品方案。证据见 `.superpowers/sdd/2026-12-01-skill-pilot-draft/runtime-contract.json`。
 
+**12/03 草案能力代码进展（不等于试点Agent已建）：**独立分支 `feat/agent-draft-20261202` 已本地交付后端保存/执行门禁、Core契约及Web/Desktop共享草案入口；最终输入校验修复 `cdaff9d17`，共享页面 `3f49e4f93`。专用E2E三场景已编写，仅通过严格类型检查及静态收集，实际运行0。Core2490/Views6704单测来自各自已验证提交；最新Go全量仍有pg_statistic权限失败及117跳过，未提权或忽略；既有Cursor偶发超时历史保留。运行服务未切换、真实端到端验收和独立进程/新库对应证明未开展，所以原试点Agent创建/Skill发布/绑定、模型预算和岗位业务验收均保持未完成。后续按 [草案实施计划](2026-12-02-unbound-agent-draft-implementation.md) 的独立授权门槛推进，不复用旧验收空间或伪造运行时。
+
 **Skill静态审核：**`bigdata-engineering-expert` 是总索引/选型路由，不是可直接执行数据工程作业的已验收技能；正文11735字节、辅助文件0，审核正文SHA-256为 `aed2639df57a56e7bdd8fd1bd2d8c5f284a2e12362355517f66b346fe0b59f70`（不是发布快照hash）。可只读参考，但发布前需补操作授权、覆写/回滚与隐私边界、六个子技能缺失处理、技术选择依据及专门验收案例；24项平台E2E不是该Skill业务验收。正文、发布版本/绑定及Mika均未改，版本0、Agent4、既有任务17保持。证据见 `.superpowers/sdd/2026-12-01-skill-pilot-draft/verification.json` 与 `skill-review.json`，更早零项目盘点仅为历史。
 
 基础版本追溯不重复开发，扩展范围为：

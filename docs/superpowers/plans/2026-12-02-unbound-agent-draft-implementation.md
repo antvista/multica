@@ -52,7 +52,17 @@ run_mode: manual
 - 初始表单/恢复、提交/回跳、入口/控件均经过行为RED→GREEN。审查追加6项失败回归后修复：已提交成功的后处理异常不重新开放POST，mounted草案切复制不清掉已完成seed，迟到成功跨工作区/用户或卸载不清新作用域草案、不执行旧回调或导航。异步作用域已变化时原槽保留，避免未经归属确认修改持久数据；后续可由原工作区明确清理，不能误称所有旧槽必然已删。
 - 完整Views542文件/6704项通过，创建区域14文件/87项通过；Core、Views、Web与Desktop全部类型检查通过。先前Web缺 `.source` 是离线安装禁postinstall未生成，运行现有 `pnpm --filter @multica/web mdx` 后通过；不是修改TS断言、类型cast或启动Next。新增RTL/ApiError测试参数错误已修正，失败记录保留。
 - 六locale草案3键一致、原其它文案未变。Views lint无错误，20条既有警告及Builder-cache测试act提示保留；审查仅有嵌套三元/紧凑字段复制可读性建议延后。生成内容、验证日志和worktree保留，主工作树/认证/Mika/Skill不变。本批没有数据库读写、服务切换、真实E2E、模型、打包、合并或推送。
-- Task 6仍未完成：需补隔离E2E入口并先仅类型/收集；真实浏览器执行及API/Web新版本切换需独立授权。新草案能力尚未在现有运行服务可用，最终全分支放行、历史后端全量缺口均不由本批绿灯替代。
+- Task 6仍未完成：隔离E2E入口的后续静态交付见下；真实浏览器执行及API/Web新版本切换需独立授权。新草案能力尚未在现有运行服务可用，最终全分支放行、历史后端全量缺口均不由本批绿灯替代。
+
+### 12/03 隔离验收入口与最终审查（Task 6，静态部分）
+
+- 新增 `e2e/agent-draft.spec.ts` 三场景：真实保存和无绑定聊天拒绝前后只读计数、绑定独立无Daemon测试runtime不产生任务、旧服务器HTTP模拟拒绝保留表单。严格类型检查和Playwright静态收集通过；实际浏览器执行0，不能把3项收集或HTTP模拟写成真实验收通过。绑定fixture是测试数据直插，不是用户侧标准离线运行时入口。
+- 最终独立静态审查确认4项重要问题。后端大小写键绕过已在 `cdaff9d17` 修复：Go typed解码与raw校验统一EqualFold，意图/敏感执行字段多大小写别名歧义拒绝；pure126项/race、handler/service定向204项通过。普通创建执行字段不扩大校验。Go最新全量20075通过事件、117跳过、1项失败：`TestIssuePropertiesBigramIndexBuildsOnlyWherePGBigmExists` 仍因pg_statistic权限失败；Cursor本次通过但历史偶发超时并未宣称根治。build/vet通过，精确清理本次7个套件残留用户后用户/空间/Agent/任务0，schema保留。
+- 验收安全规则独立Node测试12项RED→GREEN：拒绝DB URL中host/port/database/options等覆盖，仅允许已列SSL值；必须精确批准新库实例。服务commit与独立DB连接不证明API实际目标相同，因此默认缺独立进程/数据库检查凭据就fail-closed，不发登录首写。未添加泄露DSN的health字段，不自动伪造检查记录。
+- 实际执行前，在另行获准的准备阶段核验真实API监听进程与数据库有效配置，在worktree内提供 `MULTICA_AGENT_DRAFT_SERVICE_PROOF` JSON文件。字段为 `pid`、`commit`（40位）、`started_at`（与health匹配）、`api_origin`、`web_origin`、`database_target`（仅host/port/database/user，无密码）、`verified_at`、`verification="authorized-process-database-inspection"`。凭据需10分钟内新鲜且与当前health/端点一致；这是独立授权检查的记录，不是文件存在或manifest配置就自动证明运行归属。该准备尚未开展，当前无可执行凭据。
+- 运行子进程还需显式 `MULTICA_RUN_AGENT_DRAFT_ACCEPTANCE=1`、`PLAYWRIGHT_BASE_URL`、`NEXT_PUBLIC_API_URL`、`DATABASE_URL`及 `MULTICA_AGENT_DRAFT_ACCEPTANCE_COMMIT`；额外绑定fixture需另批 `MULTICA_AGENT_DRAFT_BINDING_FIXTURES=1`。不写入现有env。默认无授权不运行，无凭据停止；禁止自动提权、启动/切换服务、真实模型或试点配置。
+- 失败setup清理补入草案专用fixture方法：首写前记唯一email/slug不存在和DB开始时间，响应中途失败也恢复开始后精确账号/空间及唯一owner；空间走正常API删除，账号/验证码按精确ID/email及时间清理，最终验证码/任务/消息也复查。纯归属规则经过Node验证，真实邮件失败/响应丢失后的清理尚未实际演练。无法证明归属或网络不可达则聚合报错保留证据，不宽泛删除或误称零残留。
+- 最终全分支审查已开展、修复的验证方式如上；次要可读性和普通路径更多畸形组合补测仍延后。Task 6真实验收、生产CSS/浏览器、Desktop运行接入、UI/Desktop全量及最终发布门禁仍待完成。保留所有历史日志，不推送/合并/部署，不把独立测试库数据清理误称真实E2E清理。
 
 ### 实施授权门槛
 
