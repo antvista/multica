@@ -3,12 +3,14 @@ task_id: multica-unbound-agent-draft-20261202
 stage: implementation-plan
 author: 主协调员
 date: 2026-12-02
+updated_at: 2026-12-03
+status: basic-accepted-release-pending
 run_mode: manual
 ---
 
 # 未绑定运行时 Agent 草案 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use `subagent-driven-development` or `executing-plans` to implement this plan task-by-task. Steps use checkbox syntax. 本轮仅交付计划；实施、数据库测试、服务切换与实际试点配置遵循下方独立授权门槛。
+> **For agentic workers:** REQUIRED SUB-SKILL: Use `subagent-driven-development` or `executing-plans` to implement this plan task-by-task. Steps use checkbox syntax. Task 1–5代码已交付，Task 6基础浏览器验收已通过；剩余项按下面执行状态主表与后续落地矩阵推进。数据库测试、服务切换、绑定与实际试点配置分别遵循独立授权门槛，不能因“继续”自动扩大范围。
 
 **Goal:** 用户可以显式保存无运行时的普通 Agent 配置，服务端禁止其实际执行；不创建假执行器或改变历史恢复合同。
 
@@ -19,6 +21,30 @@ run_mode: manual
 **Spec:** [未绑定运行时的 Agent 草案：最小设计](../specs/2026-12-02-unbound-agent-draft-design.md)，规格提交 `0c585accd`。与计划冲突时以规格为准，记录裁决，不私自扩大范围。
 
 ---
+
+## 执行状态主表（2026-12-03）
+
+**当前结论：代码落地与隔离基础Web验收完成；绑定/桌面实际接入和业务发布未完成。** 当前交付头为 `695176ae7`，已验生产API/Web源码为 `6d9e06ac6`；两个隔离服务已停止，不能把其测试端口当作当前业务入口。下列状态优先于后文原TDD步骤；原步骤/示例保留为历史实施说明，重新接续必须读实际提交源码及带日期裁决，不能复制旧示例覆盖已修复代码。特别是早期raw小写字段校验与简化E2E清理示例已被实际大小写校验、安全证明和失败清理取代。
+
+| 工作项 | 当前状态 | 本地交付/证据 | 完成边界 |
+| --- | --- | --- | --- |
+| Task 1 请求意图与拒绝 | 已完成 | `41219494d`；最终 `cdaff9d17`；helper126项/race | 明确草案意图、运行时字段存在冲突、执行字段拒绝、大小写别名歧义 |
+| Task 2 未绑定保存 | 已完成代码及定向验证 | `64f2f4d3f`、`00b9788cf`；定向204项涵盖 | 成员锁/普通创建兼容；不新增迁移或假runtime |
+| Task 3 新触发门禁与历史恢复 | 已完成代码及定向验证 | `00b9788cf`；聊天qtx授权、rerun原子替代回归 | 保留历史queued/retrychild，不等于模型执行验收 |
+| Task 4 Core契约/响应/草稿槽 | 已完成 | `5afd82331`；Core187文件/2490项 | 畸形成功拒绝、互斥请求、独立unbound槽 |
+| Task 5 共享页面/六语言 | 已完成 | `3f49e4f93`；Views542文件/6704项、创建87项 | Web/Desktop共享源码；迟到响应/重复提交/复制seed回归 |
+| Task 6 基础生产Web/API验收 | 已完成获准部分 | `e19e9b99d`、`695176ae7`；实际2/2、0skip/重试 | 保存/聊天拒绝；旧服务是HTTP模拟；10表清理0，新进程停止 |
+| Task 6 绑定、异常setup故障、桌面运行 | 未完成 | E2E绑定用例仅收集；Desktop758项为限定范围 | 需要新授权及对应运行证据 |
+| 整体发布/岗位试点/Skill发布绑定 | 未完成 | 现有业务服务、试点项目与Mika保持 | 不因隔离验收通过自动上线或创建业务Agent |
+
+### 已执行确认
+
+- [x] Task 1–5实际源码分批本地提交，独立审查重要发现有对应RED→GREEN记录。
+- [x] Core/Views/UI离线完整测试分别2490/6704/347项，shared/Web/Desktop及UI类型检查通过。
+- [x] Desktop限定测试67文件/758项通过；明确排除 `apps/desktop/scripts/package.test.mjs`，不声称全量通过。
+- [x] 固定生产Web/API独立构建、进程/新库对应证明、两个基础场景及精确数据/进程清理完成。
+- [x] 保留Go全量1项统计权限失败、117skip与Cursor历史偶发超时，不提权或放宽断言。
+- [ ] 完成下列剩余落地批次后再决定整体放行；此项不是已经取得的新授权。
 
 ## 0. 前置条件、边界与验证方式
 
@@ -562,6 +588,57 @@ test("unbound Agent draft saves without execution side effects", async ({ page }
 - [ ] 严重/重要发现先RED→GREEN修复，再全套件；次要延后明确记录。不强推、不跳hook，不自动部署或删除实施worktree/证据。
 - [ ] 按真实完成程度更新Task4：保存功能代码、验证、部署、试点Agent配置、Skill审核/发布/绑定必须各自分项；当前项目职责草案不等于试点Agent已建。旧SQL/真实渠道/Git/广告/业务恢复/桌面打包不关闭。
 - [ ] 本地提交 `test(agent): cover unbound draft save and execution refusal`；只包含E2E/必要fixture增量及实际计划更新，不捎带已有本机配置/密钥/备份/产物。
+
+## 后续落地批次与放行门槛
+
+按B1/B2/B3补验证，满足门禁后才进入B4；B5是业务子阶段，不与平台代码放行混在一起。可以并行做只读材料准备，任何实际服务/数据库/模型操作都先满足该行授权。当前没有批准B1–B5的新执行范围，不重复已通过的基础验收来替代剩余项。
+
+| 顺序/优先级 | 可交付结果 | 执行角色与批准方 | 前置依赖/授权 | 通过标准与失败处理 |
+| --- | --- | --- | --- | --- |
+| B1 / P1 绑定不执行 | 已有绑定E2E真实证据 | 执行助手；用户批准 | 独立API/Web重启、fresh进程/DB proof、一个新空间内无Daemon runtime fixture写入清理 | 绑定成功且配置保留，任务/消息/Builder数不变，精确清理0；不接业务runtime或Mika |
+| B2 / P1 异常setup清理 | 邮件/响应中断失败路径证据 | 执行助手；用户批准故障注入与清理 | 同一专用新库；只在专用账号HTTP边界注入，不改真实邮件/网络或其他服务 | 原失败可见；本轮精确邮箱/slug资源找回，验证码/用户/空间/任务/消息清理0；归属不明保留并报错 |
+| B3 / P0 发布门禁收敛 | 非全量/权限缺口结论及桌面实测 | 执行助手；用户批准桌面启动及测试角色方案 | Go统计测试角色问题先单独决策；Desktop package fixture不得写Git配置，实际Electron/Daemon范围另批 | 无未解释失败/跳过；若门禁仍不满足就不正式放行，不抬权限、不删测试或承诺负载永久稳定 |
+| B4 / P0 受控上线 | 指定业务环境版本与回退证据 | 发布执行者；环境负责人/用户批准 | B1–B3结论、全分支差异范围、具体端口/目标库/备份身份/维护窗口及回退版本 | 只切换批准API/Web；版本、CSS、基础保存/拒绝复查正确；失败按回退方案切回，不删未绑定Agent/历史 |
+| B5 / P1 数据工程岗位试点 | 独立岗位Agent与受审Skill版本 | 产品/岗位负责人dev；用户批准创建/发布/绑定/模型预算 | B4可用；原planned项目职责确认，Skill补审及固定发布版本 | 无runtime岗位草案可先建但仍私有且不可执行；固定Skill绑定/真实运行另批，不复用测试fixture或改Mika |
+
+### B1：下一项绑定验收的执行清单
+
+**涉及既有文件：** `e2e/agent-draft.spec.ts`（已有独立绑定场景）、`e2e/fixtures.ts`（仅复用已存在的 `seedRuntime` 测试方法）、当前计划。没有新产品接口或表。
+
+- [ ] 用户显式批准“重启隔离API/Web + 一个新测试空间的无Daemon runtime fixture + 精确清理”。基础验收的授权不覆盖此项。
+- [ ] 确认现有主/隔离源码干净；原测试库存在，不初始化、不迁移。重新选择空闲端口，重建或使用准确已构建版本并核验；旧18300/13300进程已经停止，不能继续使用上一轮proof。
+- [ ] 重新观察API监听PID、cwd和TCP数据库客户端端口，与同实例Postgres会话client_port/datname/usename匹配；新Web代理指向同API。生成10分钟内新鲜脱敏proof，只在本计划产物目录保存。
+- [ ] 将已批准的 `DATABASE_URL`、`NEXT_PUBLIC_API_URL`、`PLAYWRIGHT_BASE_URL`、`MULTICA_AGENT_DRAFT_ACCEPTANCE_COMMIT`、`MULTICA_AGENT_DRAFT_SERVICE_PROOF` 注入该测试子进程；不写主env、不复用业务认证。以上缺失或不匹配由测试前置检查停止。
+- [ ] 从隔离工作树根目录执行以下定向命令，仅在前述批准后设置两个flag：
+
+```sh
+env MULTICA_RUN_AGENT_DRAFT_ACCEPTANCE=1 MULTICA_AGENT_DRAFT_BINDING_FIXTURES=1 pnpm exec playwright test e2e/agent-draft.spec.ts --config=playwright.config.ts --project=chromium --grep 'binding a saved draft' --reporter=line,json
+```
+
+  **Expected:** 仅1项绑定场景passed，0失败/跳过/非预期重试。该runtime由测试fixture插入、daemon_id=NULL，绑定走正常PUT Agent接口；不调用发送、claim或模型。fixture不是可在业务空间使用的“标准离线执行器”。
+- [ ] 按现有finally核验本轮账号/验证码/空间/Agent/runtime/任务/消息精确清理0；停止本轮进程并复查空闲端口和原服务PID不变。失败不能跨空间宽泛清理；记录实际失败及残留，不直接重试整批写入。
+
+### B2–B3：只在独立范围决策后执行
+
+- [ ] B2先为实际异常命名回归：send-code错误后验证码残留、verify-code成功后响应中断丢ID、workspace创建成功后响应丢失。用HTTP边界mock/拦截和已存在的精确identity恢复，RED→GREEN后保留原始错误及清理证据。不能直接停真实邮件服务、修改业务认证配置或扫描历史账号；测试角色无权复查时明确阻塞。
+- [ ] B3先保留 `server/cmd/migrate/migrate_issue_properties_bigm_index_test.go` 的pg_statistic权限错误与117skip分类；由用户决定是否批准最小测试权限或另立测试等价性改动。没有该决定不执行GRANT、不改超时/断言、不重新跑全套制造绿灯。
+- [ ] `apps/desktop/scripts/package.test.mjs` 的Git配置写入与当前执行约束冲突；独立测试改造需求需明确后再写RED与等价fixture方案，不能仅排除后宣称Desktop全量完成。
+- [ ] 实际Desktop验证需单独批准Electron/窗口/用户配置及Daemon开关范围；验证共享manual?mode=draft页面、桌面标签切换恢复、保存详情/错误保留，保持现有用户配置。当前758项mock离线通过不替代该步骤。
+
+### B4：上线与回退清单
+
+- [ ] 用户/环境负责人批准目标环境、API/Web端口和数据库身份、具体源码commit、旧版本回退路径、维护窗口及是否允许任何既有Daemon变化；默认Daemon不变。
+- [ ] 只读核验目标库schema兼容，无新迁移。备份身份/完整性按既有备份流程核验；备份不是恢复执行授权，也不默认创建/覆盖业务库。
+- [ ] 核验正常Git源码构建、生产CSS类与Web/API版本一致；只切换批准服务，复查保存未绑定、正常绑定创建兼容和未绑定执行拒绝。历史任务/Skill/Mika不改。
+- [ ] 失败时先记录当前版本/PID与错误，按获批的旧API/Web版本恢复服务；保留新建草案、NULL runtime和历史queued/retrychild。禁止用数据删除、批量解绑/假绑定或hard reset作为回退手段。
+- [ ] 只有上述复查及门禁通过才标“部署完成”；模型、岗位试点和Skill发布仍分别批准。
+
+### B5：与岗位试点计划的衔接
+
+- [ ] 复用已有planned项目 `e3bd3e06-6623-4ed6-9b1b-f94e9b3c5982` 与负责人dev，确认职责和只读边界；不再创建重复项目。
+- [ ] 上线后另行批准业务空间正常API创建私有无runtime岗位Agent；只保存名称/说明/职责，不自动继承执行参数、不用测试库runtime或Mika。
+- [ ] 按总进展Task4补审 `bigdata-engineering-expert` 授权/覆写回滚/隐私/缺失子技能与业务验收，再单独批准发布不可变版本；平台E2E通过不是该Skill业务验收。
+- [ ] 固定Skill版本绑定、可用runtime/认证、真实数据/模型调用和预算各自确认。未满足时岗位Agent保持不可执行；保留执行来源、结果、人审及回退证据。
 
 ## 2. 依赖、覆盖与完成合同
 
