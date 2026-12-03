@@ -37,7 +37,14 @@ run_mode: manual
 - 已复现并修复：预检后成员撤销仍创建、聊天调用权限撤销仍写turn、rerun取消提交后替代入队失败丢失旧pending。采用现有成员行锁、qtx权限复检、事务外准备/事务内原子取消替代；历史retrychild和无绑定claim拒绝不改。回归证明省略替代插入会失败；原测试中的成功提交后解绑改为核验取消与替代同时可见，已提交queued记录由claim拒绝，不能误改为删除历史恢复。
 - 最终定向200个leaf用例通过，0失败/skip；后端build/vet通过。后端全量并非绿灯：`TestIssuePropertiesBigramIndexBuildsOnlyWherePGBigmExists` 因测试角色无 `pg_statistic` 读取权限失败；`TestCursorExecuteReportsScannerOverflow` 全量一次5秒超时，原断言/超时独立复跑3次通过，未宣称根治。原日志保留，不提权、不跳过测试。
 - 真实DB回归的旧rerun测试补入现有pool作为事务启动器，来源/session/trigger断言不降低。全量套件遗留账号按精确ID/email/name清理，用户/工作区/Agent/任务均0；schema及证据保留。
-- 后端修复按本地提交交付；Core请求/响应解析、共享草案页面和六语言入口尚未实施，Task 6真实E2E/部署仍未授权。整个草案功能不标为可用；下一阶段先做Task 4，不重复准备测试库或既有回归诊断。
+- 后端修复已按本地提交交付；12/02时Core尚未交付的记录已由下方12/03结果更新。Task 6真实E2E/部署仍未授权，整个草案功能不标为可用，不重复准备测试库或既有回归诊断。
+
+### 12/03 Core 契约交付（Task 4）
+
+- `5afd82331` 已本地交付9个Core文件：普通/草案互斥请求与公共导出、独立白名单构造、有限创建响应解析以及unbound独立存储槽。普通runtime仍必填；草案不带执行字段，包含普通类型未列出的MCP/连接应用字段也明确never；template仅保留规格已有非执行统计语义，不从普通上下文带入构造。
+- 原3项构造/槽隔离失败、22项创建响应失败均经过RED→GREEN；静态审查发现非字面量MCP/连接应用禁用遗漏及已知系统文本畸形透传，补充编译/运行RED后修复。已知系统文本严格字符串，真正新增字段仍loose保留，旧starter能力测试使用完整合法创建fixture而不降低业务断言。
+- 修复后Core187文件/2490项完整测试通过，无失败/跳过；Core、Views和Desktop类型检查通过。Core ESLint无错误，2条既有 `platform/core-provider.tsx` 警告保留。本轮只跑离线前端验证，不运行数据库、API/Web/Daemon或模型，也未打包、合并或推送；主工作树不变。
+- 下一步Task 5：共享manual页显式mode、无runtime自动选择、提交后缓存/只清本槽/详情导航和六语言接入；本地槽接口已提供，UI同步hook恢复安全字段/清理接线尚未实施。原后端全量权限及偶发超时限制仍保留，不能把Core绿灯写成整功能已完成。
 
 ### 实施授权门槛
 
