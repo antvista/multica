@@ -86,6 +86,8 @@ func TestAgentDraftCreate_RejectsRuntimeAndExecutionFields(t *testing.T) {
 		reason string
 	}{
 		{"runtime_id", nil, "agent_draft_runtime_conflict"},
+		{"RUNTIME_ID", nil, "agent_draft_runtime_conflict"},
+		{"MODEL", "codex", "agent_draft_execution_config_not_allowed"},
 		{"runtime_id", "", "agent_draft_runtime_conflict"},
 		{"runtime_id", uuid.NewString(), "agent_draft_runtime_conflict"},
 		{"save_as_draft", nil, "agent_draft_invalid_intent"},

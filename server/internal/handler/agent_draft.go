@@ -1,6 +1,9 @@
 package handler
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 type agentDraftRequestError struct {
 	ReasonCode string
@@ -13,9 +16,23 @@ func validateAgentDraftRequest(rawFields map[string]json.RawMessage) (bool, erro
 	fail := func(code, message string) (bool, error) {
 		return false, &agentDraftRequestError{ReasonCode: code, Message: message}
 	}
-	raw, present := rawFields["save_as_draft"]
-	if !present {
+	lookup := func(name string) (json.RawMessage, int) {
+		var value json.RawMessage
+		count := 0
+		for key, raw := range rawFields {
+			if strings.EqualFold(key, name) {
+				value = raw
+				count++
+			}
+		}
+		return value, count
+	}
+	raw, count := lookup("save_as_draft")
+	if count == 0 {
 		return false, nil
+	}
+	if count > 1 {
+		return fail("agent_draft_invalid_intent", "ambiguous save_as_draft fields")
 	}
 	var value any
 	if err := json.Unmarshal(raw, &value); err != nil {
@@ -28,7 +45,7 @@ func validateAgentDraftRequest(rawFields map[string]json.RawMessage) (bool, erro
 	if !draft {
 		return false, nil
 	}
-	if _, present := rawFields["runtime_id"]; present {
+	if _, count := lookup("runtime_id"); count > 0 {
 		return fail("agent_draft_runtime_conflict", "omit runtime_id when saving an Agent draft")
 	}
 	fields := []struct {
@@ -41,9 +58,12 @@ func validateAgentDraftRequest(rawFields map[string]json.RawMessage) (bool, erro
 		{"model", "string"}, {"thinking_level", "string"}, {"service_tier", "string"},
 	}
 	for _, field := range fields {
-		raw, present := rawFields[field.name]
-		if !present {
+		raw, count := lookup(field.name)
+		if count == 0 {
 			continue
+		}
+		if count > 1 {
+			return fail("agent_draft_execution_config_not_allowed", "ambiguous draft field: "+field.name)
 		}
 		var value any
 		if err := json.Unmarshal(raw, &value); err != nil {
