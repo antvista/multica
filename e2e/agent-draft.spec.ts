@@ -103,12 +103,33 @@ async function executionSnapshot(scope: DraftAcceptanceScope) {
   }
 }
 
-async function isolatedCase(page: Page, testInfo: TestInfo, runCase: (scope: DraftAcceptanceScope) => Promise<void>) {
+type SetupFault = "send-code" | "verify-code" | "workspace";
+
+async function isolatedCase(page: Page, testInfo: TestInfo, runCase: (scope: DraftAcceptanceScope) => Promise<void>, fault?: SetupFault) {
   const environment = await acceptanceEnvironment(page, testInfo);
-  const api = new TestApiClient();
   const run = crypto.randomUUID();
   const email = `e2e-review-${run}@multica.ai`;
   const slug = `e2e-review-${run}`;
+  let injected = 0;
+  let upstreamStatus: number | undefined;
+  const faultMessage = fault === "send-code" ? "send-code failed: 503" : `B2 injected ${fault} response interrupted`;
+  const request: typeof fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : null;
+    const faultPath = fault === "workspace" ? "/api/workspaces" : `/auth/${fault}`;
+    const matches = fault && url.origin === environment.base && init?.method === "POST" &&
+      url.pathname === faultPath && (fault === "workspace" ? body?.slug === slug : body?.email === email);
+    const response = await fetch(input, init);
+    if (!matches) return response;
+    expect(injected, "Only one exact setup request may be faulted").toBe(0);
+    expect(response.ok, "Upstream setup must actually succeed before the injected failure").toBeTruthy();
+    upstreamStatus = response.status;
+    injected += 1;
+    await response.arrayBuffer();
+    if (fault === "send-code") return new Response(JSON.stringify({ error: "B2 simulated send-code failure" }), { status: 503 });
+    return new Response(new ReadableStream({ start(controller) { controller.error(new Error(faultMessage)); } }), { status: response.status });
+  };
+  const api = new TestApiClient(request);
   const baseline = new pg.Client(environment.databaseUrl);
   await baseline.connect();
   let startedAt: string;
@@ -145,7 +166,35 @@ async function isolatedCase(page: Page, testInfo: TestInfo, runCase: (scope: Dra
     await runCase({ ...environment, api, workspaceId: workspace.id, slug: workspace.slug, userId: auth.user.id,
       headers: { Authorization: `Bearer ${token}`, "X-Workspace-ID": workspace.id } });
   } catch (error) {
-    failures.push(error);
+    if (fault && error instanceof Error && error.message === faultMessage) {
+      await attempt(async () => {
+        expect(injected).toBe(1);
+        expect(upstreamStatus).toBe(fault === "workspace" ? 201 : 200);
+        expect(userId).toEqual(fault === "workspace" ? expect.any(String) : undefined);
+        expect(workspaceId).toBeUndefined();
+        const client = new pg.Client(environment.databaseUrl);
+        await client.connect();
+        try {
+          await client.query("BEGIN READ ONLY");
+          const result = await client.query(`SELECT
+            (SELECT count(*)::int FROM "user" WHERE email=$1) AS users,
+            (SELECT count(*)::int FROM verification_code WHERE email=$1) AS codes,
+            (SELECT count(*)::int FROM workspace WHERE slug=$2) AS workspaces,
+            (SELECT count(*)::int FROM member m JOIN workspace w ON w.id=m.workspace_id WHERE w.slug=$2) AS members`, [email, slug]);
+          const beforeCleanup = result.rows[0];
+          await client.query("ROLLBACK");
+          expect(beforeCleanup).toEqual(fault === "send-code"
+            ? { users: 0, codes: 1, workspaces: 0, members: 0 }
+            : fault === "verify-code" ? { users: 1, codes: 1, workspaces: 0, members: 0 }
+              : { users: 1, codes: 0, workspaces: 1, members: 1 });
+          await testInfo.attach("setup-failure-before-cleanup", {
+            body: JSON.stringify({ fault, injected, upstreamStatus, surfacedError: error.message, beforeCleanup }), contentType: "application/json",
+          });
+        } finally { await client.end(); }
+      });
+    } else {
+      failures.push(error);
+    }
   } finally {
     await attempt(() => page.close());
     let recovered = false;
@@ -154,6 +203,12 @@ async function isolatedCase(page: Page, testInfo: TestInfo, runCase: (scope: Dra
       userId = identity.userId;
       workspaceId = identity.workspaceId;
       recovered = true;
+      if (fault && injected === 1) {
+        expect(identity).toEqual({
+          userId: fault === "send-code" ? undefined : expect.any(String),
+          workspaceId: fault === "workspace" ? expect.any(String) : undefined,
+        });
+      }
     });
     let agentIds: string[] = [];
     let sessionIds: string[] = [];
@@ -188,6 +243,9 @@ async function isolatedCase(page: Page, testInfo: TestInfo, runCase: (scope: Dra
           [workspaceId ?? null, userId ?? null, agentIds, sessionIds, email]);
           await client.query("ROLLBACK");
           expect(result.rows[0]).toEqual({ workspaces: 0, users: 0, agents: 0, runtimes: 0, sessions: 0, tasks: 0, skill_bindings: 0, messages: 0, codes: 0 });
+          if (fault) await testInfo.attach("setup-failure-after-cleanup", {
+            body: JSON.stringify({ fault, recoveredUser: Boolean(userId), recoveredWorkspace: Boolean(workspaceId), counts: result.rows[0] }), contentType: "application/json",
+          });
         } finally {
           await client.end();
         }
@@ -308,3 +366,12 @@ test("old-server HTTP refusal keeps the draft form without a fallback POST", asy
     expect(await executionSnapshot(scope)).toEqual(before);
   });
 });
+
+for (const fault of ["send-code", "verify-code", "workspace"] as const) {
+  test(`setup ${fault} failure is surfaced and exact fixtures are cleaned`, async ({ page }, testInfo) => {
+    test.skip(process.env.MULTICA_AGENT_DRAFT_SETUP_FAULTS !== "1", "Requires separate B2 bounded setup fault injection and cleanup authorization");
+    await isolatedCase(page, testInfo, async () => {
+      throw new Error("Setup unexpectedly completed instead of surfacing the injected fault");
+    }, fault);
+  });
+}

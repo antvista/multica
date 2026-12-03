@@ -56,6 +56,8 @@ export class TestApiClient {
   private seededIssueIds: string[] = [];
   private createdPropertyIds: string[] = [];
 
+  constructor(private readonly request: typeof fetch = (input, init) => fetch(input, init)) {}
+
   async login(email: string, name: string) {
     const client = new pg.Client(DATABASE_URL);
     await client.connect();
@@ -65,7 +67,7 @@ export class TestApiClient {
       await client.query("DELETE FROM verification_code WHERE email = $1", [email]);
 
       // Step 1: Send verification code
-      const sendRes = await fetch(`${API_BASE}/auth/send-code`, {
+      const sendRes = await this.request(`${API_BASE}/auth/send-code`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
@@ -87,7 +89,7 @@ export class TestApiClient {
       const code = configuredDevCode || result.rows[0].code;
 
       // Step 3: Verify code to get JWT
-      const verifyRes = await fetch(`${API_BASE}/auth/verify-code`, {
+      const verifyRes = await this.request(`${API_BASE}/auth/verify-code`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, code }),
@@ -611,6 +613,6 @@ export class TestApiClient {
     if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
     if (this.workspaceSlug) headers["X-Workspace-Slug"] = this.workspaceSlug;
     else if (this.workspaceId) headers["X-Workspace-ID"] = this.workspaceId;
-    return fetch(`${API_BASE}${path}`, { ...init, headers });
+    return this.request(`${API_BASE}${path}`, { ...init, headers });
   }
 }
