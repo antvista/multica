@@ -62,7 +62,14 @@ run_mode: manual
 - 实际执行前，在另行获准的准备阶段核验真实API监听进程与数据库有效配置，在worktree内提供 `MULTICA_AGENT_DRAFT_SERVICE_PROOF` JSON文件。字段为 `pid`、`commit`（40位）、`started_at`（与health匹配）、`api_origin`、`web_origin`、`database_target`（仅host/port/database/user，无密码）、`verified_at`、`verification="authorized-process-database-inspection"`。凭据需10分钟内新鲜且与当前health/端点一致；这是独立授权检查的记录，不是文件存在或manifest配置就自动证明运行归属。该准备尚未开展，当前无可执行凭据。
 - 运行子进程还需显式 `MULTICA_RUN_AGENT_DRAFT_ACCEPTANCE=1`、`PLAYWRIGHT_BASE_URL`、`NEXT_PUBLIC_API_URL`、`DATABASE_URL`及 `MULTICA_AGENT_DRAFT_ACCEPTANCE_COMMIT`；额外绑定fixture需另批 `MULTICA_AGENT_DRAFT_BINDING_FIXTURES=1`。不写入现有env。默认无授权不运行，无凭据停止；禁止自动提权、启动/切换服务、真实模型或试点配置。
 - 失败setup清理补入草案专用fixture方法：首写前记唯一email/slug不存在和DB开始时间，响应中途失败也恢复开始后精确账号/空间及唯一owner；空间走正常API删除，账号/验证码按精确ID/email及时间清理，最终验证码/任务/消息也复查。纯归属规则经过Node验证，真实邮件失败/响应丢失后的清理尚未实际演练。无法证明归属或网络不可达则聚合报错保留证据，不宽泛删除或误称零残留。
-- 最终全分支审查已开展、修复的验证方式如上；次要可读性和普通路径更多畸形组合补测仍延后。Task 6真实验收、生产CSS/浏览器、Desktop运行接入、UI/Desktop全量及最终发布门禁仍待完成。保留所有历史日志，不推送/合并/部署，不把独立测试库数据清理误称真实E2E清理。
+- 最终全分支审查已开展、修复的验证方式如上；次要可读性和普通路径更多畸形组合补测仍延后。Task 6真实验收、生产CSS/浏览器、Desktop运行接入及最终发布门禁仍待完成。保留所有历史日志，不推送/合并/部署，不把独立测试库数据清理误称真实E2E清理。
+
+### 12/03 UI/Desktop 离线补充门禁
+
+- 在 `e19e9b99d` 累计源码上，UI完整9文件/347测试通过，UI类型检查通过；未修改UI或桌面源码。
+- Desktop离线测试67文件/758项通过，显式排除 `scripts/package.test.mjs`，不能写成Desktop全量绿灯。该文件的版本推导integration fixture会在系统临时目录建Git仓库、写Git配置并提交；本轮未执行该文件，也未改写其断言以解除门禁。其余测试已核对Electron/Daemon执行接口mock，不启动真实客户端、执行器或API。
+- Desktop既有 `runtime-config-loader.test.ts` 在系统临时目录创建配置fixture且没有afterEach清理；本轮不宽泛扫描/删除历史临时文件。此处仅测试fixture，不是用户 `desktop.json` 或运行服务配置变更。
+- 日志为本计划目录 `ui-offline-full.log`、`ui-offline-types.log`、`desktop-offline-scoped.log`，实际退出码均0。主与隔离工作树无源码改动，未读取业务数据库或启动任何服务；真实浏览器场景执行数仍0。下一步需独立批准隔离API/Web构建启动、进程/新库对应证明及浏览器身份/空间写入与清理；绑定fixture仍需额外批准，现有服务/业务/Skill/Mika/模型预算不纳入。
 
 ### 实施授权门槛
 
