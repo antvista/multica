@@ -71,6 +71,17 @@ run_mode: manual
 - Desktop既有 `runtime-config-loader.test.ts` 在系统临时目录创建配置fixture且没有afterEach清理；本轮不宽泛扫描/删除历史临时文件。此处仅测试fixture，不是用户 `desktop.json` 或运行服务配置变更。
 - 日志为本计划目录 `ui-offline-full.log`、`ui-offline-types.log`、`desktop-offline-scoped.log`，实际退出码均0。主与隔离工作树无源码改动，未读取业务数据库或启动任何服务；真实浏览器场景执行数仍0。下一步需独立批准隔离API/Web构建启动、进程/新库对应证明及浏览器身份/空间写入与清理；绑定fixture仍需额外批准，现有服务/业务/Skill/Mika/模型预算不纳入。
 
+### 12/03 获准基础浏览器验收
+
+- 用户新增授权仅基础验收：在既有隔离工作树/新测试库构建与启动独立API/Web、验证对应进程数据库身份、执行保存/拒绝与旧服务器HTTP模拟两场景，并精确清理测试账号/验证码/空间/草案/空会话。绑定fixture、Daemon/Electron、Skill/Mika、模型、旧服务切换及发布均未授权。
+- 固定源码 `6d9e06ac6` 的Go二进制和生产Next Web构建通过，API18300、Web13300启动前确认空闲；不复制主env，API只注入原批准DATABASE_URL及必要开发变量，没有外部邮件、云、渠道或模型密钥。Next独立产物 `.next/agent-draft-basic-20261203` 保留，自动改动的2个类型路径文件已精确恢复。
+- 原managed `up` 会自动gc别的环境、重写env/验证代码与自动登录，超出本次授权；本次裁决使用标准固定Go二进制/Next start显式子进程与独立端口，不运行managed生命周期。主服务未重启或接管，只有已记录并重复核验归属的新进程被停止。
+- 新API health PID/commit/start及工作目录与本轮固定二进制匹配；API实际TCP数据库客户端端口经lsof观察，与Postgres `pg_stat_activity` 的client_port/application_name/库名/账号逐一一致。新Web监听PID属于本轮launcher且代理health返回同一API PID；独立进程/数据库proof由该只读观察形成，不以manifest自证。已验证生产CSS包含草案使用的space-y-8/sticky/min-h-44/flex-wrap/pe-chat-launcher；不称Desktop运行验证。
+- 首轮真实执行1通过1失败：保存/聊天拒绝全部通过，旧服务器模拟因Next额外路由播报alert造成locator歧义；内部AggregateError原因此前未进入Playwright报告。单独诊断复现后，保留聚合错误并显示内部消息，表单错误按精确文本唯一/可见/完整断言定位，不使用first/force或删除业务断言。最终两场景2/2通过，0失败/跳过/重试，绑定场景未运行。旧服务场景仍是HTTP模拟，不是启动旧后端。
+- 真实保存只新增一个私有未绑定offline Agent，运行时/系统Builder/Skill绑定/任务/消息均0；显式创建空会话后发送返回409+agent_runtime_required，消息/任务/会话updated_at不变；GET详情、持久化配置和未绑定提示通过。模拟400失败保留名称与可保存表单，POST仅1次，数据库计数不变。
+- 本轮所有场景（含失败诊断）均执行精确finally清理；最终只读复查用户/验证码/工作区/成员/Agent/runtime/Skill绑定/任务/会话/消息10表均0，schema保留。API20728及Web launcher20753进程已按归属停止，18300/13300释放，既有API22374/18257保持运行，未停止或启动Daemon。日志/JSON/脱敏proof保留在本计划目录，过期/进程停止后的proof不可复用。
+- 证据：basic-api-build.log、basic-web-build.log、basic-service-observation.json、basic-browser-run.log（初始失败）、basic-browser-diagnostic.log（确证原因）、basic-browser-final.json（2通过）、basic-acceptance-cleanup.json、basic-final-types.log。本次没有提升数据库角色、全Go重跑、生产发布或试点Agent写入。Task6基础浏览器部分完成，绑定/异常setup网络故障演练、Desktop实际接入/全量package fixture、最终发布门禁仍pending；既有pg_statistic失败与117skip以及Cursor历史间歇超时继续保留。
+
 ### 实施授权门槛
 
 1. 用户选择实施方式后，先核验/建立隔离 worktree；保持主工作树及本机运行服务不变。不要执行 `git clean -fdx` 或清理桌面产物。

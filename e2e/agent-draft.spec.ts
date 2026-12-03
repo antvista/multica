@@ -194,7 +194,7 @@ async function isolatedCase(page: Page, testInfo: TestInfo, runCase: (scope: Dra
       });
     }
   }
-  if (failures.length) throw new AggregateError(failures, "Agent draft acceptance or exact fixture cleanup failed");
+  if (failures.length) throw new AggregateError(failures, `Agent draft acceptance or exact fixture cleanup failed:\n${failures.map(error => error instanceof Error ? error.message : String(error)).join("\n")}`);
 }
 
 async function readAgent(page: Page, scope: DraftAcceptanceScope, id: string): Promise<DraftAgent> {
@@ -297,7 +297,10 @@ test("old-server HTTP refusal keeps the draft form without a fallback POST", asy
       await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "runtime_id is required" }) });
     });
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
-    await expect(page.getByRole("alert")).toHaveText("runtime_id is required");
+    const formError = page.getByRole("alert").filter({ hasText: /^runtime_id is required$/ });
+    await expect(formError).toHaveCount(1);
+    await expect(formError).toBeVisible();
+    await expect(formError).toHaveText("runtime_id is required");
     await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Preserved draft");
     await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeEnabled();
     await expect(page).toHaveURL(new RegExp(`/${scope.slug}/agents/new/manual\\?mode=draft$`));
