@@ -286,6 +286,11 @@
     "discard_confirm": "Abandonner les modifications"
   },
   "creation_studio": {
+    "unbound_draft": {
+      "entry": "Configurer d’abord, enregistrer un brouillon",
+      "save": "Enregistrer le brouillon",
+      "saving": "Enregistrement…"
+    },
     "title": "Créer un agent",
     "squad_title": "Créer un agent pour ce squad",
     "duplicate_title": "Dupliquer {{name}}",

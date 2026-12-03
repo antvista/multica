@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, renderHook } from "@testing-library/react";
+import { useState } from "react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import {
   EMPTY_AGENT_DRAFT,
   toStoredAgentDraft,
   useManualAgentDraftStore,
   type AgentDraft,
 } from "@multica/core/agents";
-import { useManualDraftSync } from "./use-manual-draft-sync";
+import { clearManualDraftForOwner, useManualDraftSync } from "./use-manual-draft-sync";
 
 function seedStoredDraft(owner: string, name: string) {
   useManualAgentDraftStore.getState().setDraft({
@@ -35,6 +36,59 @@ afterEach(() => {
 });
 
 describe("useManualDraftSync", () => {
+  it("restores and stores only safe draft fields and clears only the unbound slot", () => {
+    const unsafe = { ...EMPTY_AGENT_DRAFT, name: "Unbound", description: "Design", instructions: "Read only",
+      runtimeId: "runtime-9", model: "codex", skillIds: new Set(["skill-1"]), permissionScope: "workspace" as const,
+    };
+    const byOwner = { blank: { runtimeId: "runtime-1", draft: toStoredAgentDraft({ ...unsafe, name: "Bound" }, null) },
+      unbound: { runtimeId: "runtime-9", draft: toStoredAgentDraft(unsafe, null) } };
+    useManualAgentDraftStore.getState().setDraft({ byOwner });
+    const { result } = renderHook(() => {
+      const [draft, setDraft] = useState(EMPTY_AGENT_DRAFT);
+      useManualDraftSync({ mode: "draft", duplicateId: null, draft, setDraft, ready: true, runtimeId: "runtime-1" });
+      return { draft, setDraft };
+    });
+    expect(result.current.draft).toEqual({ ...EMPTY_AGENT_DRAFT, name: "Unbound", description: "Design", instructions: "Read only" });
+    act(() => result.current.setDraft(d => ({ ...d, name: "Edited", model: "do-not-save" })));
+    const stored = useManualAgentDraftStore.getState().draft.byOwner;
+    expect(stored.blank).toEqual(byOwner.blank);
+    expect(stored.unbound).toMatchObject({ runtimeId: "", draft: { name: "Edited", model: "", skill_ids: [], permission_scope: "private" } });
+    act(() => clearManualDraftForOwner(null, "draft"));
+    expect(useManualAgentDraftStore.getState().draft.byOwner).toEqual({ blank: byOwner.blank });
+  });
+
+  it("restores each mounted mode without copying old state into the new slot", () => {
+    const entry = (name: string) => ({ runtimeId: "runtime-1", draft: toStoredAgentDraft({ ...EMPTY_AGENT_DRAFT, name }, null) });
+    useManualAgentDraftStore.getState().setDraft({ byOwner: { blank: entry("Bound"), unbound: entry("Draft") } });
+    const { result, rerender } = renderHook(({ mode }: { mode: "draft" | "bound" }) => {
+      const [draft, setDraft] = useState(EMPTY_AGENT_DRAFT);
+      useManualDraftSync({ mode, duplicateId: null, draft, setDraft, ready: true });
+      return draft;
+    }, { initialProps: { mode: "bound" } });
+    expect(result.current.name).toBe("Bound");
+    rerender({ mode: "draft" });
+    expect(result.current.name).toBe("Draft");
+    expect(result.current.runtimeId).toBe("");
+    expect(useManualAgentDraftStore.getState().draft.byOwner.blank?.draft.name).toBe("Bound");
+    rerender({ mode: "bound" });
+    expect(result.current.name).toBe("Bound");
+    expect(useManualAgentDraftStore.getState().draft.byOwner.unbound?.draft.name).toBe("Draft");
+  });
+
+  it("preserves a newly seeded duplicate after switching from an unbound form", () => {
+    const { result, rerender } = renderHook(({ duplicateId, ready }: { duplicateId: string | null; ready: boolean }) => {
+      const [draft, setDraft] = useState({ ...EMPTY_AGENT_DRAFT, name: "Unbound" });
+      useManualDraftSync({ mode: duplicateId ? "bound" : "draft", duplicateId, draft, setDraft, ready });
+      return { draft, setDraft };
+    }, { initialProps: { duplicateId: null as string | null, ready: true } });
+    rerender({ duplicateId: "agent-A", ready: false });
+    act(() => result.current.setDraft({ ...EMPTY_AGENT_DRAFT, name: "Copied A", instructions: "Copied instructions", runtimeId: "runtime-1", model: "model-1" }));
+    rerender({ duplicateId: "agent-A", ready: true });
+    expect(result.current.draft).toMatchObject({ name: "Copied A", instructions: "Copied instructions", runtimeId: "runtime-1", model: "model-1" });
+    expect(useManualAgentDraftStore.getState().draft.byOwner["duplicate:agent-A"]?.draft.name).toBe("Copied A");
+    expect(useManualAgentDraftStore.getState().draft.byOwner.unbound?.draft.name).toBe("Unbound");
+  });
+
   it("restores the draft belonging to this flow", () => {
     seedStoredDraft("duplicate:agent-A", "Half-finished copy of A");
 

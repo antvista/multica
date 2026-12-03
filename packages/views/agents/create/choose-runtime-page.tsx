@@ -273,7 +273,10 @@ export function ChooseRuntimePage({
           </div>
         </div>
       </main>
-      <footer className="flex shrink-0 items-center gap-3 border-t bg-background px-4 py-3">
+      <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t bg-background px-4 py-3">
+        <Button variant="outline" onClick={() => navigation.push(`${paths.newAgentManual()}?mode=draft`)}>
+          {t(($) => $.creation_studio.unbound_draft.entry)}
+        </Button>
         <p className="min-w-0 flex-1 truncate text-label text-muted-foreground">
           {summary ? (
             <>

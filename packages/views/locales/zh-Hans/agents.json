@@ -276,6 +276,11 @@
     "discard_confirm": "放弃修改"
   },
   "creation_studio": {
+    "unbound_draft": {
+      "entry": "先配置，保存草案",
+      "save": "保存草案",
+      "saving": "正在保存…"
+    },
     "title": "创建智能体",
     "squad_title": "为小队创建智能体",
     "duplicate_title": "复制 {{name}}",

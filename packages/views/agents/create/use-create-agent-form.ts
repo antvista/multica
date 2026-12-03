@@ -59,6 +59,10 @@ interface RuntimeSeed {
 }
 
 const IMMEDIATE_RUNTIME_SEED: RuntimeSeed = { ready: true, runtimeId: "" };
+const UNBOUND_RUNTIME_SEED: RuntimeSeed = { ready: true, runtimeId: "", fallbackToFirstUsable: false };
+const EMPTY_RUNTIMES: RuntimeDevice[] = [];
+const EMPTY_MEMBERS: MemberWithUser[] = [];
+const EMPTY_SKILLS: SkillSummary[] = [];
 
 /**
  * The state every agent-creation route shares: one draft plus the workspace
@@ -77,19 +81,24 @@ export function useCreateAgentForm(options?: {
    * MUL-5163 presented runtime A while every message ran on B.
    */
   runtimeSeed?: RuntimeSeed;
+  mode?: "bound" | "draft";
 }): CreateAgentForm {
+  const isDraft = options?.mode === "draft";
   const wsId = useWorkspaceId();
   const currentUser = useAuthStore((state) => state.user);
   const currentUserId = currentUser?.id ?? null;
 
   const {
-    data: runtimes = [],
+    data: runtimeData = [],
     isLoading: runtimesLoading,
     isSuccess: runtimesLoaded,
     isError: runtimesFailed,
-  } = useQuery(runtimeListOptions(wsId));
-  const { data: members = [] } = useQuery(memberListOptions(wsId));
-  const { data: workspaceSkills = [] } = useQuery(skillListOptions(wsId));
+  } = useQuery({ ...runtimeListOptions(wsId), enabled: !!wsId && !isDraft });
+  const { data: memberData = [] } = useQuery({ ...memberListOptions(wsId), enabled: !!wsId && !isDraft });
+  const { data: skillData = [] } = useQuery({ ...skillListOptions(wsId), enabled: !!wsId && !isDraft });
+  const runtimes = isDraft ? EMPTY_RUNTIMES : runtimeData;
+  const members = isDraft ? EMPTY_MEMBERS : memberData;
+  const workspaceSkills = isDraft ? EMPTY_SKILLS : skillData;
 
   const [draft, setDraft] = useState<AgentDraft>(EMPTY_AGENT_DRAFT);
 
@@ -113,7 +122,7 @@ export function useCreateAgentForm(options?: {
   // One effect decides, not two: the authoritative seed and the list-order
   // fallback resolve at different times, and letting them race is how the
   // picker ends up on a runtime that executes nothing.
-  const seed = options?.runtimeSeed ?? IMMEDIATE_RUNTIME_SEED;
+  const seed = isDraft ? UNBOUND_RUNTIME_SEED : options?.runtimeSeed ?? IMMEDIATE_RUNTIME_SEED;
   const seedReady = seed.ready;
   const seedRuntimeId = seed.runtimeId;
   const fallbackToFirstUsable = seed.fallbackToFirstUsable !== false;
@@ -148,12 +157,13 @@ export function useCreateAgentForm(options?: {
     members,
     workspaceSkills,
     currentUserId,
-    draftReady:
-      selectedRuntime != null &&
-      isRuntimeUsableForUser(selectedRuntime, currentUserId) &&
-      (selectedRuntime.provider !== "qoder_cloud" || !!draft.qoderAgentId) &&
-      isDraftDescriptionWithinLimit(draft.description) &&
-      !accessInvalid &&
-      !conversationStartersInvalid,
+    draftReady: isDraft
+      ? isDraftDescriptionWithinLimit(draft.description)
+      : selectedRuntime != null &&
+        isRuntimeUsableForUser(selectedRuntime, currentUserId) &&
+        (selectedRuntime.provider !== "qoder_cloud" || !!draft.qoderAgentId) &&
+        isDraftDescriptionWithinLimit(draft.description) &&
+        !accessInvalid &&
+        !conversationStartersInvalid,
   };
 }

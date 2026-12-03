@@ -16,6 +16,7 @@ import { useT } from "../../i18n";
  * gone the moment the user navigates away.
  */
 export function CreateAgentFooter({
+  mode = "bound",
   canCreate,
   creating,
   squad,
@@ -24,6 +25,7 @@ export function CreateAgentFooter({
   onDiscard,
   discarding = false,
 }: {
+  mode?: "bound" | "draft";
   canCreate: boolean;
   creating: boolean;
   squad: boolean;
@@ -58,14 +60,16 @@ export function CreateAgentFooter({
         type="button"
         className={cn("shrink-0", !onDiscard && "ml-auto")}
         onClick={onCreate}
-        disabled={!canCreate}
+        disabled={!canCreate || creating}
       >
-        {creating && <Loader2 className="size-4 animate-spin" />}
-        {creating
-          ? t(($) => $.creation_studio.creating)
-          : squad
-            ? t(($) => $.creation_studio.create_and_add)
-            : t(($) => $.creation_studio.create_agent)}
+        {creating && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
+        {mode === "draft"
+          ? creating ? t(($) => $.creation_studio.unbound_draft.saving) : t(($) => $.creation_studio.unbound_draft.save)
+          : creating
+            ? t(($) => $.creation_studio.creating)
+            : squad
+              ? t(($) => $.creation_studio.create_and_add)
+              : t(($) => $.creation_studio.create_agent)}
       </Button>
     </div>
   );

@@ -884,6 +884,11 @@
     "section_model": "モデル"
   },
   "creation_studio": {
+    "unbound_draft": {
+      "entry": "先に設定して下書きを保存",
+      "save": "下書きを保存",
+      "saving": "保存中…"
+    },
     "title": "エージェントを作成",
     "squad_title": "このスクワッド用のエージェントを作成",
     "duplicate_title": "{{name}} を複製",

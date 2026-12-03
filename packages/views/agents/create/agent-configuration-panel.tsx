@@ -37,6 +37,7 @@ const PERMISSION_SCOPES: AgentPermissionScope[] = [
 ];
 
 export function AgentConfigurationPanel({
+  mode = "bound",
   draft,
   onChange,
   onAutomaticChange = onChange,
@@ -52,6 +53,7 @@ export function AgentConfigurationPanel({
   runtimeSwitchInFlight = false,
   runtimeSummary,
 }: {
+  mode?: "bound" | "draft";
   draft: AgentDraft;
   onChange: (draft: AgentDraft) => void;
   /** Value cleanup without user interaction, such as an unsupported model. */
@@ -76,6 +78,7 @@ export function AgentConfigurationPanel({
   runtimeSummary?: ReactNode;
 }) {
   const { t } = useT("agents");
+  const isDraft = mode === "draft";
   const conversationStartersSupported = useConfigStore(
     (state) => state.agentConversationStartersSupported,
   );
@@ -108,7 +111,7 @@ export function AgentConfigurationPanel({
         title={t(($) => $.creation_studio.sections.identity)}
       >
         <SettingsCard>
-          <DraftFieldRow
+          {!isDraft ? <DraftFieldRow
             compact={compact}
             label={t(($) => $.create_dialog.avatar.change_aria)}
           >
@@ -123,7 +126,7 @@ export function AgentConfigurationPanel({
                 onClear={() => set("avatarUrl", null)}
               />
             </div>
-          </DraftFieldRow>
+          </DraftFieldRow> : null}
           <AgentNameField
             compact={compact}
             name={draft.name}
@@ -158,7 +161,7 @@ export function AgentConfigurationPanel({
               />
             </div>
           </DraftFieldRow>
-          {conversationStartersSupported && !qoderRuntime ? (
+          {!isDraft && conversationStartersSupported && !qoderRuntime ? (
             <DraftFieldRow
               compact={compact}
               align="start"
@@ -197,7 +200,7 @@ export function AgentConfigurationPanel({
               className="min-h-44 resize-y font-mono text-label leading-6"
             />
           </DraftFieldRow>
-          {qoderRuntime ? (
+          {isDraft ? null : qoderRuntime ? (
             <p className="px-4 py-3 text-caption text-muted-foreground">
               {t(($) => $.creation_studio.cloud_fields_note)}
             </p>
@@ -212,6 +215,7 @@ export function AgentConfigurationPanel({
         </SettingsCard>
       </SettingsSection>
 
+      {!isDraft ? <>
       <SettingsSection
         title={t(($) => $.creation_studio.sections.execution)}
         description={t(($) => $.creation_studio.sections.execution_hint)}
@@ -361,6 +365,7 @@ export function AgentConfigurationPanel({
           ) : null}
         </SettingsCard>
       </SettingsSection>
+      </> : null}
     </div>
   );
 }
