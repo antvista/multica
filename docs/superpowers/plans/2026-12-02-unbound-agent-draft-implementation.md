@@ -3,8 +3,8 @@ task_id: multica-unbound-agent-draft-20261202
 stage: implementation-plan
 author: 主协调员
 date: 2026-12-02
-updated_at: 2026-12-03
-status: basic-binding-and-setup-fault-accepted-release-pending
+updated_at: 2026-12-04
+status: offline-gates-passed-runtime-release-pending
 run_mode: manual
 ---
 
@@ -22,7 +22,9 @@ run_mode: manual
 
 ---
 
-## 执行状态主表（2026-12-03）
+## 执行状态主表（2026-12-04）
+
+**12/04 门禁增量：**用户已批准B3两处测试无提权等价改造；迁移统计helper改用同源 `pg_catalog.pg_stats`，Desktop Git fixture不再写配置并隔离继承模板。Go全量退出0，20077个通过事件、117个跳过分类保留；Desktop完整68文件/791项通过（不再排除package）。这只关闭两处离线测试阻塞，不等于实际Electron启动或所有依赖/平台条件均已覆盖。产品源码、迁移、数据库角色权限及现有服务均未改。
 
 **当前结论：代码落地、隔离基础Web验收、B1绑定接口与B2三个setup响应故障清理验收完成；桌面实际接入及业务发布未完成。** 原功能及E2E交付 `695176ae7`，B1计划交付 `afdb80654`；B2只补测试入口/实例HTTP依赖，没有改产品代码，复用生产源码 `6d9e06ac6` 已验证构建。B2实际3/3通过、0skip/重试，限定HTTP边界模拟，不宣称真实停服/断网自动清理保证。本轮新隔离服务已停止，不能把其测试端口当作当前业务入口。下列状态优先于后文原TDD步骤；原步骤/示例保留为历史实施说明，重新接续必须读实际提交源码及带日期裁决，不能复制旧示例覆盖已修复代码。特别是早期raw小写字段校验与简化E2E清理示例已被实际大小写校验、安全证明和失败清理取代。
 
@@ -36,18 +38,19 @@ run_mode: manual
 | Task 6 基础生产Web/API验收 | 已完成获准部分 | `e19e9b99d`、`695176ae7`；实际2/2、0skip/重试 | 保存/聊天拒绝；旧服务是HTTP模拟；10表清理0，新进程停止 |
 | Task 6 / B1 绑定不执行 | 已完成获准部分 | `b1-binding-results.json`：1/1、0失败/skip/重试 | 正常PUT绑定、无Daemon fixture；配置保留、任务/消息/Builder计数不变、10表清理0 |
 | Task 6 / B2 setup响应故障清理 | 已完成获准部分 | `b2-final-results.json`：3/3、0失败/skip/重试 | 上游真实写入后模拟503/响应体中断，精确恢复和清理0；非真实停服验证 |
-| Task 6 / B3 桌面运行与发布门禁 | 未完成 | Desktop758项为限定范围，Go统计权限失败/117skip保留 | 需要独立范围决策及对应证据 |
+| Task 6 / B3 离线等价改造 | 已完成获准部分 | `b3-go-full.jsonl`：退出0/20077通过事件/117skip；`b3-desktop-final.log`：68文件/791项 | 不GRANT/git config；原迁移/Git断言保留；测试数据及临时Git精确清理 |
+| Task 6 / B3 实际桌面与未覆盖条件 | 未完成 | 117skip已分类；Electron未启动 | 依赖/平台条件覆盖或接受边界需明确，实际桌面和发布另批 |
 | 整体发布/岗位试点/Skill发布绑定 | 未完成 | 现有业务服务、试点项目与Mika保持 | 不因隔离验收通过自动上线或创建业务Agent |
 
 ### 已执行确认
 
 - [x] Task 1–5实际源码分批本地提交，独立审查重要发现有对应RED→GREEN记录。
 - [x] Core/Views/UI离线完整测试分别2490/6704/347项，shared/Web/Desktop及UI类型检查通过。
-- [x] Desktop限定测试67文件/758项通过；明确排除 `apps/desktop/scripts/package.test.mjs`，不声称全量通过。
+- [x] Desktop先前限定67文件/758项为历史；12/04获准等价fixture改造后完整68文件/791项通过，无排除/skip，类型检查与改动文件lint通过；不等于实际客户端运行。
 - [x] 固定生产Web/API独立构建、进程/新库对应证明、两个基础场景及精确数据/进程清理完成。
 - [x] B1单个绑定接口场景1/1通过、0skip/重试；本轮fresh证明和10表清理0、新进程停止均复查，未进行页面绑定按钮交互或真实模型执行。
 - [x] B2三个限定HTTP响应故障3/3通过，恢复精确身份、9字段逐场景清理0及最终10表0；新服务已停，原3服务保持。
-- [x] 保留Go全量1项统计权限失败、117skip与Cursor历史偶发超时，不提权或放宽断言。
+- [x] Go统计权限失败12/04已无提权修复，最新完整退出0且无失败；117skip逐项分类保留，Cursor本次通过但历史偶发超时不声称根治。原失败日志保留，不提权或放宽迁移断言。
 - [ ] 完成下列剩余落地批次后再决定整体放行；此项不是已经取得的新授权。
 
 ## 0. 前置条件、边界与验证方式
@@ -595,13 +598,13 @@ test("unbound Agent draft saves without execution side effects", async ({ page }
 
 ## 后续落地批次与放行门槛
 
-按B1/B2/B3补验证，满足门禁后才进入B4；B5是业务子阶段，不与平台代码放行混在一起。可以并行做只读材料准备，任何实际服务/数据库/模型操作都先满足该行授权。B1与B2均已分别授权并完成；B3–B5未取得新执行范围，不重复已通过场景来替代剩余门禁。
+按B1/B2/B3补验证，满足门禁后才进入B4；B5是业务子阶段，不与平台代码放行混在一起。可以并行做只读材料准备，任何实际服务/数据库/模型操作都先满足该行授权。B1/B2与B3离线等价改造均分别获准完成；B3实际桌面/补依赖覆盖与B4/B5未取得执行范围，不重复已通过场景来替代剩余门禁。
 
 | 顺序/优先级 | 可交付结果 | 执行角色与批准方 | 前置依赖/授权 | 通过标准与失败处理 |
 | --- | --- | --- | --- | --- |
 | B1 / P1 绑定不执行（已完成） | 单个绑定接口E2E 1/1通过 | 执行助手；用户已批准 | 本轮新API/Web、fresh进程/DB proof、仅一个新空间内无Daemon runtime fixture | 绑定成功且职责/Skill配置保留，任务/消息/Builder数不变；10表清理0，新进程停止，原服务保持 |
 | B2 / P1 异常setup清理（已完成） | 三个响应边界故障3/3通过 | 执行助手；用户已批准 | 同一专用新库，实例HTTP依赖只注入精确邮箱/slug一次 | 上游真实写入、原错误可见、精确身份恢复、逐场景和最终10表清理0；不称真实停服保证 |
-| B3 / P0 发布门禁收敛 | 非全量/权限缺口结论及桌面实测 | 执行助手；用户批准桌面启动及测试角色方案 | Go统计测试角色问题先单独决策；Desktop package fixture不得写Git配置，实际Electron/Daemon范围另批 | 无未解释失败/跳过；若门禁仍不满足就不正式放行，不抬权限、不删测试或承诺负载永久稳定 |
+| B3 / P0 发布门禁收敛（离线部分完成） | Go无失败/117skip已分类；Desktop全量791通过 | 执行助手；用户已批准两处测试无提权等价改造 | 实际桌面/未覆盖依赖条件仍待独立决策，角色权限未改 | 不把skip当passed，不因离线全量通过自动正式放行；补验或接受范围后再做桌面/发布 |
 | B4 / P0 受控上线 | 指定业务环境版本与回退证据 | 发布执行者；环境负责人/用户批准 | B1–B3结论、全分支差异范围、具体端口/目标库/备份身份/维护窗口及回退版本 | 只切换批准API/Web；版本、CSS、基础保存/拒绝复查正确；失败按回退方案切回，不删未绑定Agent/历史 |
 | B5 / P1 数据工程岗位试点 | 独立岗位Agent与受审Skill版本 | 产品/岗位负责人dev；用户批准创建/发布/绑定/模型预算 | B4可用；原planned项目职责确认，Skill补审及固定发布版本 | 无runtime岗位草案可先建但仍私有且不可执行；固定Skill绑定/真实运行另批，不复用测试fixture或改Mika |
 
@@ -644,10 +647,19 @@ env MULTICA_RUN_AGENT_DRAFT_ACCEPTANCE=1 MULTICA_AGENT_DRAFT_BINDING_FIXTURES=1 
 - [x] 最终获准三场景3/3通过、0失败/skip/重试（1.8秒），12项纯安全规则通过，严格E2E类型通过；整个E2E静态收集42文件103项通过，但未实际执行整套/绑定/其他业务场景。独立限定审查没有确认Important，局限为响应边界模拟而非数据库或服务持续不可用时的自动恢复保证。
 - [x] 最终专用库10表全0，schema保留；只停止本轮API91798/Web launcher91816并释放端口，原API22374/18257、Web35784/13178、Daemon29531/20221保持。没有产品源码/env/Next配置修改。证据：`b2-final-results.json`、`b2-case-evidence.json`、`b2-cleanup.json`、`b2-no-injection-red.json`、`b2-final-types.log`、`b2-all-e2e-collection.log`，都在本计划产物目录。
 
-### B3：只在独立范围决策后执行
-- [ ] B3先保留 `server/cmd/migrate/migrate_issue_properties_bigm_index_test.go` 的pg_statistic权限错误与117skip分类；由用户决定是否批准最小测试权限或另立测试等价性改动。没有该决定不执行GRANT、不改超时/断言、不重新跑全套制造绿灯。
-- [ ] `apps/desktop/scripts/package.test.mjs` 的Git配置写入与当前执行约束冲突；独立测试改造需求需明确后再写RED与等价fixture方案，不能仅排除后宣称Desktop全量完成。
-- [ ] 实际Desktop验证需单独批准Electron/窗口/用户配置及Daemon开关范围；验证共享manual?mode=draft页面、桌面标签切换恢复、保存详情/错误保留，保持现有用户配置。当前758项mock离线通过不替代该步骤。
+### B3：无提权离线改造已完成，实际客户端与依赖覆盖待决定
+
+- [x] 12/04用户批准仅两处测试及必要回归/计划等价改造、专用库临时schema/fixture及精确清理、临时Git仓库创建清理。不执行GRANT或git config，不改业务源码/迁移，不启动Electron/Daemon/模型或部署。
+- [x] `server/cmd/migrate/migrate_issue_properties_bigm_index_test.go` 的统计查询改为 `pg_catalog.pg_stats` 按schema/relation计数。先在获准库读取视图定义确认底层来自pg_statistic及列可见性过滤，在事务内建立owned普通表/表达式索引，ANALYZE前0、后表2/索引1且回滚。新增 `TestStatisticsRowCountTracksOwnedTableAndExpressionIndex` 精确行数及不存在关系0回归；旧helper与原迁移测试实际权限RED，改后GREEN。原446/447真实SQL、迁移版本、索引存在/有效性、回退和估计改善断言保留。
+- [x] 该统计等价性限于本测试owned、无RLS普通表及表达式索引，可见统计不要求读取其它关系。测试角色对pg_statistic的SELECT权限仍false，未GRANT。真实pg_bigm扩展不提供，特定opclass/规划器测试仍skip；新增btree表达式统计回归不代替真实扩展规划器行为。
+- [x] `apps/desktop/scripts/package.test.mjs` 删除三个git config调用；临时仓库用局部环境作者/提交者及临时配置项提供身份/签名选择，系统和global配置读取隔离。新增源码禁止配置写入回归先定向RED（不执行旧配置调用）；真实提交作者和未落盘user/commit配置检查通过，原tag/semver/nonsemver/describe断言保留。
+- [x] 独立静态审查指出环境整体继承仍可能带入GIT_TEMPLATE_DIR/GIT_CONFIG_PARAMETERS与hooks设置。用无害模板标记实际复现RED后，改fixture子进程环境白名单并 `git init --template=` 初始化空模板；不继承外部Git目标/参数、不执行未知hook。只用于新测试仓库，不修改项目hooks或跳过交付提交hooks。最终Desktop68文件/791项完整通过，0排除/失败/skip；类型及改动文件lint通过。
+- [x] 最新Go完整串行退出0，20077通过测试事件、0失败、117skip；build/vet通过。skip分类为：103缺REDIS_TEST_URL、2缺pg_bigm、2独立schema授权开关未启用、10平台/子进程helper/已知编码局限/可选实时GitHub集成条件。逐项名称与原因存 `b3-go-summary.json`、`b3-skip-reasons.json`；这不是117项验证通过，不连接现有Redis或安装依赖补造覆盖，不能宣称所有平台/可选功能无缺口。
+- [x] Go测试无scratch schema残留、workspace/成员/Agent/runtime/任务/会话/消息均0；精确清理6个套件残留账号后用户0，保留测试schema。临时Git仓库由测试afterEach精确删除，不宽泛删历史目录。先前runtime-config-loader测试临时文件不清理的历史边界保留。本轮无API/Web/Electron/Daemon启动，主工作树不改。
+- [x] 证据：`b3-stats-equivalence.json`、`b3-statistics-red.jsonl`、`b3-statistics-green.jsonl`、`b3-git-config-red.log`、`b3-git-template-red.log`、`b3-desktop-final.log`、`b3-go-full.jsonl`、`b3-skip-reasons.json`、`b3-db-cleanup.json`，均保留在本计划产物目录，旧权限错误/偶发超时日志也保留。
+- [ ] 用户决定是否补验证上述Redis/扩展/平台/opt-in条件或明确接受该部署范围的未覆盖边界；两处离线错误已关闭但不直接全局正式放行。
+- [ ] 实际Desktop验证仍需独立批准Electron/窗口/隔离用户配置及Daemon禁启动范围；验证共享manual?mode=draft页面、标签切换恢复、保存详情/错误保留，不读写现有用户配置。当前791项完整离线通过不替代该步骤。
+- [ ] B4仍先取得具体业务环境、备份/回退身份及服务切换授权；不以本次测试修复默认上线或创建岗位Agent。
 
 ### B4：上线与回退清单
 

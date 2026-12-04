@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { afterEach, describe, it, expect } from "vitest";
@@ -106,21 +106,65 @@ describe("deriveVersion (real git describe)", () => {
   // identically on every platform.
   const repos = [];
 
+  it("does not invoke Git configuration writes in the fixture", () => {
+    const source = readFileSync(resolve(import.meta.dirname, "package.test.mjs"), "utf-8");
+    expect(source).not.toMatch(/\brun\(["']config["']/);
+  });
+
   function initRepo() {
     const dir = mkdtempSync(join(tmpdir(), "multica-desktop-ver-"));
     repos.push(dir);
+    const env = {
+      PATH: process.env.PATH,
+      SystemRoot: process.env.SystemRoot,
+      WINDIR: process.env.WINDIR,
+      TEMP: process.env.TEMP,
+      TMP: process.env.TMP,
+      TMPDIR: process.env.TMPDIR,
+      GIT_AUTHOR_NAME: "test",
+      GIT_AUTHOR_EMAIL: "test@multica.ai",
+      GIT_COMMITTER_NAME: "test",
+      GIT_COMMITTER_EMAIL: "test@multica.ai",
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: join(dir, "absent-global-config"),
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "commit.gpgsign",
+      GIT_CONFIG_VALUE_0: "false",
+    };
     const run = (...args) =>
-      execFileSync("git", args, { cwd: dir, encoding: "utf-8" });
-    run("init", "-q");
-    run("config", "user.email", "test@multica.ai");
-    run("config", "user.name", "test");
-    run("config", "commit.gpgsign", "false");
+      execFileSync("git", args, { cwd: dir, encoding: "utf-8", env });
+    run("init", "-q", "--template=");
     run("commit", "-q", "--allow-empty", "-m", "root");
     return { dir, run };
   }
 
   afterEach(() => {
     while (repos.length) rmSync(repos.pop(), { recursive: true, force: true });
+  });
+
+  it("does not inherit an ambient Git template into the fixture", () => {
+    const template = mkdtempSync(join(tmpdir(), "multica-desktop-template-"));
+    repos.push(template);
+    writeFileSync(join(template, "ambient-marker"), "unrelated template");
+    const original = process.env.GIT_TEMPLATE_DIR;
+    try {
+      process.env.GIT_TEMPLATE_DIR = template;
+      const { dir } = initRepo();
+      expect(existsSync(join(dir, ".git", "ambient-marker"))).toBe(false);
+    } finally {
+      if (original === undefined) delete process.env.GIT_TEMPLATE_DIR;
+      else process.env.GIT_TEMPLATE_DIR = original;
+    }
+  });
+
+  it("commits with process-local identity without persisting configuration", () => {
+    const { dir, run } = initRepo();
+    expect(run("log", "-1", "--format=%an <%ae>|%cn <%ce>").trim()).toBe(
+      "test <test@multica.ai>|test <test@multica.ai>",
+    );
+    const config = readFileSync(join(dir, ".git", "config"), "utf-8");
+    expect(config).not.toMatch(/\[(?:user|commit)\]/);
+    expect(existsSync(join(dir, "absent-global-config"))).toBe(false);
   });
 
   it("resolves a clean semver tag to its bare version", () => {
