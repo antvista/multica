@@ -669,6 +669,17 @@ env MULTICA_RUN_AGENT_DRAFT_ACCEPTANCE=1 MULTICA_AGENT_DRAFT_BINDING_FIXTURES=1 
 - [ ] 下一步由用户决定是否批准专用验收隔离入口的设计/最小实现与回归，或提供独立OS用户/沙箱环境。若改代码，需先列明确风险及复杂度：验收开关默认关闭，仅显式验收模式禁CLI探测/下载、Daemon生命周期和协议注册，所有配置/存储指向独立目录、API/WS显式限定；普通启动合同不得变化，RED→GREEN验证后再申请实际窗口/测试账号写入清理范围。当前尚未批准该产品/平台行为改造，不启动Electron或以临时shim绕过。
 - [ ] 117个依赖/平台skip的补验或接受范围仍待用户决定；桌面编译通过不解除该门禁，也不自动批准B4业务部署。
 
+### 已交付的桌面集中隔离入口（12/04，离线验证完成）
+
+用户已确认最小设计并批准实现/离线回归，真实窗口/服务/数据操作仍另批。选择主进程集中策略而非只改autoStart或替换真实CLI；不重构Daemon管理器，不新增运行能力。新增 `apps/desktop/src/main/desktop-acceptance.ts` 集中严格环境解析及独立存储/会话限制；新增 `desktop-acceptance-ipc.ts` 注册无副作用的Daemon/Updater/目录IPC替代合同；仅定向改 `src/main/index.ts` 的启动、协议、窗口session与shell/通知边界，普通分支原样。
+
+- [x] 策略RED→GREEN：只有 `MULTICA_DESKTOP_ACCEPTANCE=1` 启用（缺省/0禁用），非法值/缺根目录/非本工作树专用目录/链接目录/非loopback端点拒绝，不回落生产配置；根目录须显式预先存在于worktree `.multica/desktop-acceptance/run-*`。API/WS/app环境变量为 `MULTICA_DESKTOP_ACCEPTANCE_API_URL`、`MULTICA_DESKTOP_ACCEPTANCE_WS_URL`、`MULTICA_DESKTOP_ACCEPTANCE_APP_URL`，全部必填，HTTP/WS显式port，WS必须匹配API host/port及/ws。入口只在主进程解析，不从renderer授权。
+- [x] 启动及IPC RED→GREEN：验收先设置独立userData/sessionData/log/crash/home/appData/temp/download路径，使用显式runtime config并由preload同步传递；不fixPath/注册协议/消费外部deep link/调用Daemon或Updater setup，不注册真实目录选择。预加载获得诚实stopped/未探测状态，主动生命周期和prefs写操作明确拒绝；sync-token/clear-token/auto-start仅无副作用完成、不生成PAT、不写profile。shell/下载/通知/徽章/上下文菜单禁用，会话只允许显式本地API/WS/app与自身renderer资源，不用虚构runtime或CLI shim。
+- [x] 新回归3文件/36项覆盖策略、IPC、真实main模块mock启动与默认普通分支；首次策略15项失败/IPC12项失败/存储2项失败/main2项失败证明缺口。追加issue第二窗口打开外部URL遗漏及存储末尾链接导致部分app路径先变两个RED后修复：所有窗口限制一致、存储完整检查后才设置app路径。真实服务未调用，测试根目录只在本worktree内并精确清理。
+- [x] 最终完整Desktop71文件/827项通过，0失败/跳过/排除，node/renderer类型及改动6源码/测试文件eslint通过；直接electron-vite构建main/preload/renderer退出0，既有2条highlight CSS优化警告保留。限定独立审查无确认Critical/Important，未独立复跑；不冒称全平台/OS沙箱或Electron实机验证。
+- [x] 证据在本计划产物目录：`desktop-isolation-policy-red.log`、`desktop-isolation-ipc-red.log`、`desktop-isolation-startup-red.log`、`desktop-isolation-issue-red.log`、`desktop-isolation-storage-link-red.log`、`desktop-isolation-final-full.log`、`desktop-isolation-delivery-types.log`、`desktop-isolation-delivery-lint.log`、`desktop-isolation-build.log`。代码只在现有main做定向接线，不改原Daemon内部或共享Views，正常启动合同保持，未启动Electron/API/Web/Daemon、未读写业务数据库/现有用户配置、未调用模型。
+- [ ] 实际窗口/测试账号数据/服务启动仍另批。本入口是可信源码下窄范围应用隔离，不是OS级沙箱；API服务归属证明、独立根目录准备/精确清理、无存储链接、固定源码构建及进程核验都要在下一批重新执行，旧Web/API构建不能作为新增Desktop main功能的实际运行证据。117个Go skip覆盖/接受范围及B4/B5仍待决定。
+
 ### B4：上线与回退清单
 
 - [ ] 用户/环境负责人批准目标环境、API/Web端口和数据库身份、具体源码commit、旧版本回退路径、维护窗口及是否允许任何既有Daemon变化；默认Daemon不变。

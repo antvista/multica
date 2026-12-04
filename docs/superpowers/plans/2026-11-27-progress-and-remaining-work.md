@@ -20,6 +20,8 @@ run_mode: manual
 
 ## 一、总体结论
 
+**12/04 桌面集中隔离实现：**用户已批准最小设计和实现/离线回归；新增主进程策略与无副作用IPC替代，默认关闭，只有明确验收开关和本worktree独立run根目录/全部本地端点才启用。独立存储、禁止CLI探测/下载及Daemon/Updater/protocol/shell/外部下载等操作，预加载不伪报运行，普通启动分支不改。三回归文件36项具备RED→GREEN证据，完整Desktop71文件/827项、类型/改动文件lint、直接编译通过；两条highlight CSS警告保留，限定审查无确认Important。主工作树/既有用户配置/业务服务/数据库不改；真实Electron与API/Web未启动。下一步仅在另批窗口/测试身份写入和服务/根目录清理范围后做实际Desktop；117skip依赖条件与发布门禁保持，旧编译/尚无隔离入口的描述为历史。
+
 **12/04 桌面编译补充：**`bb8c1adfd` 上仅执行electron-vite构建，main/preload/renderer以及草案路由/标签/CSS产物核验通过；2条既有highlight选择器优化警告保留。不启动Electron，不bundle/探测CLI或Daemon，不改变业务服务/用户配置。实机接续发现app suffix不能隔离homedir下desktop配置和profile，且初始化会bootstrap CLI、注册协议；当前没有已核实的强禁开关。需要另批专用验收隔离入口设计/最小改造，或独立OS用户/沙箱，再开展实际桌面验收，不能直接运行dev脚本。详细边界见专项计划“B3 桌面编译增量与实机阻塞”。
 
 **12/04 B3离线门禁：**获准两处测试等价改造后，Go完整串行退出0、20077通过事件、0失败、117skip已逐项分类；Desktop完整68文件/791项通过，不再排除package测试，node/renderer类型与改动测试lint通过。统计helper只换到owned fixture可见的同源pg_stats并增加ANALYZE前后表/表达式索引精确回归，原迁移断言保留，未GRANT；Git fixture用子进程环境身份/空模板且无git config写入，模板污染有真实RED→GREEN。六个Go残留账号精确清理后用户/空间/Agent/任务0、临时schema0，原服务及产品源码/迁移不改。117skip中103缺Redis测试地址、2缺pg_bigm、2独立授权开关、10其它平台/helper/已知局限条件仍未覆盖；不因此整体正式放行，实际Electron未启动。
