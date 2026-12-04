@@ -20,6 +20,8 @@ run_mode: manual
 
 ## 一、总体结论
 
+**12/04 桌面编译补充：**`bb8c1adfd` 上仅执行electron-vite构建，main/preload/renderer以及草案路由/标签/CSS产物核验通过；2条既有highlight选择器优化警告保留。不启动Electron，不bundle/探测CLI或Daemon，不改变业务服务/用户配置。实机接续发现app suffix不能隔离homedir下desktop配置和profile，且初始化会bootstrap CLI、注册协议；当前没有已核实的强禁开关。需要另批专用验收隔离入口设计/最小改造，或独立OS用户/沙箱，再开展实际桌面验收，不能直接运行dev脚本。详细边界见专项计划“B3 桌面编译增量与实机阻塞”。
+
 **12/04 B3离线门禁：**获准两处测试等价改造后，Go完整串行退出0、20077通过事件、0失败、117skip已逐项分类；Desktop完整68文件/791项通过，不再排除package测试，node/renderer类型与改动测试lint通过。统计helper只换到owned fixture可见的同源pg_stats并增加ANALYZE前后表/表达式索引精确回归，原迁移断言保留，未GRANT；Git fixture用子进程环境身份/空模板且无git config写入，模板污染有真实RED→GREEN。六个Go残留账号精确清理后用户/空间/Agent/任务0、临时schema0，原服务及产品源码/迁移不改。117skip中103缺Redis测试地址、2缺pg_bigm、2独立授权开关、10其它平台/helper/已知局限条件仍未覆盖；不因此整体正式放行，实际Electron未启动。
 
 **12/03 当前落地结论：**无runtime Agent草案的后端/Core/共享页面代码已完成，独立生产Web/API基础浏览器2/2通过，本地交付 `695176ae7`；隔离服务已停、10张测试关系表残留0，主与业务运行服务不变。**B1绑定接口1/1与B2三类setup响应故障清理3/3均另获授权通过，无skip/重试；业务上线、实际Desktop及岗位Skill试点未完成。** B2上游实际生成验证码/账号/空间后，在实例HTTP边界模拟503或响应体中断，原失败与精确身份恢复/零残留都有附件；不宣称真实邮件停服、断网或数据库不可用时自动清理保证。 最新离线结果为Core2490、Views6704、UI347；Desktop758项为显式排除package测试的限定范围。最新Go全量仍有pg_statistic权限失败和117skip，不采用旧全量通过数字覆盖当前缺口。

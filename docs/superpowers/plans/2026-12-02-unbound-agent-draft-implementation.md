@@ -661,6 +661,14 @@ env MULTICA_RUN_AGENT_DRAFT_ACCEPTANCE=1 MULTICA_AGENT_DRAFT_BINDING_FIXTURES=1 
 - [ ] 实际Desktop验证仍需独立批准Electron/窗口/隔离用户配置及Daemon禁启动范围；验证共享manual?mode=draft页面、标签切换恢复、保存详情/错误保留，不读写现有用户配置。当前791项完整离线通过不替代该步骤。
 - [ ] B4仍先取得具体业务环境、备份/回退身份及服务切换授权；不以本次测试修复默认上线或创建岗位Agent。
 
+### B3 桌面编译增量与实机阻塞（12/04）
+
+- [x] 在 `bb8c1adfd` 累计源码上直接执行 `pnpm --filter @multica/desktop exec electron-vite build`，退出0。仅编译main/preload/renderer，不执行带bundle-cli的build/dev/package入口，也不启动Electron/Daemon。`out/main/index.js`、`out/preload/index.js`、`out/renderer/index.html` 非空；实际renderer入口含manual草案路由/保存标签，space-y-8/sticky/flex-wrap CSS存在。初始产物检查猜测同名split chunk导致断言失败，查实际资产后确认在entry bundle，不改源码或重新构建掩盖检查错误。
+- [x] 保留2条CSS优化警告：`::highlight(multica-find)` 与 `::highlight(multica-find-active)` 未被优化器识别；未改选择器，不冒称实机视觉验证。证据：本计划目录 `desktop-compile-only-20261204.log`、`.exit`、`.json`。产物在隔离worktree，原源码/env/用户配置不变，本轮未访问数据库或启动服务。
+- [ ] 实际Electron启动前必须落实独立隔离方案。源码确认：开发态DESKTOP_APP_SUFFIX仅隔离app userData；desktop_prefs.json、desktop.json和daemon profiles仍使用系统homedir下.multica，默认autoStart=true；setupDaemonManager还无条件bootstrap CLI，可能执行version/下载并读取PATH；main会注册multica协议，dev.mjs先bundle CLI及修改Electron.app。仅suffix、autoStart=false、不登录都不足以保证无CLI/下载/协议注册或用户文件副作用。
+- [ ] 下一步由用户决定是否批准专用验收隔离入口的设计/最小实现与回归，或提供独立OS用户/沙箱环境。若改代码，需先列明确风险及复杂度：验收开关默认关闭，仅显式验收模式禁CLI探测/下载、Daemon生命周期和协议注册，所有配置/存储指向独立目录、API/WS显式限定；普通启动合同不得变化，RED→GREEN验证后再申请实际窗口/测试账号写入清理范围。当前尚未批准该产品/平台行为改造，不启动Electron或以临时shim绕过。
+- [ ] 117个依赖/平台skip的补验或接受范围仍待用户决定；桌面编译通过不解除该门禁，也不自动批准B4业务部署。
+
 ### B4：上线与回退清单
 
 - [ ] 用户/环境负责人批准目标环境、API/Web端口和数据库身份、具体源码commit、旧版本回退路径、维护窗口及是否允许任何既有Daemon变化；默认Daemon不变。
