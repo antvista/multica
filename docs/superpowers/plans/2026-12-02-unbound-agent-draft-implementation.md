@@ -3,8 +3,8 @@ task_id: multica-unbound-agent-draft-20261202
 stage: implementation-plan
 author: 主协调员
 date: 2026-12-02
-updated_at: 2026-12-04
-status: offline-gates-passed-runtime-release-pending
+updated_at: 2026-12-07
+status: scoped-desktop-accepted-release-pending
 run_mode: manual
 ---
 
@@ -22,11 +22,13 @@ run_mode: manual
 
 ---
 
-## 执行状态主表（2026-12-04）
+## 执行状态主表（2026-12-07）
+
+**12/07 当前增量：**用户已独立批准实际验收模式Electron、新API/Web、唯一测试身份/工作区与独立存储根写入清理。固定源码 `c9ee052a8` 重新构建并核验进程/库归属后，桌面草案入口、标签切走/切回恢复、正常私有offline保存/真实GET、HTTP模拟失败保留输入的单场景1/1通过（6.3秒，0skip/自动重试）。最终专用库10表0、Electron已退出、新API/Web已停、独立根精确删除，现有desktop配置摘要与原服务保持。未创建runtime/任务或启动CLI/Daemon/模型；这只是当前机器的隔离桌面验收，不放行业务部署、全平台或117个未覆盖Go条件。
 
 **12/04 门禁增量：**用户已批准B3两处测试无提权等价改造；迁移统计helper改用同源 `pg_catalog.pg_stats`，Desktop Git fixture不再写配置并隔离继承模板。Go全量退出0，20077个通过事件、117个跳过分类保留；Desktop完整68文件/791项通过（不再排除package）。这只关闭两处离线测试阻塞，不等于实际Electron启动或所有依赖/平台条件均已覆盖。产品源码、迁移、数据库角色权限及现有服务均未改。
 
-**当前结论：代码落地、隔离基础Web验收、B1绑定接口与B2三个setup响应故障清理验收完成；桌面实际接入及业务发布未完成。** 原功能及E2E交付 `695176ae7`，B1计划交付 `afdb80654`；B2只补测试入口/实例HTTP依赖，没有改产品代码，复用生产源码 `6d9e06ac6` 已验证构建。B2实际3/3通过、0skip/重试，限定HTTP边界模拟，不宣称真实停服/断网自动清理保证。本轮新隔离服务已停止，不能把其测试端口当作当前业务入口。下列状态优先于后文原TDD步骤；原步骤/示例保留为历史实施说明，重新接续必须读实际提交源码及带日期裁决，不能复制旧示例覆盖已修复代码。特别是早期raw小写字段校验与简化E2E清理示例已被实际大小写校验、安全证明和失败清理取代。
+**此前12/04结论（历史）：代码落地、隔离基础Web验收、B1绑定接口与B2三个setup响应故障清理验收完成；当时桌面实际接入及业务发布未完成。** 原功能及E2E交付 `695176ae7`，B1计划交付 `afdb80654`；B2只补测试入口/实例HTTP依赖，没有改产品代码，复用生产源码 `6d9e06ac6` 已验证构建。B2实际3/3通过、0skip/重试，限定HTTP边界模拟，不宣称真实停服/断网自动清理保证。本轮新隔离服务已停止，不能把其测试端口当作当前业务入口。下列状态优先于后文原TDD步骤；原步骤/示例保留为历史实施说明，重新接续必须读实际提交源码及带日期裁决，不能复制旧示例覆盖已修复代码。特别是早期raw小写字段校验与简化E2E清理示例已被实际大小写校验、安全证明和失败清理取代。
 
 | 工作项 | 当前状态 | 本地交付/证据 | 完成边界 |
 | --- | --- | --- | --- |
@@ -39,7 +41,8 @@ run_mode: manual
 | Task 6 / B1 绑定不执行 | 已完成获准部分 | `b1-binding-results.json`：1/1、0失败/skip/重试 | 正常PUT绑定、无Daemon fixture；配置保留、任务/消息/Builder计数不变、10表清理0 |
 | Task 6 / B2 setup响应故障清理 | 已完成获准部分 | `b2-final-results.json`：3/3、0失败/skip/重试 | 上游真实写入后模拟503/响应体中断，精确恢复和清理0；非真实停服验证 |
 | Task 6 / B3 离线等价改造 | 已完成获准部分 | `b3-go-full.jsonl`：退出0/20077通过事件/117skip；`b3-desktop-final.log`：68文件/791项 | 不GRANT/git config；原迁移/Git断言保留；测试数据及临时Git精确清理 |
-| Task 6 / B3 实际桌面与未覆盖条件 | 未完成 | 117skip已分类；Electron未启动 | 依赖/平台条件覆盖或接受边界需明确，实际桌面和发布另批 |
+| Task 6 / B3 隔离实际桌面 | 已完成获准部分 | `desktop-live-verified.json`：1/1、0skip/自动重试；`desktop-live-cleanup.json` | 当前机器真实Electron草案/标签/保存/失败输入；10表0/新进程停/独立根清理，非真实模型 |
+| 未覆盖依赖/平台条件 | 待决定 | 117skip已分类 | 补验证或显式接受目标部署边界；不当作passed |
 | 整体发布/岗位试点/Skill发布绑定 | 未完成 | 现有业务服务、试点项目与Mika保持 | 不因隔离验收通过自动上线或创建业务Agent |
 
 ### 已执行确认
@@ -679,6 +682,18 @@ env MULTICA_RUN_AGENT_DRAFT_ACCEPTANCE=1 MULTICA_AGENT_DRAFT_BINDING_FIXTURES=1 
 - [x] 最终完整Desktop71文件/827项通过，0失败/跳过/排除，node/renderer类型及改动6源码/测试文件eslint通过；直接electron-vite构建main/preload/renderer退出0，既有2条highlight CSS优化警告保留。限定独立审查无确认Critical/Important，未独立复跑；不冒称全平台/OS沙箱或Electron实机验证。
 - [x] 证据在本计划产物目录：`desktop-isolation-policy-red.log`、`desktop-isolation-ipc-red.log`、`desktop-isolation-startup-red.log`、`desktop-isolation-issue-red.log`、`desktop-isolation-storage-link-red.log`、`desktop-isolation-final-full.log`、`desktop-isolation-delivery-types.log`、`desktop-isolation-delivery-lint.log`、`desktop-isolation-build.log`。代码只在现有main做定向接线，不改原Daemon内部或共享Views，正常启动合同保持，未启动Electron/API/Web/Daemon、未读写业务数据库/现有用户配置、未调用模型。
 - [ ] 实际窗口/测试账号数据/服务启动仍另批。本入口是可信源码下窄范围应用隔离，不是OS级沙箱；API服务归属证明、独立根目录准备/精确清理、无存储链接、固定源码构建及进程核验都要在下一批重新执行，旧Web/API构建不能作为新增Desktop main功能的实际运行证据。117个Go skip覆盖/接受范围及B4/B5仍待决定。
+
+### 12/07 实际Desktop草案验收（已完成限定范围）
+
+- [x] 用户追加授权在既有worktree和专用新库构建/启动新API/Web、验收模式Electron、唯一测试账号/空间/草案写入及精确清理；不创建runtime、不启动CLI/Daemon、模型、切业务服务或推送。源码固定 `c9ee052a8364d998b3e6ceac7b037e6512491345`，本轮只增加已有spec中的独立flag桌面场景，不改产品代码。
+- [x] API/Web/Desktop重新构建通过。API54095与Web launcher54122仅使用事先空闲18300/13300；真实API health PID/commit/cwd、TCP客户端端口与Postgres同实例会话client_port/库名/账号对应，新Web代理同PID，形成fresh证明。Next独立产物 `.next/desktop-live-20261207`，自动改动2类型路径文件已精确恢复。
+- [x] 真实Electron启动参数明确现有可执行文件及当前main产物，验收开关1、独立run根、API/WS/app端点；app.getName和8项getPath实际均为预期独立根路径，preload真实IPC为显式本地配置、stopped、CLI未安装/未探测、自动起停false且start明确拒绝。未注册普通生命周期/协议或生成PAT/runtime。已有desktop.json/desktop_prefs.json只读摘要前后相同，不输出内容。
+- [x] 真实UI从侧栏Agents→New agent→草案入口，填写三安全字段；新建标签切走再点击原稳定tab ID/label切回，名称/说明/职责完整恢复。保存实际POST201且请求白名单/私有意图，详情未绑定提示可见、正常GET验证offline/runtime空/配置保留；数据库只有普通Agent+1，任务/Builder/runtime/绑定/会话/消息0。
+- [x] 再起草案模拟旧服务HTTP400拒绝，POST仅1次，错误可见、输入完整/按钮可保存，数据库快照不变；不重复POST到实际后端、不发送聊天。最终单场景1/1通过（6.3秒）、0skip/自动重试。pageerror监听注册后的测试交互与reload区间0，不声称首次domcontentloaded前全部启动错误已捕获。
+- [x] 首轮及诊断失败均保留：相对href假设不符真实分享app绝对链接、重复启动时旧测试账号初始化401与注入新token竞态、tab motion/context包装不符合直接父层/子button假设、详情面包屑与侧栏同href歧义。按实际DOM/认证GET200校验改精准侧栏data属性、稳定tab框架和条件等待，不first/force/增加超时/降低保存断言；每轮finally关闭Electron并精确清理身份。
+- [x] Electron最后PID已确认退出；最终专用库用户/空间/成员/Agent/runtime/Skill绑定/任务/会话/消息/验证码10表0，schema保留。仅停新API54095/Web launcher54122，18300/13300释放；唯一run-live根精确删除（含测试token），原服务及两配置摘要保持。独立root/proof已结束，不得复用为新执行授权。
+- [x] 真实用例严格类型检查/12纯安全规则通过，整套E2E42文件104项只静态收集（实际仅本轮1个Desktop场景）。限定审阅无确证P0/P1；P2延后：pageerror监听晚于首次domcontentloaded，已在本节限制零错误声明范围。编译2条既有highlight CSS优化警告保留，未运行Desktop打包/全平台/真实模型验收。
+- [x] 证据在本计划目录：`desktop-live-preflight.json`、`desktop-live-service-observation.json`、`desktop-live-first.log`、`desktop-live-diagnostic.json`、`desktop-live-verified.json`、`desktop-live-case-evidence.json`、`desktop-live-cleanup.json`、`desktop-live-final-types.log`、`desktop-live-all-collection.log`。整体B4发布、117个未覆盖条件和岗位业务创建/Skill/模型范围仍待独立决定，不能因本场景绿灯默认上线。
 
 ### B4：上线与回退清单
 

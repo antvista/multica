@@ -1,4 +1,4 @@
-import { test, expect, type Page, type TestInfo } from "@playwright/test";
+import { test, expect, _electron as electron, type Page, type TestInfo } from "@playwright/test";
 import pg from "pg";
 import { readFile, realpath } from "node:fs/promises";
 import { resolve, relative, isAbsolute } from "node:path";
@@ -375,3 +375,121 @@ for (const fault of ["send-code", "verify-code", "workspace"] as const) {
     }, fault);
   });
 }
+
+test("isolated Desktop draft restores across tabs, saves offline and preserves rejected input", async ({ page }, testInfo) => {
+  test.skip(process.env.MULTICA_RUN_DESKTOP_DRAFT_ACCEPTANCE !== "1", "Requires separate actual Electron/window/services/data cleanup approval");
+  const root = process.env.MULTICA_DESKTOP_ACCEPTANCE_ROOT;
+  const executable = process.env.MULTICA_DESKTOP_ACCEPTANCE_EXECUTABLE;
+  if (!root || !executable) throw new Error("Explicit prepared Desktop root and installed Electron executable are required");
+  const workspace = await realpath(process.cwd());
+  const actualRoot = await realpath(root);
+  expect(actualRoot).toBe(root);
+  expect(relative(resolve(workspace, ".multica/desktop-acceptance"), actualRoot)).toMatch(/^run-[a-zA-Z0-9-]+$/);
+  expect(relative(workspace, await realpath(executable)).startsWith("..")).toBe(false);
+  await isolatedCase(page, testInfo, async scope => {
+    const before = await executionSnapshot(scope);
+    expect(before).toEqual({ agents: 0, builder_agents: 0, runtimes: 0, skill_bindings: 0, tasks: 0, sessions: 0, messages: 0 });
+    const app = await electron.launch({ executablePath: executable, args: [resolve(workspace, "apps/desktop/out/main/index.js"), "--lang=en"],
+      cwd: resolve(workspace, "apps/desktop"), env: {
+        PATH: process.env.PATH!, HOME: resolve(root, "home"), TMPDIR: resolve(root, "temp"),
+        MULTICA_DESKTOP_ACCEPTANCE: "1", MULTICA_DESKTOP_ACCEPTANCE_ROOT: root,
+        MULTICA_DESKTOP_ACCEPTANCE_API_URL: scope.base,
+        MULTICA_DESKTOP_ACCEPTANCE_WS_URL: scope.base.replace(/^http:/, "ws:") + "/ws",
+        MULTICA_DESKTOP_ACCEPTANCE_APP_URL: process.env.PLAYWRIGHT_BASE_URL!,
+      } });
+    try {
+      const observation = await app.evaluate(({ app }) => ({ name: app.getName(), pid: process.pid,
+        paths: Object.fromEntries((["home", "appData", "userData", "sessionData", "logs", "crashDumps", "temp", "downloads"] as const).map(key => [key, app.getPath(key)])) }));
+      expect(observation.name).toBe("Multica Acceptance");
+      for (const [key, location] of Object.entries(observation.paths)) expect(location).toBe(resolve(root, key));
+      await testInfo.attach("desktop-process-storage", { body: JSON.stringify(observation), contentType: "application/json" });
+      const window = await app.firstWindow();
+      await window.waitForLoadState("domcontentloaded");
+      const pageErrors: string[] = [];
+      window.on("pageerror", error => pageErrors.push(error.message));
+      await expect(window.getByRole("textbox", { name: "Email", exact: true })).toBeVisible();
+      await window.evaluate(token => {
+        localStorage.setItem("multica_token", token);
+        localStorage.setItem("multica-locale", "en");
+        localStorage.setItem("multica:chat:isOpen", "false");
+      }, scope.api.getToken()!);
+      const loginRead = window.waitForResponse(r => new URL(r.url()).pathname === "/api/me" && r.request().method() === "GET");
+      await window.reload();
+      expect((await loginRead).status()).toBe(200);
+      const state = await window.evaluate(async () => {
+        const api = (window as unknown as { desktopAPI: { runtimeConfig: unknown }; daemonAPI: {
+          getStatus(): Promise<unknown>; isCliInstalled(): Promise<boolean>; getPrefs(): Promise<unknown>; start(): Promise<unknown>;
+        } });
+        return { runtimeConfig: api.desktopAPI.runtimeConfig, daemon: await api.daemonAPI.getStatus(),
+          cliInstalled: await api.daemonAPI.isCliInstalled(), prefs: await api.daemonAPI.getPrefs(), start: await api.daemonAPI.start() };
+      });
+      expect(state).toEqual({ runtimeConfig: { ok: true, config: { schemaVersion: 1, apiUrl: scope.base,
+        wsUrl: scope.base.replace(/^http:/, "ws:") + "/ws", appUrl: process.env.PLAYWRIGHT_BASE_URL } }, daemon: { state: "stopped" },
+        cliInstalled: false, prefs: { autoStart: false, autoStop: false }, start: { success: false, error: "Disabled in desktop acceptance mode" } });
+      const agentsLink = window.locator(`a[data-sidebar="menu-button"][href="${process.env.PLAYWRIGHT_BASE_URL}/${scope.slug}/agents"]`);
+      await expect(agentsLink).toHaveCount(1);
+      await agentsLink.click();
+      await window.locator("[data-page-header]").getByRole("button", { name: "New agent", exact: true }).click();
+      await window.getByRole("button", { name: "Configure first, save a draft", exact: true }).click();
+      const name = `Desktop Draft ${crypto.randomUUID()}`;
+      await window.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+      await window.getByRole("textbox", { name: "Description", exact: true }).fill("Desktop isolated configuration");
+      await window.getByRole("textbox", { name: "Instructions", exact: true }).fill("Read-only design; no execution approved");
+      const tabFrame = window.locator("[data-tab-id]").filter({ has: window.locator("[data-tab-active=true]") });
+      await expect(tabFrame).toHaveCount(1);
+      const activeTab = await tabFrame.getAttribute("data-tab-id");
+      const tabName = await tabFrame.locator("[data-tab-active=true]").getAttribute("aria-label");
+      expect(activeTab).toBeTruthy(); expect(tabName).toBeTruthy();
+      await window.getByRole("button", { name: "New tab", exact: true }).click();
+      await expect(window.locator(`[data-tab-id="${activeTab}"] [data-tab-active=true]`)).toHaveCount(0);
+      await window.locator(`[data-tab-id="${activeTab}"]`).getByRole("button", { name: tabName!, exact: true }).click();
+      await expect(window.getByRole("textbox", { name: "Name", exact: true })).toHaveValue(name);
+      await expect(window.getByRole("textbox", { name: "Description", exact: true })).toHaveValue("Desktop isolated configuration");
+      await expect(window.getByRole("textbox", { name: "Instructions", exact: true })).toHaveValue("Read-only design; no execution approved");
+      const saved = window.waitForResponse(r => new URL(r.url()).pathname === "/api/agents" && r.request().method() === "POST");
+      await window.getByRole("button", { name: "Save draft", exact: true }).click();
+      const response = await saved;
+      expect(response.status()).toBe(201);
+      expect(response.request().postDataJSON()).toEqual({ name, description: "Desktop isolated configuration", instructions: "Read-only design; no execution approved",
+        save_as_draft: true, permission_mode: "private" });
+      const agent = await response.json() as DraftAgent;
+      expect(agent).toMatchObject({ workspace_id: scope.workspaceId, runtime_id: "", runtime_bound: false, status: "offline", owner_id: scope.userId, skills: [] });
+      await expect(window.getByText("This agent kept its configuration and history, but needs a runtime before it can run.", { exact: true })).toBeVisible();
+      expect(await readAgent(page, scope, agent.id)).toMatchObject({ name, instructions: "Read-only design; no execution approved", runtime_id: "", runtime_bound: false });
+      const afterSave = await executionSnapshot(scope);
+      expect(afterSave).toEqual({ ...before, agents: 1 });
+      await agentsLink.click();
+      await window.locator("[data-page-header]").getByRole("button", { name: "New agent", exact: true }).click();
+      await window.getByRole("button", { name: "Configure first, save a draft", exact: true }).click();
+      await window.getByRole("textbox", { name: "Name", exact: true }).fill("Desktop preserved input");
+      let posts = 0;
+      await window.route("**/api/agents*", async route => {
+        if (new URL(route.request().url()).pathname !== "/api/agents" || route.request().method() !== "POST") return route.continue();
+        posts += 1;
+        expect(route.request().postDataJSON().runtime_id).toBeUndefined();
+        await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "runtime_id is required" }) });
+      });
+      await window.getByRole("button", { name: "Save draft", exact: true }).click();
+      const error = window.getByRole("alert").filter({ hasText: /^runtime_id is required$/ });
+      await expect(error).toHaveCount(1); await expect(error).toBeVisible();
+      await expect(window.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Desktop preserved input");
+      await expect(window.getByRole("button", { name: "Save draft", exact: true })).toBeEnabled();
+      expect(posts).toBe(1);
+      expect(await executionSnapshot(scope)).toEqual(afterSave);
+      expect(pageErrors).toEqual([]);
+      await testInfo.attach("desktop-save-refusal", { body: JSON.stringify({ before, afterSave, posts, state, pageErrors }), contentType: "application/json" });
+    } catch (error) {
+      const windows = app.windows();
+      for (const window of windows) {
+        await testInfo.attach("desktop-failure-state", { body: JSON.stringify(await window.evaluate(() => ({
+          text: document.body.innerText.slice(0, 7000),
+          links: Array.from(document.querySelectorAll("a")).map(a => ({ text: a.textContent, href: a.getAttribute("href") })),
+          buttons: Array.from(document.querySelectorAll("button")).map(b => ({ text: b.textContent, label: b.getAttribute("aria-label") })),
+        }))), contentType: "application/json" });
+      }
+      throw error;
+    } finally {
+      await app.close();
+    }
+  });
+});
