@@ -1,9 +1,102 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAuthStore } from "../auth";
 import { configStore } from "../config";
-import type { StorageAdapter, User } from "../types";
+import type { Agent, StorageAdapter, User } from "../types";
 import { ApiClient, ApiError, CHAT_DRAFT_RESTORE_CAPABILITY, clientErrorMessage } from "./client";
 import { EMPTY_PLUGIN_PACKAGE_LIST, EMPTY_PLUGIN_PREVIEW, EMPTY_PLUGIN_SURFACE_LAUNCH } from "./schemas";
+
+const CREATED_AGENT: Agent = {
+  id: "agent-1", workspace_id: "ws-1", name: "Engineer", runtime_id: "runtime-1",
+  runtime_mode: "local", status: "idle", description: "Design", instructions: "Read only",
+  runtime_config: {}, custom_args: [], avatar_url: null, model: "", owner_id: "user-1",
+  skills: [], permission_mode: "private", visibility: "private", invocation_targets: [],
+  max_concurrent_tasks: 6, created_at: "2026-12-02T00:00:00Z", updated_at: "2026-12-02T00:00:00Z",
+  archived_at: null, archived_by: null,
+};
+
+function mockAgentCreationResponse(body: unknown, status = 201) {
+  const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(
+    new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }),
+  ));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+const CREATED_DRAFT: Agent = {
+  ...CREATED_AGENT, runtime_id: "", runtime_bound: false, status: "offline",
+};
+
+// These creates must reject malformed success rather than populate a success cache.
+describe("ApiClient Agent creation response", () => {
+  it("preserves a complete legacy bound response without runtime_bound", async () => {
+    mockAgentCreationResponse(CREATED_AGENT);
+    expect(await new ApiClient("https://api.example.test").createAgent({ name: "Engineer", runtime_id: "runtime-1" })).toEqual(CREATED_AGENT);
+  });
+
+  it("sends explicit unbound intent once and preserves configuration and additive fields", async () => {
+    const raw = { ...CREATED_DRAFT, future_metadata: { revision: 2 } };
+    const fetchMock = mockAgentCreationResponse(raw);
+    expect(await new ApiClient("https://api.example.test").createAgent({ name: "Engineer", save_as_draft: true })).toEqual(raw);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ name: "Engineer", save_as_draft: true });
+  });
+
+  it("supports an older unbound response without the additive binding flag", async () => {
+    const { runtime_bound: _flag, ...legacy } = CREATED_DRAFT;
+    mockAgentCreationResponse(legacy);
+    expect(await new ApiClient("https://api.example.test").createAgent({ name: "Engineer", save_as_draft: true })).toEqual(legacy);
+  });
+
+  it.each([
+    ["null response", null], ["array response", []], ["id-only response", { id: "agent-1" }],
+    ["missing id", { ...CREATED_DRAFT, id: undefined }],
+    ["empty id", { ...CREATED_DRAFT, id: "" }], ["blank id", { ...CREATED_DRAFT, id: "  " }],
+    ["wrong id type", { ...CREATED_DRAFT, id: 17 }],
+    ["missing workspace", { ...CREATED_DRAFT, workspace_id: undefined }],
+    ["empty name", { ...CREATED_DRAFT, name: "" }],
+    ["missing runtime signal", { ...CREATED_DRAFT, runtime_id: undefined }],
+    ["null runtime signal", { ...CREATED_DRAFT, runtime_id: null }],
+    ["binding contradiction", { ...CREATED_DRAFT, runtime_bound: true }],
+    ["unexpected runtime", { ...CREATED_DRAFT, runtime_id: "runtime-1", runtime_bound: true }],
+    ["bound draft status", { ...CREATED_DRAFT, status: "idle" }],
+    ["wrong status type", { ...CREATED_DRAFT, status: 17 }],
+    ["invalid runtime mode", { ...CREATED_DRAFT, runtime_mode: "draft" }],
+    ["malformed configuration", { ...CREATED_DRAFT, runtime_config: [] }],
+    ["malformed arguments", { ...CREATED_DRAFT, custom_args: "--option" }],
+    ["malformed skills", { ...CREATED_DRAFT, skills: [{ id: 2 }] }],
+    ["malformed grants", { ...CREATED_DRAFT, invocation_targets: [{ target_type: "member", target_id: 3 }] }],
+    ["malformed system instructions", { ...CREATED_DRAFT, system_instructions: {} }],
+    ["malformed system identity", { ...CREATED_DRAFT, system_key: [] }],
+  ])("rejects %s before returning a successful Agent", async (_name, raw) => {
+    const fetchMock = mockAgentCreationResponse(raw);
+    await expect(new ApiClient("https://api.example.test").createAgent({ name: "Engineer", save_as_draft: true })).rejects.toThrow(/invalid.*Agent/i);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects contradictory binding even for ordinary create", async () => {
+    mockAgentCreationResponse({ ...CREATED_AGENT, runtime_bound: false });
+    await expect(new ApiClient("https://api.example.test").createAgent({ name: "Engineer", runtime_id: "runtime-1" })).rejects.toThrow(/invalid.*Agent/i);
+  });
+
+  it("uses safe defaults for missing display fields and unknown enums", async () => {
+    mockAgentCreationResponse({ id: "agent-1", workspace_id: "ws-1", name: "Engineer",
+      runtime_id: "", runtime_mode: "local", status: "future_status", permission_mode: "future_mode",
+    });
+    const result = await new ApiClient("https://api.example.test").createAgent({ name: "Engineer", save_as_draft: true });
+    expect(result).toMatchObject({ status: "offline", permission_mode: "private", visibility: "private",
+      description: "", instructions: "", custom_args: [], runtime_config: {}, skills: [],
+      invocation_targets: [], model: "", owner_id: null, avatar_url: null, max_concurrent_tasks: 6,
+      created_at: "", updated_at: "", archived_at: null, archived_by: null,
+    });
+  });
+
+  it("does not retry or bind a runtime when an older server refuses draft intent", async () => {
+    const fetchMock = mockAgentCreationResponse({ error: "runtime_id is required" }, 400);
+    await expect(new ApiClient("https://api.example.test").createAgent({ name: "Engineer", save_as_draft: true })).rejects.toMatchObject({ status: 400 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 
 afterEach(() => {
   configStore.getState().setAgentConversationStartersSupported(false);
@@ -59,9 +152,9 @@ describe("ApiClient agent conversation-starter compatibility", () => {
 
   it("allows declared-capability create and update writes through", async () => {
     configStore.getState().setAgentConversationStartersSupported(true);
-    const fetchMock = vi.fn().mockImplementation(() =>
+    const fetchMock = vi.fn().mockImplementation((_url, options) =>
       Promise.resolve(
-        new Response(JSON.stringify({ id: "agent-1" }), {
+        new Response(JSON.stringify(options?.method === "POST" ? CREATED_AGENT : { id: "agent-1" }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         }),

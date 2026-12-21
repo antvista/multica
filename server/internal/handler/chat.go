@@ -898,14 +898,6 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "chat agent is archived")
 		return
 	}
-	// Shared verdict: an unbound agent and a machine whose CLI cannot run are
-	// both refusals here, with their own codes. A merely offline runtime is not
-	// checked at all — chat messages queue for it, as they always have.
-	if verdict, err := service.AgentReadiness(r.Context(), h.runtimeLookup(obsmetrics.RuntimeLookupSourceChat), agent); err == nil && verdict.Blocked() {
-		h.writeDispatchBlocked(w, http.StatusConflict, verdict.Reason)
-		return
-	}
-
 	// Re-run the INVOKE gate on every send, not just the softer view gate in
 	// gatePublicChatSessionForUser (MUL-4525). canAccessPrivateAgent lets a workspace
 	// admin keep reading a transcript, but sending a message enqueues a run and
@@ -916,9 +908,18 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	// message / attachments / task. Blocked returns a structured, enumeration-safe
 	// reason so the composer can explain it without leaking private-agent details.
 	actorType, actorID := h.resolveActor(r, userID, workspaceID)
-	if !h.canInvokeAgent(r.Context(), agent, actorType, actorID, h.invokeOriginatorFromRequest(r, actorType, actorID), workspaceID) {
+	originatorUserID := h.invokeOriginatorFromRequest(r, actorType, actorID)
+	if !h.canInvokeAgent(r.Context(), agent, actorType, actorID, originatorUserID, workspaceID) {
 		h.writeDispatchBlocked(w, http.StatusForbidden, ReasonInvocationNotAllowed)
 		return
+	}
+	// An offline runtime still queues; an unbound or unusable runtime does not.
+	if verdict, err := service.AgentReadiness(r.Context(), h.runtimeLookup(obsmetrics.RuntimeLookupSourceChat), agent); err == nil && verdict.Blocked() {
+		h.writeDispatchBlocked(w, http.StatusConflict, verdict.Reason)
+		return
+	}
+	invokeGate := func(ctx context.Context, qtx *db.Queries, current db.Agent) bool {
+		return invokeAgentDecisionWithQueries(ctx, qtx, current, actorType, actorID, originatorUserID, workspaceID)
 	}
 
 	// Detect whether this is the very first human message in the session,
@@ -952,15 +953,17 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	// creator-only), so they are the task initiator and the run's originator —
 	// surfaced to the agent under `## On Behalf Of`. actorType/actorID were
 	// resolved above for the invoke gate.
-	sent, err := h.TaskService.SendDirectChatMessage(r.Context(), session, agent, parseUUID(userID), req.Content, attachmentIDs, actorType, parseUUID(actorID))
+	sent, err := h.TaskService.SendDirectChatMessage(r.Context(), session, agent, parseUUID(userID), req.Content, attachmentIDs, actorType, parseUUID(actorID), invokeGate)
 	if err != nil {
 		switch {
+		case errors.Is(err, service.ErrChatInvokeNotAllowed):
+			h.writeDispatchBlocked(w, http.StatusForbidden, ReasonInvocationNotAllowed)
 		case errors.Is(err, service.ErrChatSessionArchived):
 			writeError(w, http.StatusConflict, "chat session is archived")
 		case errors.Is(err, service.ErrChatTaskAgentArchived):
 			writeError(w, http.StatusConflict, "chat agent is archived")
 		case errors.Is(err, service.ErrChatTaskAgentNoRuntime):
-			writeError(w, http.StatusConflict, "chat agent has no runtime")
+			h.writeDispatchBlocked(w, http.StatusConflict, ReasonAgentRuntimeRequired)
 		default:
 			slog.Warn("send chat message failed", append(logger.RequestAttrs(r), "error", err)...)
 			writeError(w, http.StatusInternalServerError, "failed to send chat message")

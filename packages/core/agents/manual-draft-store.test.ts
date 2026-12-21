@@ -18,6 +18,21 @@ const entry = (
 });
 
 describe("manual agent drafts", () => {
+  it("keeps unbound drafts separate from bound blank and duplicate slots", () => {
+    const bound = setManualDraftEntry({ byOwner: {} }, manualDraftOwner(null), entry({ name: "Bound work", model: "codex" }));
+    const copied = setManualDraftEntry(bound, manualDraftOwner("source"), entry({ name: "Copied work" }));
+    const draftOwner = manualDraftOwner(null, "draft");
+    expect(draftOwner).not.toBe(manualDraftOwner(null));
+    expect(draftOwner).not.toBe(manualDraftOwner("source"));
+    expect(copied.byOwner[draftOwner]).toBeUndefined();
+    const saved = setManualDraftEntry(copied, draftOwner, entry({ name: "Unbound work" }));
+    expect(saved.byOwner[manualDraftOwner(null)]?.draft.name).toBe("Bound work");
+    expect(saved.byOwner[manualDraftOwner("source")]?.draft.name).toBe("Copied work");
+    expect(saved.byOwner[draftOwner]?.draft.name).toBe("Unbound work");
+    expect(setManualDraftEntry(saved, draftOwner, null)).toEqual(copied);
+    expect(manualDraftOwner("source", "draft")).toBe(draftOwner);
+  });
+
   // A blank agent and a copy of agent X are different pieces of work, and a
   // copy of X is not a copy of Y.
   it("scopes a draft to what is being created", () => {

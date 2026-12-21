@@ -1,6 +1,6 @@
 -- name: CreateSquad :one
-INSERT INTO squad (workspace_id, name, description, leader_id, creator_id, avatar_url)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO squad (workspace_id, name, description, leader_id, creator_id, avatar_url, instructions)
+VALUES ($1, $2, $3, $4, $5, $6, COALESCE(sqlc.narg('instructions')::text, ''))
 RETURNING *;
 
 -- name: GetSquad :one

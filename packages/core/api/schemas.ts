@@ -97,6 +97,65 @@ import type {
 import type { CloudRuntimeNode } from "../runtimes/cloud-runtime";
 import type { CreateFeedbackResponse } from "../feedback/types";
 
+const AgentCreateNonemptyStringSchema = z.string().refine((value) => value.trim().length > 0);
+
+const AgentCreateSkillSchema = z.object({
+  id: AgentCreateNonemptyStringSchema,
+  name: z.string(),
+  description: z.string().default(""),
+  enabled: z.boolean().optional(),
+  versioning_enabled: z.boolean().optional(),
+  published_version_id: z.string().nullable().optional(),
+  pinned_version_id: z.string().nullable().optional(),
+  pinned_version: z.number().int().positive().nullable().optional(),
+}).loose();
+
+// Create success needs a usable identity; never manufacture one for a malformed write response.
+export const AgentCreateResponseSchema = z.object({
+  id: AgentCreateNonemptyStringSchema,
+  workspace_id: AgentCreateNonemptyStringSchema,
+  name: AgentCreateNonemptyStringSchema,
+  runtime_id: z.string().refine((value) => value === "" || value.trim().length > 0),
+  runtime_bound: z.boolean().optional(),
+  runtime_mode: z.enum(["local", "cloud"]),
+  status: z.string().default("offline").pipe(z.enum(["idle", "working", "blocked", "error", "offline"]).catch("offline")),
+  description: z.string().default(""),
+  instructions: z.string().default(""),
+  avatar_url: z.string().nullable().default(null),
+  runtime_config: z.record(z.string(), z.unknown()).default({}),
+  custom_args: z.array(z.string()).default([]),
+  visibility: z.string().default("private").pipe(z.enum(["workspace", "private"]).catch("private")),
+  permission_mode: z.string().default("private").pipe(z.enum(["private", "public_to"]).catch("private")),
+  invocation_targets: z.array(z.object({
+    target_type: z.enum(["workspace", "member", "team"]),
+    target_id: z.string().nullable(),
+  }).loose()).default([]),
+  max_concurrent_tasks: z.number().int().min(1).max(50).default(6),
+  model: z.string().default(""),
+  owner_id: z.string().nullable().default(null),
+  skills: z.array(AgentCreateSkillSchema).default([]),
+  created_at: z.string().default(""),
+  updated_at: z.string().default(""),
+  archived_at: z.string().nullable().default(null),
+  archived_by: z.string().nullable().default(null),
+  conversation_starters: z.array(z.object({ label: z.string(), prompt: z.string() }).loose()).optional(),
+  thinking_level: z.string().optional(),
+  service_tier: z.string().optional(),
+  system_key: z.string().optional(),
+  system_instructions: z.string().optional(),
+  has_custom_env: z.boolean().optional(),
+  custom_env_key_count: z.number().int().nonnegative().optional(),
+  mcp_config: z.unknown().optional(),
+  mcp_config_redacted: z.boolean().optional(),
+  composio_toolkit_allowlist: z.array(z.string()).optional(),
+  composio_toolkit_allowlist_redacted: z.boolean().optional(),
+  runtime_availability: z.string().pipe(z.enum(["online", "unstable", "offline"]).catch("offline")).optional(),
+}).loose().superRefine((agent, ctx) => {
+  if (agent.runtime_bound !== undefined && agent.runtime_bound !== (agent.runtime_id !== "")) {
+    ctx.addIssue({ code: "custom", path: ["runtime_bound"], message: "Inconsistent Agent runtime binding" });
+  }
+});
+
 export const PluginConfigFieldSchema = z.object({
   key: z.string(),
   type: z.string().default("string"),

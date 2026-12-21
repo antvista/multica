@@ -5,7 +5,8 @@ import type {
   AgentInvocationTargetInput,
   AgentPermissionScope,
   AgentConversationStarter,
-  CreateAgentRequest,
+  CreateAgentDraftRequest,
+  CreateBoundAgentRequest,
   RuntimeDevice,
 } from "../types";
 import {
@@ -223,7 +224,7 @@ export function buildCreateAgentRequest(options: {
   /** Creation-source attribution for the `agent_created` analytics event. */
   template?: string;
   duplicateSource?: Agent | null;
-}): CreateAgentRequest {
+}): CreateBoundAgentRequest {
   const { runtimeId, runtimeProvider, template, duplicateSource } = options;
   const qoder = runtimeProvider === QODER_PROVIDER;
   // The Qoder bridge refuses skills and execution overrides, and the form
@@ -240,7 +241,7 @@ export function buildCreateAgentRequest(options: {
     : runtimeProvider
       ? { ...options.draft, qoderAgentId: "" }
       : options.draft;
-  const request: CreateAgentRequest = {
+  const request: CreateBoundAgentRequest = {
     name: draft.name.trim(),
     description: draft.description.trim(),
     instructions: draft.instructions.trim() || undefined,
@@ -278,4 +279,15 @@ export function buildCreateAgentRequest(options: {
     }
   }
   return request;
+}
+
+export function buildCreateAgentDraftRequest(draft: AgentDraft): CreateAgentDraftRequest {
+  return {
+    name: draft.name.trim(),
+    description: draft.description.trim(),
+    instructions: draft.instructions,
+    save_as_draft: true,
+    permission_mode: "private",
+    ...(draft.avatarUrl ? { avatar_url: draft.avatarUrl } : {}),
+  };
 }

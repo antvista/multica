@@ -30,8 +30,12 @@ vi.mock("../../navigation", () => ({
   useNavigation: () => nav,
   useBackOrReplace: () => vi.fn(),
 }));
+const formCall = vi.hoisted(() => vi.fn());
+const submitCall = vi.hoisted(() => vi.fn());
 vi.mock("./use-create-agent-form", () => ({
-  useCreateAgentForm: () => ({
+  useCreateAgentForm: (options: unknown) => {
+    formCall(options);
+    return ({
     draft: { ...EMPTY_AGENT_DRAFT, runtimeId: "rt-1" },
     setDraft: vi.fn(),
     runtimes: [],
@@ -42,16 +46,16 @@ vi.mock("./use-create-agent-form", () => ({
     members: [],
     currentUserId: "user-1",
     draftReady: true,
-  }),
+  }); },
 }));
 vi.mock("./use-create-agent-submit", () => ({
-  useCreateAgentSubmit: () => ({
+  useCreateAgentSubmit: (options: unknown) => { submitCall(options); return ({
     creating: false,
     nameError: null,
     formError: null,
     clearNameError: vi.fn(),
     create: vi.fn(),
-  }),
+  }); },
 }));
 vi.mock("./use-duplicate-draft-seed", () => ({ useDuplicateDraftSeed: () => {} }));
 vi.mock("./use-manual-draft-sync", () => ({
@@ -81,8 +85,24 @@ describe("ManualCreateAgentPage runtime guard", () => {
     nav.pathname = "/acme/agents/new/manual";
     nav.searchParams = new URLSearchParams();
     nav.replace.mockClear();
+    formCall.mockClear();
+    submitCall.mockClear();
   });
   afterEach(cleanup);
+
+  it.each(["mode=draft", "mode=draft&runtime=rt-1&duplicate=source&squad=squad-1&template=template"])("stays unbound and ignores execution context: %s", (query) => {
+    nav.searchParams = new URLSearchParams(query);
+    mount();
+    expect(nav.replace).not.toHaveBeenCalled();
+    expect(formCall).toHaveBeenCalledWith(expect.objectContaining({ mode: "draft" }));
+    expect(submitCall).toHaveBeenCalledWith(expect.objectContaining({ mode: "draft", runtimeId: null, squadId: null, duplicateSource: null }));
+  });
+
+  it("does not treat other mode values as draft authorization", () => {
+    nav.searchParams = new URLSearchParams("mode=unexpected");
+    mount();
+    expect(nav.replace).toHaveBeenCalledWith("/acme/agents/new");
+  });
 
   it("sends a visit without a runtime back to step 1", () => {
     mount();

@@ -43,11 +43,14 @@ import {
 } from "../issues/components/pickers/property-picker";
 import { matchesPinyin } from "../editor/extensions/pinyin-match";
 import { useT } from "../i18n";
+import { formatTeamSuggestionInstructions, type TeamSuggestion, type SquadConstructionReceipt } from "@multica/core/squads";
+import { SquadConstructionPanel } from "./squad-construction-panel";
 
 type SelectedMember = {
   type: "agent" | "member";
   id: string;
   name: string;
+  role?: string;
 };
 
 // How many chips we show inline before collapsing the tail into "+N".
@@ -76,6 +79,40 @@ export function CreateSquadModal({ onClose }: { onClose: () => void }) {
   const [leaderId, setLeaderId] = useState("");
   const [selectedMembers, setSelectedMembers] = useState<SelectedMember[]>([]);
   const [creating, setCreating] = useState(false);
+  const [mode, setMode] = useState<"manual" | "assisted">("manual");
+  const [assistedOpened, setAssistedOpened] = useState(false);
+  const [appliedInstructions, setAppliedInstructions] = useState("");
+
+  const applySuggestion = (draft: TeamSuggestion, summary: string) => {
+    const leader = draft.roles.find((role) => role.id === draft.leader_role_id)?.agent;
+    if (draft.workspace_id !== wsId || leader?.kind !== "existing_agent" || !activeAgents.some((agent) => agent.id === leader.agent_id)) {
+      toast.error(t(($) => $.squad_construction.scope_changed)); return;
+    }
+    const members: SelectedMember[] = [];
+    for (const role of draft.roles) {
+      if (role.id === draft.leader_role_id) continue;
+      if (role.agent.kind === "existing_agent") {
+        const candidate = activeAgents.find((agent) => role.agent.kind === "existing_agent" && agent.id === role.agent.agent_id);
+        if (!candidate) { toast.error(t(($) => $.squad_construction.scope_changed)); return; }
+        members.push({ type: "agent", id: candidate.id, name: candidate.name, role: role.title });
+      } else if (role.agent.kind === "member") {
+        const candidate = wsMembers.find((member) => role.agent.kind === "member" && member.user_id === role.agent.member_id);
+        if (!candidate) { toast.error(t(($) => $.squad_construction.scope_changed)); return; }
+        members.push({ type: "member", id: candidate.user_id, name: candidate.name, role: role.title });
+      } else { toast.error(t(($) => $.squad_construction.requires_runtime)); return; }
+    }
+    setAppliedInstructions(formatTeamSuggestionInstructions(draft));
+    setName(draft.name); setDescription(summary); setLeaderId(leader.agent_id); setSelectedMembers(members); setMode("manual");
+  };
+
+  const handleConstructed = (receipt: SquadConstructionReceipt) => {
+    void queryClient.invalidateQueries({ queryKey: workspaceKeys.squads(wsId) });
+    void queryClient.invalidateQueries({ queryKey: agentListOptions(wsId).queryKey });
+    void queryClient.invalidateQueries({ queryKey: [...workspaceKeys.squads(wsId), receipt.squad_id, "members"] });
+    onClose();
+    toast.success(t(($) => $.create_squad.toast_created));
+    router.push(wsPaths.squadDetail(receipt.squad_id));
+  };
 
   // Promoting an agent to leader must actually drop it from selectedMembers,
   // not merely hide it. Otherwise switching leader away later resurrects the
@@ -89,7 +126,7 @@ export function CreateSquadModal({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const canSubmit = !!name.trim() && !!leaderId && !creating;
+  const canSubmit = mode === "manual" && !!name.trim() && !!leaderId && !creating;
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -100,6 +137,7 @@ export function CreateSquadModal({ onClose }: { onClose: () => void }) {
         description: description.trim() || undefined,
         leader_id: leaderId,
         avatar_url: avatarUrl ?? undefined,
+        ...(appliedInstructions ? {instructions: appliedInstructions} : {}),
       });
       queryClient.invalidateQueries({ queryKey: workspaceKeys.squads(wsId) });
 
@@ -110,6 +148,7 @@ export function CreateSquadModal({ onClose }: { onClose: () => void }) {
               await api.addSquadMember(squad.id, {
                 member_type: m.type,
                 member_id: m.id,
+                ...(m.role ? { role: m.role } : {}),
               });
             } catch (err) {
               toast.warning(
@@ -150,7 +189,12 @@ export function CreateSquadModal({ onClose }: { onClose: () => void }) {
         </DialogHeader>
 
         <div className="flex-1 overflow-y-auto p-5">
-          <div className="space-y-4 min-w-0">
+          <div className="mb-4 flex gap-2">
+            <Button variant={mode === "manual" ? "secondary" : "ghost"} size="sm" disabled={creating} aria-pressed={mode === "manual"} onClick={() => setMode("manual")}>{t(($) => $.squad_construction.manual_mode)}</Button>
+            <Button variant={mode === "assisted" ? "secondary" : "ghost"} size="sm" disabled={creating} aria-pressed={mode === "assisted"} onClick={() => { setAssistedOpened(true); setMode("assisted"); }}>{t(($) => $.squad_construction.assisted_mode)}</Button>
+          </div>
+          {assistedOpened && <div hidden={mode !== "assisted"}><SquadConstructionPanel key={`${wsId}:${currentUserId}`} workspaceId={wsId} userId={currentUserId} active={mode === "assisted"} initialName={name} initialDescription={description} onApply={applySuggestion} onBuilt={handleConstructed} /></div>}
+          <div hidden={mode !== "manual"} className="space-y-4 min-w-0">
             {/* Identity row mirrors CreateAgentDialog so the two creates read
                 as siblings — avatar (left) + name/description stack (right). */}
             <div className="flex items-start gap-4">

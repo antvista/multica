@@ -2195,6 +2195,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 			// Squads
 			r.Route("/api/squads", func(r chi.Router) {
+				r.With(handler.RequireHumanActor).Get("/construction-options", h.GetSquadConstructionOptions)
+				r.With(handler.RequireHumanActor).Post("/construction-suggestions", h.SuggestSquadConstruction)
+				r.With(handler.RequireHumanActor).Post("/construction-confirmation", h.ConfirmSquadConstruction)
+				r.With(handler.RequireHumanActor).Get("/construction-confirmation/{clientRequestID}", h.GetSquadConstructionReceipt)
 				r.Get("/", h.ListSquads)
 				r.Post("/", h.CreateSquad)
 				r.Route("/{id}", func(r chi.Router) {

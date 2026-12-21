@@ -276,6 +276,11 @@
     "discard_confirm": "放棄修改"
   },
   "creation_studio": {
+    "unbound_draft": {
+      "entry": "先設定，儲存草案",
+      "save": "儲存草案",
+      "saving": "正在儲存…"
+    },
     "title": "建立智慧體",
     "squad_title": "為小隊建立智慧體",
     "duplicate_title": "複製 {{name}}",

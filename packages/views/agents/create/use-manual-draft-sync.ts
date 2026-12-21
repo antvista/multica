@@ -7,6 +7,7 @@ import {
   type SetStateAction,
 } from "react";
 import {
+  EMPTY_AGENT_DRAFT,
   applyDraftRuntimeChange,
   fromStoredAgentDraft,
   manualDraftOwner,
@@ -43,45 +44,54 @@ export function useManualDraftSync(options: {
   /** The runtime chosen in step 1. It outranks the stored draft's, whose
    *  per-runtime fields are dropped when the two differ. */
   runtimeId?: string | null;
+  mode?: "bound" | "draft";
 }): void {
-  const { duplicateId, draft, setDraft, ready, runtimeId } = options;
-  const owner = manualDraftOwner(duplicateId);
+  const { duplicateId, draft, setDraft, ready, runtimeId, mode = "bound" } = options;
+  const owner = manualDraftOwner(duplicateId, mode);
 
   const setStored = useManualAgentDraftStore((state) => state.setDraft);
-  const [restored, setRestored] = useState(false);
+  const [restoredOwner, setRestoredOwner] = useState<string | null>(null);
 
   useEffect(() => {
-    if (restored || !ready) return;
+    if (restoredOwner === owner || !ready) return;
     // Read at apply time rather than subscribing: this runs once, and a
     // subscription would re-fire it on every keystroke's own write.
     const persisted = useManualAgentDraftStore.getState().draft.byOwner[owner];
     if (persisted) {
       const stored = fromStoredAgentDraft(persisted.draft, persisted.runtimeId);
-      setDraft(
-        runtimeId && runtimeId !== stored.runtimeId
+      setDraft(mode === "draft"
+        ? safeUnboundDraft(stored)
+        : runtimeId && runtimeId !== stored.runtimeId
           ? applyDraftRuntimeChange(stored, runtimeId)
-          : stored,
-      );
+          : stored);
+    } else if (restoredOwner !== null && !duplicateId) {
+      setDraft(mode === "draft" ? EMPTY_AGENT_DRAFT : { ...EMPTY_AGENT_DRAFT, runtimeId: runtimeId ?? "" });
     }
-    setRestored(true);
-  }, [owner, ready, restored, runtimeId, setDraft]);
+    setRestoredOwner(owner);
+  }, [duplicateId, mode, owner, ready, restoredOwner, runtimeId, setDraft]);
 
   useEffect(() => {
-    if (!restored) return;
+    if (restoredOwner !== owner || !ready) return;
     const current = useManualAgentDraftStore.getState().draft;
+    const storedDraft = mode === "draft" ? safeUnboundDraft(draft) : draft;
     setStored(
       setManualDraftEntry(current, owner, {
-        runtimeId: draft.runtimeId,
-        draft: toStoredAgentDraft(draft, null),
+        runtimeId: storedDraft.runtimeId,
+        draft: toStoredAgentDraft(storedDraft, null),
       }),
     );
-  }, [draft, owner, restored, setStored]);
+  }, [draft, mode, owner, ready, restoredOwner, setStored]);
+}
+
+function safeUnboundDraft(draft: AgentDraft): AgentDraft {
+  return { ...EMPTY_AGENT_DRAFT, name: draft.name, description: draft.description,
+    instructions: draft.instructions, avatarUrl: draft.avatarUrl };
 }
 
 /** Drops this flow's slot once its agent exists, leaving other flows alone. */
-export function clearManualDraftForOwner(duplicateId: string | null): void {
+export function clearManualDraftForOwner(duplicateId: string | null, mode: "bound" | "draft" = "bound"): void {
   const store = useManualAgentDraftStore.getState();
   store.setDraft(
-    setManualDraftEntry(store.draft, manualDraftOwner(duplicateId), null),
+    setManualDraftEntry(store.draft, manualDraftOwner(duplicateId, mode), null),
   );
 }

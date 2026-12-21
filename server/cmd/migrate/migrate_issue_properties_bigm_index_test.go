@@ -209,18 +209,41 @@ func seedIssuePropertiesFixture(t *testing.T, ctx context.Context, pool *pgxpool
 	}
 }
 
-// statisticsRowCount reports how many pg_statistic rows exist for a relation.
-// Expression-index statistics are keyed by the index relation, not the table,
-// which is why the caller passes the relation it cares about.
+func TestStatisticsRowCountTracksOwnedTableAndExpressionIndex(t *testing.T) {
+	pool := openTestPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	schema := createScratchSchema(t, ctx, pool, "migrate_statistics_visibility_")
+	q := openTestPoolWithSearchPath(t, schema+", public")
+	seedIssuePropertiesFixture(t, ctx, q, 500)
+	if _, err := q.Exec(ctx, `CREATE INDEX idx_properties_expression ON issue (LOWER(properties::text))`); err != nil {
+		t.Fatal(err)
+	}
+	for _, relation := range []string{"issue", "idx_properties_expression"} {
+		if got := statisticsRowCount(t, ctx, q, schema, relation); got != 0 {
+			t.Fatalf("%s has %d statistics rows before ANALYZE", relation, got)
+		}
+	}
+	if _, err := q.Exec(ctx, `ANALYZE issue`); err != nil {
+		t.Fatal(err)
+	}
+	for relation, want := range map[string]int{"issue": 2, "idx_properties_expression": 1, "missing_relation": 0} {
+		if got := statisticsRowCount(t, ctx, q, schema, relation); got != want {
+			t.Fatalf("%s has %d statistics rows after ANALYZE, want %d", relation, got, want)
+		}
+	}
+}
+
+// pg_stats exposes the underlying statistics for columns the fixture owner can
+// read, without granting access to every relation's pg_statistic data.
+// Expression-index statistics are keyed by the index relation, not the table.
 func statisticsRowCount(t *testing.T, ctx context.Context, pool *pgxpool.Pool, schema, relation string) int {
 	t.Helper()
 	var count int
 	if err := pool.QueryRow(ctx, `
 		SELECT count(*)
-		FROM pg_statistic s
-		JOIN pg_class c ON c.oid = s.starelid
-		JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE n.nspname = $1 AND c.relname = $2
+		FROM pg_catalog.pg_stats
+		WHERE schemaname = $1 AND tablename = $2
 	`, schema, relation).Scan(&count); err != nil {
 		t.Fatalf("read statistics for %s.%s: %v", schema, relation, err)
 	}

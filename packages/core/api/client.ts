@@ -1,5 +1,6 @@
 import type { ZodType } from "zod";
-import { SkillVersionSchema, SkillVersionsResponseSchema, PublishedSkillVersionSchema, TaskSkillVersionsResponseSchema, SkillWriteSchema } from "./schemas";
+import { SquadConstructionOptionsSchema, SquadConstructionResponseSchema, SquadConstructionReceiptSchema, type SquadConstructionConfirmation, type SquadConstructionInput } from "../squads/construction";
+import { AgentCreateResponseSchema, SkillVersionSchema, SkillVersionsResponseSchema, PublishedSkillVersionSchema, TaskSkillVersionsResponseSchema, SkillWriteSchema } from "./schemas";
 import { GraphDefinitionResponseSchema, GraphRunSchema, GraphRunsSchema, GraphPreviewSchema, type GraphMockResults, type WorkflowGraph, type GraphAction } from "../issue-workflows/graph-schema";
 import type { IssueEvidence, IssueReviewDecision, CreateIssueEvidenceRequest, CreateIssueReviewDecisionRequest, ListIssueEvidenceResponse, ListIssueReviewDecisionsResponse } from "../types/issue-review";
 import { IssueEvidenceSchema, IssueReviewDecisionWriteSchema, ListIssueEvidenceResponseSchema, ListIssueReviewDecisionsResponseSchema } from "./issue-review-schema";
@@ -1883,10 +1884,17 @@ export class ApiClient {
 
   async createAgent(data: CreateAgentRequest): Promise<Agent> {
     assertAgentConversationStartersWriteSupported(data);
-    return this.fetch("/api/agents", {
+    const raw = await this.fetch<unknown>("/api/agents", {
       method: "POST",
       body: JSON.stringify(data),
     });
+    const parsed = parseWithFallback<Agent | null>(raw, AgentCreateResponseSchema, null, { endpoint: "createAgent" });
+    if (!parsed) throw new Error("Invalid Agent creation response");
+    if (data.save_as_draft === true &&
+      (parsed.runtime_id !== "" || parsed.runtime_bound === true || parsed.status !== "offline")) {
+      throw new Error("Invalid unbound Agent draft response");
+    }
+    return parsed;
   }
 
   /**
@@ -4787,6 +4795,37 @@ export class ApiClient {
   }
 
   // Squads
+  async getSquadConstructionOptions(workspaceId: string, signal?: AbortSignal) {
+    const raw = await this.fetch<unknown>("/api/squads/construction-options", { signal, headers: { "X-Workspace-Slug": "", "X-Workspace-ID": workspaceId } });
+    const result = SquadConstructionOptionsSchema.parse(raw);
+    if (result.workspace_id !== workspaceId) throw new Error("Construction options belong to a different workspace");
+    return result;
+  }
+
+  async suggestSquadConstruction(input: SquadConstructionInput, signal?: AbortSignal) {
+    const { workspace_id, ...request } = input;
+    const raw = await this.fetch<unknown>("/api/squads/construction-suggestions", { method: "POST", body: JSON.stringify(request), signal, headers: { "X-Workspace-Slug": "", "X-Workspace-ID": workspace_id } });
+    const result = SquadConstructionResponseSchema.parse(raw);
+    if (result.scope.kind !== input.scope.kind || result.scope.id !== input.scope.id || result.suggestion.workspace_id !== workspace_id || result.suggestion.source !== (input.method === "model" ? "model" : "template")) {
+      throw new Error("Construction suggestion does not match the requested scope");
+    }
+    return result.suggestion;
+  }
+
+  async confirmSquadConstruction(workspaceId:string,input:SquadConstructionConfirmation,signal?:AbortSignal) {
+   const raw=await this.fetch<unknown>("/api/squads/construction-confirmation",{method:"POST",body:JSON.stringify(input),signal,headers:{"X-Workspace-Slug":"","X-Workspace-ID":workspaceId}});
+   const result=SquadConstructionReceiptSchema.parse(raw);
+   if(result.client_request_id!==input.client_request_id) throw new Error("Construction receipt does not match the request");
+   return result;
+  }
+
+  async getSquadConstructionReceipt(workspaceId:string,clientRequestId:string,signal?:AbortSignal) {
+   const raw=await this.fetch<unknown>(`/api/squads/construction-confirmation/${encodeURIComponent(clientRequestId)}`,{signal,headers:{"X-Workspace-Slug":"","X-Workspace-ID":workspaceId}});
+   const result=SquadConstructionReceiptSchema.parse(raw);
+   if(result.client_request_id!==clientRequestId) throw new Error("Construction receipt does not match the request");
+   return result;
+  }
+
   async listSquads(): Promise<Squad[]> {
     const raw = await this.fetch<unknown>(`/api/squads`);
     return parseWithFallback(raw, SquadListSchema, EMPTY_SQUAD_LIST, {
@@ -4801,7 +4840,7 @@ export class ApiClient {
     }) as Squad;
   }
 
-  async createSquad(data: { name: string; description?: string; leader_id: string; avatar_url?: string }): Promise<Squad> {
+  async createSquad(data: { name: string; description?: string; leader_id: string; avatar_url?: string; instructions?: string }): Promise<Squad> {
     const raw = await this.fetch<unknown>("/api/squads", { method: "POST", body: JSON.stringify(data) });
     return parseWithFallback(raw, SquadSchema, EMPTY_SQUAD, {
       endpoint: "POST /api/squads",

@@ -47,14 +47,16 @@ export function ManualCreateAgentPage() {
   const paths = useWorkspacePaths();
   const navigation = useNavigation();
   const backOrReplace = useBackOrReplace();
-  const duplicateId = navigation.searchParams.get("duplicate");
-  const squadId = navigation.searchParams.get("squad");
-  const runtimeParam = duplicateId ? null : navigation.searchParams.get("runtime");
+  const mode = navigation.searchParams.get("mode") === "draft" ? "draft" : "bound";
+  const isDraft = mode === "draft";
+  const duplicateId = isDraft ? null : navigation.searchParams.get("duplicate");
+  const squadId = isDraft ? null : navigation.searchParams.get("squad");
+  const runtimeParam = isDraft || duplicateId ? null : navigation.searchParams.get("runtime");
   // On desktop the location is the tab's URL, and it moves to the done page
   // while this route is still mounted. Its missing `?runtime=` is not a
   // skipped step 1; redirecting on it threw the user back there.
   const onThisRoute = navigation.pathname === paths.newAgentManual();
-  const needsRuntime = onThisRoute && !duplicateId && !runtimeParam;
+  const needsRuntime = onThisRoute && !isDraft && !duplicateId && !runtimeParam;
 
   useEffect(() => {
     if (needsRuntime) {
@@ -63,9 +65,10 @@ export function ManualCreateAgentPage() {
   }, [needsRuntime, navigation, paths, squadId]);
 
   const form = useCreateAgentForm({
+    mode,
     runtimeSeed: { ready: !needsRuntime, runtimeId: runtimeParam ?? "" },
   });
-  const { data: agents = [] } = useQuery(agentListOptions(wsId));
+  const { data: agents = [] } = useQuery({ ...agentListOptions(wsId), enabled: !!wsId && !isDraft });
   const duplicateAgent = duplicateId
     ? agents.find((agent) => agent.id === duplicateId) ?? null
     : null;
@@ -101,6 +104,7 @@ export function ManualCreateAgentPage() {
   // What #6287 reported: the desktop shell mounts only the active tab, so
   // coming back from another tab is a remount and everything typed was gone.
   useManualDraftSync({
+    mode,
     duplicateId,
     draft: form.draft,
     setDraft: form.setDraft,
@@ -109,6 +113,7 @@ export function ManualCreateAgentPage() {
   });
 
   const submit = useCreateAgentSubmit({
+    mode,
     draft: form.draft,
     runtimeId: form.selectedRuntime?.id ?? null,
     runtimeProvider: form.selectedRuntime?.provider,
@@ -117,7 +122,7 @@ export function ManualCreateAgentPage() {
     // The work is committed; leaving it stored would hand the finished agent's
     // fields to whoever opens this form next. Only this flow's slot — another
     // half-finished copy is still someone's unfinished work.
-    onCreated: () => clearManualDraftForOwner(duplicateId),
+    onCreated: () => clearManualDraftForOwner(duplicateId, mode),
   });
 
   const changeRuntime = () =>
@@ -133,9 +138,9 @@ export function ManualCreateAgentPage() {
   const [aiError, setAiError] = useState<string | null>(null);
   const runtime = form.selectedRuntime;
   const canAskAi =
-    !!runtime && runtime.runtime_mode !== "cloud" && runtime.status === "online";
+    !isDraft && !!runtime && runtime.runtime_mode !== "cloud" && runtime.status === "online";
   const askAi = async () => {
-    if (!runtime) return;
+    if (isDraft || !runtime) return;
     setStartingAi(true);
     setAiError(null);
     try {
@@ -239,6 +244,7 @@ export function ManualCreateAgentPage() {
             </div>
           ) : null}
           <AgentConfigurationPanel
+            mode={mode}
             draft={form.draft}
             onChange={form.setDraft}
             runtimes={form.runtimes}
@@ -251,7 +257,7 @@ export function ManualCreateAgentPage() {
               form.setDraft((current) => ({ ...current, name }));
             }}
             runtimeSummary={
-              duplicateId ? undefined : (
+              isDraft || duplicateId ? undefined : (
                 <RuntimeSummaryCard
                   runtime={runtime}
                   loading={form.runtimesLoading}
@@ -262,6 +268,7 @@ export function ManualCreateAgentPage() {
           />
         </div>
         <CreateAgentFooter
+          mode={mode}
           canCreate={canCreate}
           creating={submit.creating}
           squad={!!squadId}

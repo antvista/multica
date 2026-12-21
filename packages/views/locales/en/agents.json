@@ -286,6 +286,11 @@
     "discard_confirm": "Discard changes"
   },
   "creation_studio": {
+    "unbound_draft": {
+      "entry": "Configure first, save a draft",
+      "save": "Save draft",
+      "saving": "Saving draft…"
+    },
     "title": "Create an agent",
     "squad_title": "Create an agent for this squad",
     "duplicate_title": "Duplicate {{name}}",

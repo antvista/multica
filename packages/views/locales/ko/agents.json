@@ -884,6 +884,11 @@
     "section_model": "모델"
   },
   "creation_studio": {
+    "unbound_draft": {
+      "entry": "먼저 설정하고 초안 저장",
+      "save": "초안 저장",
+      "saving": "저장 중…"
+    },
     "title": "에이전트 만들기",
     "squad_title": "이 스쿼드용 에이전트 만들기",
     "duplicate_title": "{{name}} 복제",

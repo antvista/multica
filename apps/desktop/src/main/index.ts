@@ -1,6 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, screen } from "electron";
 import { homedir } from "os";
-import { join } from "path";
+import { join, resolve } from "path";
+import { parseDesktopAcceptance, configureAcceptanceStorage, configureAcceptanceSession } from "./desktop-acceptance";
+import { ACCEPTANCE_DISABLED, initializeDesktopServices } from "./desktop-acceptance-ipc";
 import { pathToFileURL } from "url";
 import { electronApp, optimizer, is } from "@electron-toolkit/utils";
 import fixPath from "fix-path";
@@ -68,6 +70,9 @@ import {
   parseNativeNotificationPayload,
 } from "./notification-gate";
 
+const desktopAcceptance = parseDesktopAcceptance(process.env, resolve(__dirname, "../../../.."));
+if (desktopAcceptance) configureAcceptanceStorage(desktopAcceptance, app);
+
 configureLinuxFileDialogs(app.commandLine);
 
 // Guards against registering the will-download handler more than once on the
@@ -76,6 +81,7 @@ configureLinuxFileDialogs(app.commandLine);
 const downloadDialogSessions = new WeakSet<Electron.Session>();
 
 function installDownloadSaveDialogHandler(window: BrowserWindow): void {
+  if (desktopAcceptance) return;
   const { session } = window.webContents;
   if (downloadDialogSessions.has(session)) return;
   downloadDialogSessions.add(session);
@@ -113,7 +119,7 @@ const BUNDLED_ICON_PATH = join(__dirname, "../../resources/icon.png").replace(
 // before any child_process.spawn / execFile call in the main process —
 // ES module imports are hoisted, so this block executes before createWindow
 // or any daemon-manager spawn.
-if (process.platform !== "win32") {
+if (!desktopAcceptance && process.platform !== "win32") {
   fixPath();
   // Fallback: ensure common install locations are on PATH when fix-path came
   // up short (broken shell rc, non-interactive $SHELL, missing entries).
@@ -129,7 +135,7 @@ if (process.platform !== "win32") {
 }
 
 const PROTOCOL = "multica";
-const devLog = is.dev ? createBestEffortDevLog() : undefined;
+const devLog = is.dev && !desktopAcceptance ? createBestEffortDevLog() : undefined;
 
 // Where the main process parks a freeze/crash breadcrumb until the next
 // renderer boot flushes it to telemetry. Lives in userData so it survives a
@@ -193,6 +199,7 @@ function dispatchToMainRenderer(
 }
 
 function handleDeepLink(url: string): void {
+  if (desktopAcceptance) return;
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== `${PROTOCOL}:`) return;
@@ -233,6 +240,12 @@ function getSystemLocale(): string {
 
 function loadRenderer(window: BrowserWindow): void {
   const rendererEntry = join(__dirname, "../renderer/index.html");
+  if (desktopAcceptance) {
+    configureAcceptanceSession(desktopAcceptance, window.webContents.session, resolve(__dirname, "../renderer"));
+    installNavigationGuard(window, pathToFileURL(rendererEntry).toString());
+    void window.loadFile(rendererEntry);
+    return;
+  }
   const rendererURL =
     is.dev && process.env["ELECTRON_RENDERER_URL"]
       ? process.env["ELECTRON_RENDERER_URL"]
@@ -389,7 +402,7 @@ function createWindow(): BrowserWindow {
   installDownloadSaveDialogHandler(window);
 
   window.webContents.setWindowOpenHandler((details) => {
-    openExternalSafely(details.url);
+    if (!desktopAcceptance) openExternalSafely(details.url);
     return { action: "deny" };
   });
 
@@ -463,7 +476,7 @@ function createWindow(): BrowserWindow {
     log: devLog,
   });
 
-  installContextMenu(window.webContents);
+  if (!desktopAcceptance) installContextMenu(window.webContents);
   installNavigationGestures(window);
 
   loadRenderer(window);
@@ -506,7 +519,7 @@ function createIssueWindow(context: IssueWindowContext): void {
   installDownloadSaveDialogHandler(window);
 
   window.webContents.setWindowOpenHandler((details) => {
-    void openExternalSafely(details.url);
+    if (!desktopAcceptance) void openExternalSafely(details.url);
     return { action: "deny" };
   });
   installWindowShortcutHandler(window);
@@ -548,7 +561,7 @@ function createIssueWindow(context: IssueWindowContext): void {
     log: devLog,
   });
 
-  installContextMenu(window.webContents);
+  if (!desktopAcceptance) installContextMenu(window.webContents);
   loadRenderer(window);
 }
 
@@ -568,10 +581,10 @@ const DEV_APP_NAME = process.env.DESKTOP_APP_SUFFIX
   ? `Multica Canary ${process.env.DESKTOP_APP_SUFFIX}`
   : "Multica Canary";
 
-if (is.dev) {
+if (!desktopAcceptance && is.dev) {
   app.setName(DEV_APP_NAME);
   app.setPath("userData", join(app.getPath("appData"), DEV_APP_NAME));
-} else {
+} else if (!desktopAcceptance) {
   // Pin the production app name in code. Electron's Linux WM_CLASS is set
   // from app.getName() when the first BrowserWindow is realized; the
   // packaged ASAR's package.json `productName` already steers app.getName()
@@ -583,12 +596,12 @@ if (is.dev) {
 
 // --- Protocol registration -----------------------------------------------
 
-if (process.defaultApp) {
+if (!desktopAcceptance && process.defaultApp) {
   // In dev, register with the path to the electron binary + app path
   app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [
     app.getAppPath(),
   ]);
-} else {
+} else if (!desktopAcceptance) {
   app.setAsDefaultProtocolClient(PROTOCOL);
 }
 
@@ -632,7 +645,7 @@ if (!gotTheLock) {
       readonly VITE_APP_URL?: string;
     };
 
-    runtimeConfigResult = await loadRuntimeConfig({
+    runtimeConfigResult = desktopAcceptance ? { ok: true, config: desktopAcceptance.runtimeConfig } : await loadRuntimeConfig({
       isDev: is.dev,
       // electron-vite exposes VITE_* on import.meta.env for the main process;
       // keep dev URL overrides on the same source the renderer used before
@@ -651,7 +664,7 @@ if (!gotTheLock) {
     // macOS: replace the default Electron dock icon with the bundled logo
     // so the Canary dev build is visually distinct from a stock Electron
     // run. `app.dock` is macOS-only — guard the call.
-    if (is.dev && process.platform === "darwin" && app.dock) {
+    if (!desktopAcceptance && is.dev && process.platform === "darwin" && app.dock) {
       const icon = nativeImage.createFromPath(BUNDLED_ICON_PATH);
       if (!icon.isEmpty()) app.dock.setIcon(icon);
     }
@@ -666,6 +679,7 @@ if (!gotTheLock) {
     // OS shell under the app's intentional webSecurity: false configuration
     // (the renderer itself runs sandboxed).
     ipcMain.handle("shell:openExternal", (_event, url: string) => {
+      if (desktopAcceptance) throw new Error(ACCEPTANCE_DISABLED);
       return openExternalSafely(url);
     });
 
@@ -688,6 +702,7 @@ if (!gotTheLock) {
     });
 
     ipcMain.handle("file:download-url", (event, url: string) => {
+      if (desktopAcceptance) throw new Error(ACCEPTANCE_DISABLED);
       const sourceWindow = BrowserWindow.fromWebContents(event.sender);
       if (!sourceWindow) {
         console.warn("[download] ignored file:download-url — source window torn down");
@@ -788,6 +803,7 @@ if (!gotTheLock) {
     // has its own WebSocket and `document.hasFocus()` only describes that one
     // window, so renderer-only gating can emit N duplicate system banners.
     ipcMain.on("notification:show", (event, value: unknown) => {
+      if (desktopAcceptance) return;
       const sourceWindow = BrowserWindow.fromWebContents(event.sender);
       if (!sourceWindow) return;
       if (sourceWindow === mainWindow) {
@@ -834,6 +850,7 @@ if (!gotTheLock) {
     // needs a pre-rendered PNG and is deferred — the OS notification + the
     // in-app inbox sidebar cover the core UX there for now.
     ipcMain.on("badge:set", (_event, rawCount: number) => {
+      if (desktopAcceptance) return;
       const count = Math.max(0, Math.floor(rawCount));
       if (process.platform === "darwin") {
         const label = count === 0 ? "" : count > 99 ? "99+" : String(count);
@@ -847,21 +864,23 @@ if (!gotTheLock) {
     createWindow();
 
     // Register first so the update quit gate can block daemon autoStop.
-    setupAutoUpdater(() => mainWindow, {
-      // Windows only (the updater ignores it elsewhere): stop the bundled
-      // daemon before the installer runs so multica.exe is replaced. #8823
-      daemonGate: {
-        prepare: prepareDaemonForUpdateInstall,
-        resumeAfterAbortedInstall: resumeDaemonAfterAbortedUpdateInstall,
-        confirmInstallWhileBusy: createElectronBusyInstallPrompt((options) =>
-          mainWindow && !mainWindow.isDestroyed()
-            ? dialog.showMessageBox(mainWindow, options)
-            : dialog.showMessageBox(options),
-        ),
-      },
+    initializeDesktopServices(desktopAcceptance, ipcMain, {
+      updater: () => setupAutoUpdater(() => mainWindow, {
+        // Windows only (the updater ignores it elsewhere): stop the bundled
+        // daemon before the installer runs so multica.exe is replaced. #8823
+        daemonGate: {
+          prepare: prepareDaemonForUpdateInstall,
+          resumeAfterAbortedInstall: resumeDaemonAfterAbortedUpdateInstall,
+          confirmInstallWhileBusy: createElectronBusyInstallPrompt((options) =>
+            mainWindow && !mainWindow.isDestroyed()
+              ? dialog.showMessageBox(mainWindow, options)
+              : dialog.showMessageBox(options),
+          ),
+        },
+      }),
+      daemon: () => setupDaemonManager(() => mainWindow),
+      directory: () => setupLocalDirectory(() => mainWindow),
     });
-    setupDaemonManager(() => mainWindow);
-    setupLocalDirectory(() => mainWindow);
 
     app.on("activate", () => {
       const window = ensureMainWindow();

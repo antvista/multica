@@ -1,9 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useAuthStore } from "@multica/core/auth";
+import { getCurrentSlug, getCurrentWsId } from "@multica/core/platform";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { buildCreateAgentRequest, type AgentDraft } from "@multica/core/agents";
+import { buildCreateAgentDraftRequest, buildCreateAgentRequest, type AgentDraft } from "@multica/core/agents";
+import { clearManualDraftForOwner } from "./use-manual-draft-sync";
 import { api, ApiError } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -42,6 +45,7 @@ export function classifyAgentCreateError(
  * at that point and a retry would duplicate it.
  */
 export function useCreateAgentSubmit(options: {
+  mode?: "bound" | "draft";
   draft: AgentDraft;
   runtimeId: string | null;
   /** Provider of `runtimeId`, so settings it cannot run are not submitted. */
@@ -60,6 +64,16 @@ export function useCreateAgentSubmit(options: {
   const qc = useQueryClient();
 
   const [creating, setCreating] = useState(false);
+  const submitting = useRef(false);
+  const committed = useRef(false);
+  const mounted = useRef(true);
+  const isDraft = options.mode === "draft";
+  const flow = useRef({ wsId, isDraft });
+  flow.current = { wsId, isDraft };
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [nameError, setNameError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -74,23 +88,39 @@ export function useCreateAgentSubmit(options: {
   } = options;
 
   const create = async () => {
-    if (!runtimeId || creating) return;
+    if ((!isDraft && !runtimeId) || submitting.current || committed.current || !mounted.current) return;
+    const slug = getCurrentSlug();
+    const workspaceId = getCurrentWsId();
+    const userId = useAuthStore.getState?.().user?.id ?? null;
+    const stillCurrent = () => mounted.current && flow.current.wsId === wsId && flow.current.isDraft === isDraft &&
+      getCurrentSlug() === slug && getCurrentWsId() === workspaceId &&
+      (useAuthStore.getState?.().user?.id ?? null) === userId;
+    const notifyCreated = async (agent: Agent) => {
+      try {
+        await onCreated?.(agent);
+      } catch (error) {
+        if (stillCurrent()) toast.warning(error instanceof Error ? error.message : t(($) => $.creation_studio.create_failed));
+      }
+    };
+    submitting.current = true;
     setCreating(true);
     setNameError(null);
     setFormError(null);
     try {
       const agent = await api.createAgent(
-        buildCreateAgentRequest({
+        isDraft ? buildCreateAgentDraftRequest(draft) : buildCreateAgentRequest({
           draft,
-          runtimeId,
+          runtimeId: runtimeId!,
           runtimeProvider,
           template,
           duplicateSource,
         }),
       );
       if (!agent.id) throw new Error(t(($) => $.creation_studio.create_failed));
+      committed.current = true;
+      if (!stillCurrent()) return;
 
-      if (squadId) {
+      if (!isDraft && squadId) {
         try {
           await api.addSquadMember(squadId, {
             member_type: "agent",
@@ -114,16 +144,26 @@ export function useCreateAgentSubmit(options: {
         }
       }
 
-      await onCreated?.(agent);
-      cacheAgentResponse(qc, wsId, agent);
+      if (!stillCurrent()) return;
+      if (isDraft) {
+        cacheAgentResponse(qc, wsId, agent);
+        clearManualDraftForOwner(null, "draft");
+        await notifyCreated(agent);
+      } else {
+        await notifyCreated(agent);
+        if (!stillCurrent()) return;
+        cacheAgentResponse(qc, wsId, agent);
+      }
+      if (!stillCurrent()) return;
       // The create response is authoritative enough to open immediately.
       // Reconcile other list projections in the background instead of making
       // navigation wait on a second network request.
       void qc.invalidateQueries({ queryKey: workspaceKeys.agents(wsId) });
       // Replace, not push: back from the done step must not reopen a form
       // whose agent already exists.
-      navigation.replace(withSquadParam(paths.newAgentDone(agent.id), squadId));
+      navigation.replace(isDraft ? paths.agentDetail(agent.id) : withSquadParam(paths.newAgentDone(agent.id), squadId));
     } catch (error) {
+      if (!stillCurrent()) return;
       const nextErrors = classifyAgentCreateError(
         error,
         t(($) => $.creation_studio.create_failed),
@@ -131,7 +171,10 @@ export function useCreateAgentSubmit(options: {
       );
       setNameError(nextErrors.nameError);
       setFormError(nextErrors.formError);
-      setCreating(false);
+      if (!committed.current) {
+        submitting.current = false;
+        setCreating(false);
+      }
     }
   };
 

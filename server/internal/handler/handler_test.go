@@ -44,16 +44,33 @@ const (
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 	dbURL := os.Getenv("DATABASE_URL")
+	constructionTests := os.Getenv("MULTICA_RUN_TEAM_CONSTRUCTION_TESTS") == "1"
+	if constructionTests {
+		cfg, err := pgxpool.ParseConfig(dbURL)
+		if dbURL == "" || err != nil || cfg.ConnConfig.Database != "multica_team_construction_20261221" {
+			fmt.Println("Team construction tests require explicit DATABASE_URL for multica_team_construction_20261221")
+			os.Exit(1)
+		}
+	}
 	if dbURL == "" {
 		dbURL = "postgres://multica:multica@localhost:5432/multica?sslmode=disable"
 	}
 
 	pool, err := pgxpool.New(ctx, dbURL)
 	if err != nil {
+		if constructionTests {
+			fmt.Printf("Team construction test database configuration failed: %v\n", err)
+			os.Exit(1)
+		}
 		fmt.Printf("Skipping tests: could not connect to database: %v\n", err)
 		os.Exit(0)
 	}
 	if err := pool.Ping(ctx); err != nil {
+		if constructionTests {
+			fmt.Printf("Team construction test database not reachable: %v\n", err)
+			pool.Close()
+			os.Exit(1)
+		}
 		fmt.Printf("Skipping tests: database not reachable: %v\n", err)
 		pool.Close()
 		os.Exit(0)
@@ -168,6 +185,17 @@ func setupHandlerTestFixture(ctx context.Context, pool *pgxpool.Pool) (string, s
 }
 
 func cleanupHandlerTestFixture(ctx context.Context, pool *pgxpool.Pool) error {
+	var hasConstructionReceipts bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('squad_construction_receipt') IS NOT NULL`).Scan(&hasConstructionReceipts); err != nil {
+		return err
+	}
+	if hasConstructionReceipts {
+		if _, err := pool.Exec(ctx, `DELETE FROM squad_construction_receipt
+			WHERE workspace_id IN (SELECT id FROM workspace WHERE slug = $1)
+			   OR actor_id IN (SELECT id FROM "user" WHERE email = $2)`, handlerTestWorkspaceSlug, handlerTestEmail); err != nil {
+			return err
+		}
+	}
 	var hasClientUsageTable bool
 	if err := pool.QueryRow(ctx, `SELECT to_regclass('client_usage_daily') IS NOT NULL`).Scan(&hasClientUsageTable); err != nil {
 		return err

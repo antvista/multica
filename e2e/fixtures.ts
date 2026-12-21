@@ -6,6 +6,7 @@
 
 import "./env";
 import pg from "pg";
+import { assertFreshReviewSetup, isolatedDatabaseTarget } from "./agent-draft-safety";
 
 // `||` (not `??`) so an empty `NEXT_PUBLIC_API_URL=` in .env still falls
 // back to localhost. dotenv sets unset-vs-empty both as "" — treating them
@@ -55,6 +56,8 @@ export class TestApiClient {
   private seededIssueIds: string[] = [];
   private createdPropertyIds: string[] = [];
 
+  constructor(private readonly request: typeof fetch = (input, init) => fetch(input, init)) {}
+
   async login(email: string, name: string) {
     const client = new pg.Client(DATABASE_URL);
     await client.connect();
@@ -64,7 +67,7 @@ export class TestApiClient {
       await client.query("DELETE FROM verification_code WHERE email = $1", [email]);
 
       // Step 1: Send verification code
-      const sendRes = await fetch(`${API_BASE}/auth/send-code`, {
+      const sendRes = await this.request(`${API_BASE}/auth/send-code`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
@@ -86,7 +89,7 @@ export class TestApiClient {
       const code = configuredDevCode || result.rows[0].code;
 
       // Step 3: Verify code to get JWT
-      const verifyRes = await fetch(`${API_BASE}/auth/verify-code`, {
+      const verifyRes = await this.request(`${API_BASE}/auth/verify-code`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, code }),
@@ -518,6 +521,56 @@ export class TestApiClient {
     return workspace;
   }
 
+  async recoverAgentDraftSetup(email: string, slug: string, startedAt: string) {
+    if (process.env.MULTICA_RUN_AGENT_DRAFT_ACCEPTANCE !== "1" || !/^e2e-review-[a-f0-9-]+@multica\.ai$/.test(email) || slug !== email.split("@")[0]) {
+      throw new Error("Refusing recovery outside the exact Agent draft acceptance identity");
+    }
+    isolatedDatabaseTarget(DATABASE_URL);
+    const client = new pg.Client(DATABASE_URL);
+    await client.connect();
+    try {
+      await client.query("BEGIN READ ONLY");
+      const users = await client.query<{ id: string; created_at: Date }>('SELECT id, created_at FROM "user" WHERE email=$1', [email]);
+      const workspaces = await client.query<{ id: string; created_at: Date }>("SELECT id, created_at FROM workspace WHERE slug=$1", [slug]);
+      if (users.rows.length > 1 || workspaces.rows.length > 1) throw new Error("Ambiguous setup identity");
+      const user = users.rows[0] ?? null;
+      const workspace = workspaces.rows[0] ?? null;
+      const members = await client.query<{ user_id: string; workspace_id: string; role: string }>(
+        "SELECT user_id, workspace_id, role FROM member WHERE user_id=$1 OR workspace_id=$2", [user?.id ?? null, workspace?.id ?? null]);
+      assertFreshReviewSetup({ user, workspace, members: members.rows }, startedAt);
+      if (this.isolatedReviewUserId && this.isolatedReviewUserId !== user?.id) throw new Error("Recovered user differs from created user");
+      if (this.isolatedReviewWorkspaceId && this.isolatedReviewWorkspaceId !== workspace?.id) throw new Error("Recovered workspace differs from created workspace");
+      if (workspace && !this.token) throw new Error("Workspace cleanup requires the original owner token");
+      await client.query("ROLLBACK");
+      this.email = email;
+      this.isolatedReviewUserId = user?.id ?? null;
+      this.isolatedReviewWorkspaceId = workspace?.id ?? null;
+      this.workspaceId = workspace?.id ?? null;
+      this.workspaceSlug = workspace ? slug : null;
+      return { userId: user?.id, workspaceId: workspace?.id };
+    } finally {
+      await client.end();
+    }
+  }
+
+  async cleanupAgentDraftSetupAccount(email: string, startedAt: string) {
+    if (process.env.MULTICA_RUN_AGENT_DRAFT_ACCEPTANCE !== "1" || email !== this.email || this.isolatedReviewWorkspaceId) {
+      throw new Error("Refusing cleanup of an unverified setup");
+    }
+    const client = new pg.Client(DATABASE_URL);
+    await client.connect();
+    try {
+      await client.query("BEGIN");
+      if ((await client.query("SELECT 1 FROM member WHERE user_id=$1", [this.isolatedReviewUserId])).rowCount !== 0) throw new Error("User still owns memberships");
+      await client.query('DELETE FROM "user" WHERE id=$1 AND email=$2 AND created_at >= $3::timestamptz', [this.isolatedReviewUserId, email, startedAt]);
+      await client.query("DELETE FROM verification_code WHERE email=$1 AND created_at >= $2::timestamptz", [email, startedAt]);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally { await client.end(); }
+  }
+
   async cleanupReviewWorkspace() {
     if (!this.isolatedReviewWorkspaceId) return;
     const res = await this.authedFetch(`/api/workspaces/${this.isolatedReviewWorkspaceId}`, { method: "DELETE" });
@@ -560,6 +613,6 @@ export class TestApiClient {
     if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
     if (this.workspaceSlug) headers["X-Workspace-Slug"] = this.workspaceSlug;
     else if (this.workspaceId) headers["X-Workspace-ID"] = this.workspaceId;
-    return fetch(`${API_BASE}${path}`, { ...init, headers });
+    return this.request(`${API_BASE}${path}`, { ...init, headers });
   }
 }
