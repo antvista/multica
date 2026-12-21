@@ -235,13 +235,18 @@ func (h *Handler) CreateSquad(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Name        string  `json:"name"`
-		Description string  `json:"description"`
-		LeaderID    string  `json:"leader_id"`
-		AvatarURL   *string `json:"avatar_url"`
+		Name         string  `json:"name"`
+		Description  string  `json:"description"`
+		LeaderID     string  `json:"leader_id"`
+		AvatarURL    *string `json:"avatar_url"`
+		Instructions *string `json:"instructions,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Instructions != nil && len(*req.Instructions) > 1024*1024 {
+		writeError(w, 400, "squad instructions exceed limit")
 		return
 	}
 	if req.Name == "" {
@@ -288,12 +293,13 @@ func (h *Handler) CreateSquad(w http.ResponseWriter, r *http.Request) {
 	}
 
 	squad, err := h.Queries.CreateSquad(r.Context(), db.CreateSquadParams{
-		WorkspaceID: wsUUID,
-		Name:        req.Name,
-		Description: req.Description,
-		LeaderID:    leaderUUID,
-		CreatorID:   member.UserID,
-		AvatarUrl:   avatarURL,
+		WorkspaceID:  wsUUID,
+		Name:         req.Name,
+		Description:  req.Description,
+		LeaderID:     leaderUUID,
+		CreatorID:    member.UserID,
+		AvatarUrl:    avatarURL,
+		Instructions: ptrToText(req.Instructions),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create squad")

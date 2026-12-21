@@ -1569,6 +1569,18 @@ type Squad struct {
 	Instructions string             `json:"instructions"`
 }
 
+type SquadConstructionReceipt struct {
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	ActorID         pgtype.UUID        `json:"actor_id"`
+	ClientRequestID string             `json:"client_request_id"`
+	PayloadDigest   string             `json:"payload_digest"`
+	ScopeKind       string             `json:"scope_kind"`
+	ScopeID         pgtype.UUID        `json:"scope_id"`
+	SquadID         pgtype.UUID        `json:"squad_id"`
+	AgentIds        []pgtype.UUID      `json:"agent_ids"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
 type SquadMember struct {
 	ID         pgtype.UUID        `json:"id"`
 	SquadID    pgtype.UUID        `json:"squad_id"`

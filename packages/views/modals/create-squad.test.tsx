@@ -30,6 +30,16 @@ const mocks = vi.hoisted(() => ({
   invalidate: vi.fn(),
 }));
 
+vi.mock("./squad-construction-panel", () => ({
+  SquadConstructionPanel: ({ active, onApply, onBuilt }: { active: boolean; onApply: (draft: import("@multica/core/squads").TeamSuggestion, description: string) => void; onBuilt: (receipt: import("@multica/core/squads").SquadConstructionReceipt) => void }) => active ? <><button onClick={() => onApply({
+    schema_version: 1, source: "template", workspace_id: "ws-1", name: "Approved Team", objective: "Goal", constraints: [], deliverables: [], leader_role_id: "lead",
+    roles: [
+      { id: "lead", title: "Lead", responsibility: "Plan", reason: "Plan", deliverables: ["Plan"], acceptance: ["Review"], collaborates_with: ["human"], agent: { kind: "existing_agent", agent_id: "agent-mine-1" } },
+      { id: "human", title: "Business reviewer", responsibility: "Review", reason: "Review", deliverables: ["Review"], acceptance: ["Confirm"], collaborates_with: ["lead"], agent: { kind: "member", member_id: OTHER } },
+    ],
+  }, "Approved summary")}>Apply reviewed suggestions</button><button onClick={() => onBuilt({ squad_id: "atomic-team", agent_ids: ["new-agent"], client_request_id: "request-1" })}>Complete atomic build</button></> : null,
+}));
+
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (opts: { queryKey?: unknown[] }) => {
     const key = opts.queryKey ?? [];
@@ -293,6 +303,42 @@ describe("CreateSquadModal", () => {
     vi.clearAllMocks();
     mocks.agents = [otherAgent, myAgent, myAgent2];
     mocks.members = [wsMember];
+  });
+
+  it("finishes an atomic build by invalidating and navigating without creating again", () => {
+    const { onClose } = renderModal();
+    fireEvent.click(screen.getByRole("button", { name: "Build from requirements" }));
+    fireEvent.click(screen.getByRole("button", { name: "Complete atomic build" }));
+    expect(mocks.createSquad).not.toHaveBeenCalled();
+    expect(mocks.addSquadMember).not.toHaveBeenCalled();
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: ["squads", "ws-1"] });
+    expect(mocks.invalidate).toHaveBeenCalledWith({ queryKey: ["agents"] });
+    expect(mocks.navigationPush).toHaveBeenCalledWith("/test-ws/squads/atomic-team");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies confirmed suggestions without creating until the final manual action", async () => {
+    mocks.createSquad.mockResolvedValue(makeSquad()); mocks.addSquadMember.mockResolvedValue({});
+    renderModal();
+    fireEvent.click(screen.getByRole("button", { name: "Build from requirements" }));
+    expect(getSubmitButton()).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Apply reviewed suggestions" }));
+    expect(mocks.createSquad).not.toHaveBeenCalled();
+    expect(screen.getByPlaceholderText(/e\.g\. Frontend Team/i)).toHaveValue("Approved Team");
+    expect(screen.getByPlaceholderText(/Describe what this squad/i)).toHaveValue("Approved summary");
+    fireEvent.click(getSubmitButton());
+    await waitFor(() => expect(mocks.createSquad).toHaveBeenCalledWith({ name: "Approved Team", description: "Approved summary", leader_id: myAgent.id, avatar_url: undefined, instructions: expect.stringContaining("Business reviewer") }));
+    await waitFor(() => expect(mocks.addSquadMember).toHaveBeenCalledWith("sq-new", { member_type: "member", member_id: OTHER, role: "Business reviewer" }));
+  });
+
+  it("does not partially apply a plan when a selected member has disappeared", () => {
+    mocks.members = [];
+    renderModal();
+    fireEvent.click(screen.getByRole("button", { name: "Build from requirements" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply reviewed suggestions" }));
+    expect(mocks.toastError).toHaveBeenCalled();
+    expect(mocks.createSquad).not.toHaveBeenCalled();
+    expect(getSubmitButton()).toBeDisabled();
   });
 
   it("binds the name and description inputs in the identity row", () => {

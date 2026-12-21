@@ -317,6 +317,9 @@ deleted_task_tokens AS (
     DELETE FROM task_token
     WHERE workspace_id = $1
 ),
+deleted_construction_receipts AS (
+    DELETE FROM squad_construction_receipt WHERE workspace_id = $1
+),
 deleted_orphan_task_supplements AS (
     DELETE FROM task_supplement WHERE workspace_id = $1
 ),
