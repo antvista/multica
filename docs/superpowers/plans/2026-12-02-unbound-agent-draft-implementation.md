@@ -8,7 +8,7 @@ run_mode: manual
 
 # 未绑定运行时 Agent 草案 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use `subagent-driven-development` or `executing-plans` to implement this plan task-by-task. Steps use checkbox syntax. 本轮仅交付计划；实施、数据库测试、服务切换与实际试点配置遵循下方独立授权门槛。
+> **For agentic workers:** REQUIRED SUB-SKILL: Use `subagent-driven-development` or `executing-plans` to implement this plan task-by-task. Steps use checkbox syntax. 2026-12-21 用户已确认[需求辅助建设团队设计](../specs/2026-12-21-assisted-team-construction-design.md)。本文件为主分支的历史计划，不能用下方未勾选步骤重复实施：独立工作树 `.multica/worktrees/agent-draft-20261202` 的 `e9514a379` 更新计划记录 Task 1–5 代码及获准基础 Web/桌面验收完成，本轮自包含请求校验复验退出0；整体发布仍待完成。后续 B 阶段从该提交派生，不能重建已有项目或修改 Mika。数据库测试、服务切换、实际试点资源和模型操作独立授权，不把 A 阶段完成称为辅助建队已上线。
 
 **Goal:** 用户可以显式保存无运行时的普通 Agent 配置，服务端禁止其实际执行；不创建假执行器或改变历史恢复合同。
 
