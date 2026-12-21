@@ -1,5 +1,5 @@
 import { Suspense, type ReactNode } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +9,8 @@ const state = vi.hoisted(() => ({
     onboarded_at: "2026-01-01T00:00:00Z",
   } as { id: string; onboarded_at: string | null } | null,
   isAuthLoading: false,
+  authStatus: "authenticated",
+  retryAuthentication: vi.fn(),
   workspace: null as { id: string; slug: string } | null,
   workspacesBySlug: {} as Record<string, { id: string; slug: string } | null>,
   workspaceError: false,
@@ -27,8 +29,10 @@ vi.mock("@multica/core/auth", () => ({
     selector: (auth: {
       user: typeof state.user;
       isLoading: boolean;
+      status: string;
+      retryAuthentication: () => void;
     }) => unknown,
-  ) => selector({ user: state.user, isLoading: state.isAuthLoading }),
+  ) => selector({ user: state.user, isLoading: state.isAuthLoading, status: state.authStatus, retryAuthentication: state.retryAuthentication }),
 }));
 
 vi.mock("@multica/core/workspace", () => ({
@@ -66,6 +70,10 @@ vi.mock("@multica/views/workspace/use-workspace-seen", () => ({
 
 vi.mock("@multica/ui/components/common/multica-icon", () => ({
   MulticaIcon: () => <div data-testid="workspace-loading" />,
+}));
+
+vi.mock("@multica/views/i18n", () => ({
+  useT: () => ({ t: (select: (resource: { error_boundary: { title: string; description: string; try_again: string } }) => string) => select({ error_boundary: { title: "Unable to load", description: "Please retry", try_again: "Try again" } }) }),
 }));
 
 import { setCurrentWorkspace } from "@multica/core/platform";
@@ -109,6 +117,7 @@ beforeEach(() => {
     onboarded_at: "2026-01-01T00:00:00Z",
   };
   state.isAuthLoading = false;
+  state.authStatus = "authenticated";
   state.workspace = null;
   state.workspacesBySlug = {};
   state.workspaceError = false;
@@ -117,7 +126,18 @@ beforeEach(() => {
 });
 
 describe("WorkspaceLayout", () => {
-  it("keeps loading instead of showing NoAccess when the initial list request fails", async () => {
+  it("offers authentication retry instead of an endless spinner while recovering", () => {
+    state.user = null;
+    state.isAuthLoading = true;
+    state.authStatus = "recovering";
+    renderLayout();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByTestId("workspace-content")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(state.retryAuthentication).toHaveBeenCalledOnce();
+    expect(state.replace).not.toHaveBeenCalled();
+  });
+  it("offers retry instead of endless loading or NoAccess when the initial list request fails", async () => {
     state.workspaceError = true;
     const { queryClient } = renderLayout();
 
@@ -127,7 +147,15 @@ describe("WorkspaceLayout", () => {
       ).toBe("error");
     });
     expect(screen.queryByTestId("no-access")).toBeNull();
-    expect(screen.getByTestId("workspace-loading")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByTestId("workspace-loading")).toBeNull();
+    expect(screen.queryByTestId("workspace-content")).toBeNull();
+
+    state.workspaceError = false;
+    state.workspace = { id: "ws-acme", slug: "acme" };
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByTestId("workspace-content")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows NoAccess only after an authoritative list omits the slug", async () => {

@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useTransition,
 } from "react";
@@ -13,6 +14,11 @@ import type { NavigationAdapter } from "./types";
 
 const NavigationContext = createContext<NavigationAdapter | null>(null);
 const NavigationPendingContext = createContext<boolean>(false);
+const NavigationIntentContext=createContext<((listener:()=>void)=>()=>void)|null>(null);
+export function useNavigationIntent(listener:()=>void){
+ const subscribe=use(NavigationIntentContext);
+ useEffect(()=>subscribe?.(listener),[subscribe,listener]);
+}
 
 /** `+1` while a reported swap is in flight, `-1` when it settles. */
 type PendingReporter = (delta: 1 | -1) => void;
@@ -42,23 +48,38 @@ export function NavigationProvider({
   const report = useCallback<PendingReporter>((delta) => {
     setReportedPending((n) => Math.max(0, n + delta));
   }, []);
+  const listeners=useRef(new Set<()=>void>());
+  const subscribeIntent=useCallback((listener:()=>void)=>{listeners.current.add(listener);return()=>{listeners.current.delete(listener)}},[]);
+  const announceIntent=useCallback(()=>{for(const listener of listeners.current)listener()},[]);
+  useEffect(()=>{announceIntent();window.addEventListener("popstate",announceIntent);return()=>window.removeEventListener("popstate",announceIntent)},[value.pathname,announceIntent]);
+  useEffect(() => {
+    const onContentNavigation = (event: Event) => {
+      const detail = (event as CustomEvent<{ path?: string; disposition?: string }>).detail;
+      if (!detail?.path || detail.disposition === "background-tab" || detail.disposition === "foreground-tab") return;
+      announceIntent();
+    };
+    window.addEventListener("multica:navigate", onContentNavigation, true);
+    return () => window.removeEventListener("multica:navigate", onContentNavigation, true);
+  }, [announceIntent]);
   const wrapped = useMemo<NavigationAdapter>(
     () => ({
       ...value,
-      push: (path: string) => startTransition(() => value.push(path)),
-      replace: (path: string) => startTransition(() => value.replace(path)),
+      push: (path: string) => {announceIntent();startTransition(() => value.push(path))},
+      replace: (path: string) => {announceIntent();startTransition(() => value.replace(path))},
+      back:()=>{announceIntent();value.back()},
+      forward:value.forward?()=>{announceIntent();value.forward?.()}:undefined,
     }),
-    [value],
+    [value,announceIntent],
   );
   return (
     <NavigationContext.Provider value={wrapped}>
-      <NavigationPendingReportContext.Provider value={report}>
+      <NavigationIntentContext.Provider value={subscribeIntent}><NavigationPendingReportContext.Provider value={report}>
         <NavigationPendingContext.Provider
           value={isPending || reportedPending > 0}
         >
           {children}
         </NavigationPendingContext.Provider>
-      </NavigationPendingReportContext.Provider>
+      </NavigationPendingReportContext.Provider></NavigationIntentContext.Provider>
     </NavigationContext.Provider>
   );
 }

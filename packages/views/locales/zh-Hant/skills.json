@@ -1,5 +1,11 @@
 {
+  "versions": {
+    "title": "版本", "publish": "發布版本", "publish_confirm": "發布已儲存的草稿？", "publish_hint": "跟隨發布版本的智慧體會在新任務中使用此快照。執行中的任務保留已選版本。", "save_first": "請先儲存草稿，再發布版本。", "empty": "尚未發布版本。首次發布前，現有綁定仍使用目前技能內容。", "current": "目前發布", "rollback": "使用此版本", "rollback_confirm": "切換目前發布版本？", "rollback_hint": "僅影響後續跟隨此技能的新任務；草稿與既有執行記錄不變。", "snapshot": "內容快照", "hash": "內容摘要", "published_by": "發布者", "source": "來源", "follow": "跟隨發布版本", "fixed": "固定 v{{version}}", "binding": "{{name}} 的版本", "legacy": "目前內容（未啟用版本管理）", "task_title": "技能版本", "prepared": "執行端已準備", "unverified": "載入準備未驗證", "selected": "已選定", "unrecorded": "此任務未記錄技能版本。", "prepared_hint": "準備確認表示技能已掛載到執行環境，不表示模型實際呼叫過此技能。", "attempt": "執行嘗試 {{attempt}}", "retry": "重試", "cancel": "取消", "loading": "正在載入版本…"
+  },
   "page": {
+    "list_view": "列表檢視",
+    "card_view": "卡片檢視",
+    "show_more": "顯示更多技能",
     "title": "Skills",
     "learn_more": "瞭解更多 →",
     "new_skill": "新建 skill",

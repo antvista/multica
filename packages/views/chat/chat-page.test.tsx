@@ -480,7 +480,8 @@ describe("ChatPage responsive layout", () => {
       screen.queryByRole("button", { name: "select-thread" }),
     ).not.toBeInTheDocument();
     expect(screen.getByText("chat-input")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Chat" })).toBeInTheDocument();
+    const back=screen.getByRole("button",{name:"Chat"});
+    expect(back).toBeInTheDocument();expect(back.parentElement).toHaveClass("h-12","px-4");
   });
 
   it.each([TABLET, FOLD_INNER_LANDSCAPE])("keeps both panes at %spx", (width) => {

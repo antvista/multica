@@ -41,7 +41,9 @@
     "**/*.ts",
     "**/*.tsx",
     ".next/types/**/*.ts",
-    ".next/dev/types/**/*.ts"
+    ".next/dev/types/**/*.ts",
+    ".next/multica-176/types/**/*.ts",
+    ".next/multica-176/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

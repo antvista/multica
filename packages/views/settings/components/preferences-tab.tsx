@@ -25,6 +25,7 @@ import {
   CommandList,
 } from "@multica/ui/components/ui/command";
 import { useTheme } from "@multica/ui/components/common/theme-provider";
+import { PaletteSwitcher } from "../../layout/palette-switcher";
 import {
   DEFAULT_LOCALE,
   SUPPORTED_LOCALES,
@@ -88,6 +89,9 @@ export function PreferencesTab() {
       >
         <SettingsCard>
           <ThemeRow />
+          <SettingsRow anchor="palette" label={t(($) => $.preferences.palette.title)}>
+            <div className="space-y-2"><PaletteSwitcher /><p className="text-caption text-muted-foreground">{t(($) => $.preferences.palette.hint)}</p></div>
+          </SettingsRow>
         </SettingsCard>
       </SettingsSection>
 

@@ -61,6 +61,7 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { AppLink, useNavigation } from "../../navigation";
 import { PAGE_GUTTER, PAGE_RAIL, PageHeader } from "../../layout/page-header";
+import { BreadcrumbHeader } from "../../layout/breadcrumb-header";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { AgentPresenceIndicator } from "./agent-presence-indicator";
 import { VisibilityBadge } from "./visibility-badge";
@@ -510,22 +511,14 @@ function DetailHeader({
   const hasMoreActions = !!onArchive;
 
   return (
-    <header
-      className="shrink-0 border-b bg-background pb-5 pt-3"
-    >
+    <>
+      <BreadcrumbHeader
+        segments={[{ href: backHref, label: t(($) => $.page.title) }]}
+        leaf={<span className="truncate text-foreground">{agent.name}</span>}
+      />
+      <section className="shrink-0 border-b bg-background py-5" data-detail-summary>
       <div className={cn(PAGE_RAIL, PAGE_GUTTER)}>
-        <div className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
-          <AppLink
-            href={backHref}
-            className="rounded-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {t(($) => $.page.title)}
-          </AppLink>
-          <span aria-hidden="true">/</span>
-          <span className="truncate text-foreground">{agent.name}</span>
-        </div>
-
-        <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="flex min-w-0 items-start gap-4">
             <ActorAvatar
               actorType="agent"
@@ -622,7 +615,8 @@ function DetailHeader({
           </div>
         </div>
       </div>
-    </header>
+      </section>
+    </>
   );
 }
 
@@ -641,12 +635,17 @@ function BackHeader({ paths, title }: { paths: string; title: string }) {
 }
 
 function DetailLoadingSkeleton() {
+  const paths = useWorkspacePaths();
+  const { t } = useT("agents");
   return (
     <div className="flex flex-1 min-h-0 flex-col">
-      <div className="shrink-0 border-b pb-5 pt-3">
+      <BreadcrumbHeader
+        segments={[{ href: paths.agents(), label: t(($) => $.page.title) }]}
+        leaf={<Skeleton className="h-4 w-48 max-w-full" />}
+      />
+      <div className="shrink-0 border-b py-5" data-detail-summary>
         <div className={cn(PAGE_RAIL, PAGE_GUTTER)}>
-          <Skeleton className="h-4 w-48" />
-          <div className="mt-4 flex items-start gap-4">
+          <div className="flex items-start gap-4">
             <Skeleton className="h-14 w-14 rounded-full" />
             <div className="flex-1 space-y-3">
               <Skeleton className="h-7 w-64" />

@@ -994,7 +994,15 @@ func deleteWorkspaceTasks(ctx context.Context, qtx *db.Queries, workspaceID pgty
 			for _, ownerID := range owners {
 				if err := sweepTasksForOwner(ctx, kind.label, ownerID,
 					kind.taskFirstPage, kind.taskPage,
-					qtx.DetachTaskBatchReferences, qtx.DeleteTaskBatch); err != nil {
+					qtx.DetachTaskBatchReferences, func(ctx context.Context, taskIDs []pgtype.UUID) error {
+						if err := qtx.DeleteTaskSkillPreparations(ctx, taskIDs); err != nil {
+							return err
+						}
+						if err := qtx.DeleteTaskSkillSelections(ctx, taskIDs); err != nil {
+							return err
+						}
+						return qtx.DeleteTaskBatch(ctx, taskIDs)
+					}); err != nil {
 					return err
 				}
 				if kind.sweepAgent {
@@ -1211,6 +1219,18 @@ func (h *Handler) DeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 			run:  func() error { return lockWorkspaceTaskOwners(ctx, qtx, requester.WorkspaceID) },
 		},
 		{
+			name: "delete skill version history",
+			run: func() error {
+				if err := qtx.DeleteWorkspaceTaskSkillPreparations(ctx, requester.WorkspaceID); err != nil {
+					return err
+				}
+				if err := qtx.DeleteWorkspaceTaskSkillSelections(ctx, requester.WorkspaceID); err != nil {
+					return err
+				}
+				return qtx.DeleteWorkspaceSkillVersions(ctx, requester.WorkspaceID)
+			},
+		},
+		{
 			name: "prepare relationship graph",
 			run:  func() error { return qtx.PrepareWorkspaceDeletionLinks(ctx, requester.WorkspaceID) },
 		},
@@ -1335,6 +1355,16 @@ func (h *Handler) DeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 			// value only, so it is swept alongside the catalog. (MUL-7420)
 			name: "delete issue workflows",
 			run: func() error {
+				if available, err := qtx.WorkflowGraphStorageExists(ctx); err != nil {
+					return err
+				} else if available.Valid && available.Bool {
+					if err := qtx.DeleteWorkflowGraphRunsForWorkspace(ctx, requester.WorkspaceID); err != nil {
+						return err
+					}
+					if err := qtx.DeleteWorkflowGraphsForWorkspace(ctx, requester.WorkspaceID); err != nil {
+						return err
+					}
+				}
 				return qtx.DeleteIssueWorkflowsForWorkspace(ctx, requester.WorkspaceID)
 			},
 		},

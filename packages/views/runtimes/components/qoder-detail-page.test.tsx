@@ -150,6 +150,11 @@ describe("isQoderLocator", () => {
   });
 });
 
+it("separates the shared breadcrumb header from cloud runtime information",async()=>{
+ const client=mount();const heading=await screen.findByRole("heading",{name:"Qoder Cloud Agents"});
+ const navigation=document.querySelector("[data-page-header]");expect(navigation).toHaveClass("h-12","px-4");
+ expect(navigation).toHaveTextContent("Qoder Cloud Agents");expect(navigation).not.toContainElement(heading);client.clear();
+});
 it("shows the connection with its agents and no machine-level controls", async () => {
   const client = mount();
   expect(
@@ -246,6 +251,11 @@ it("disconnects after confirming the latest agents to unbind", async () => {
   client.clear();
 });
 
+it("keeps shared navigation when cloud runtime is unavailable",async()=>{
+ mocks.getQoderConnection.mockResolvedValue({...connection,available:false});const client=mount();
+ await screen.findByText(enRuntimes.qoder.unavailable);
+ expect(document.querySelector('[data-page-header]')).toHaveClass("h-12","px-4");client.clear();
+});
 it("shows members the connection read-only", async () => {
   mocks.listMembers.mockResolvedValue([{ user_id: "owner", role: "member" }]);
   const client = mount();

@@ -273,13 +273,11 @@ describe("IntegrationsTab", () => {
   it("renders the shared bind entries for an owner when configured and supported", () => {
     renderTab(<IntegrationsTab agent={agent} />);
     expect(screen.getByText("Lark")).toBeTruthy();
-    expect(screen.getByText("Slack")).toBeTruthy();
-    expect(screen.getByText("Telegram")).toBeTruthy();
+    expect(screen.queryByText("Slack")).toBeNull();
+    expect(screen.queryByText("Telegram")).toBeNull();
     expect(screen.getByTestId("lark-bind-button").getAttribute("data-agent-id")).toBe("agent-1");
-    expect(screen.getByTestId("slack-bind-button").getAttribute("data-agent-id")).toBe("agent-1");
-    expect(screen.getByTestId("telegram-bind-button").getAttribute("data-agent-id")).toBe(
-      "agent-1",
-    );
+    expect(screen.getByTestId("dingtalk-agent-connect")).toBeTruthy();
+    expect(screen.getByTestId("wecom-bind-button").getAttribute("data-agent-id")).toBe("agent-1");
   });
 
   it("shows only this Agent's 1:1 bot and its groups", () => {
@@ -568,10 +566,9 @@ describe("IntegrationsTab", () => {
     expect(screen.queryByTestId("slack-bind-button")).toBeNull();
     expect(screen.queryByTestId("wecom-bind-button")).toBeNull();
     expect(screen.queryByTestId("telegram-bind-button")).toBeNull();
-    // The Slack, WeCom and Telegram sections fall back to the shared members note.
     expect(
       screen.getAllByText(/Only workspace owners and admins can manage this connection/i),
-    ).toHaveLength(3);
+    ).toHaveLength(1);
   });
 
   it("renders the bind entry (not coming-soon) when installs are unavailable but the agent is already bound", () => {

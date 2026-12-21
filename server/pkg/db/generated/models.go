@@ -102,10 +102,11 @@ type AgentRuntime struct {
 }
 
 type AgentSkill struct {
-	AgentID   pgtype.UUID        `json:"agent_id"`
-	SkillID   pgtype.UUID        `json:"skill_id"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	Enabled   bool               `json:"enabled"`
+	AgentID         pgtype.UUID        `json:"agent_id"`
+	SkillID         pgtype.UUID        `json:"skill_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	Enabled         bool               `json:"enabled"`
+	PinnedVersionID pgtype.UUID        `json:"pinned_version_id"`
 }
 
 type AgentTaskQueue struct {
@@ -781,6 +782,8 @@ type GithubPullRequest struct {
 	ChecksRollupState   pgtype.Text        `json:"checks_rollup_state"`
 	SnapshotHeadSha     string             `json:"snapshot_head_sha"`
 	SnapshotFetchedAt   pgtype.Timestamptz `json:"snapshot_fetched_at"`
+	BaseRef             pgtype.Text        `json:"base_ref"`
+	SnapshotBaseRef     string             `json:"snapshot_base_ref"`
 }
 
 type GithubPullRequestCheckRun struct {
@@ -885,6 +888,25 @@ type IssueDependency struct {
 	Type             string      `json:"type"`
 }
 
+type IssueEvidence struct {
+	ID              pgtype.UUID        `json:"id"`
+	Sequence        int64              `json:"sequence"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	IssueID         pgtype.UUID        `json:"issue_id"`
+	IssueRevision   int64              `json:"issue_revision"`
+	Kind            string             `json:"kind"`
+	Source          string             `json:"source"`
+	Reference       string             `json:"reference"`
+	Version         string             `json:"version"`
+	CollectedAt     pgtype.Timestamptz `json:"collected_at"`
+	ReviewerID      pgtype.UUID        `json:"reviewer_id"`
+	ActorID         pgtype.UUID        `json:"actor_id"`
+	ClientRequestID pgtype.UUID        `json:"client_request_id"`
+	RequestPayload  []byte             `json:"request_payload"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	TargetBranch    pgtype.Text        `json:"target_branch"`
+}
+
 type IssueLabel struct {
 	ID           pgtype.UUID        `json:"id"`
 	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
@@ -945,6 +967,21 @@ type IssueReaction struct {
 	ActorID     pgtype.UUID        `json:"actor_id"`
 	Emoji       string             `json:"emoji"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type IssueReviewDecision struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	IssueID         pgtype.UUID        `json:"issue_id"`
+	EvidenceID      pgtype.UUID        `json:"evidence_id"`
+	IssueRevision   int64              `json:"issue_revision"`
+	Version         string             `json:"version"`
+	ActorID         pgtype.UUID        `json:"actor_id"`
+	Conclusion      string             `json:"conclusion"`
+	Reason          string             `json:"reason"`
+	ClientRequestID pgtype.UUID        `json:"client_request_id"`
+	RequestPayload  []byte             `json:"request_payload"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
 type IssueSourceContext struct {
@@ -1107,6 +1144,29 @@ type IssueWorkflow struct {
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 	IsDefault        bool               `json:"is_default"`
 	OwnerID          pgtype.UUID        `json:"owner_id"`
+}
+
+type IssueWorkflowGraph struct {
+	WorkflowID  pgtype.UUID        `json:"workflow_id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Version     int64              `json:"version"`
+	Definition  []byte             `json:"definition"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type IssueWorkflowGraphRun struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	IssueID         pgtype.UUID        `json:"issue_id"`
+	WorkflowID      pgtype.UUID        `json:"workflow_id"`
+	GraphVersion    int64              `json:"graph_version"`
+	OwnerID         pgtype.UUID        `json:"owner_id"`
+	ClientRequestID pgtype.UUID        `json:"client_request_id"`
+	Revision        int64              `json:"revision"`
+	State           []byte             `json:"state"`
+	Requests        []byte             `json:"requests"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 type LarkBindingToken struct {
@@ -1462,6 +1522,8 @@ type Skill struct {
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
 	PluginInstallationID pgtype.UUID        `json:"plugin_installation_id"`
+	VersioningEnabled    bool               `json:"versioning_enabled"`
+	PublishedVersionID   pgtype.UUID        `json:"published_version_id"`
 }
 
 type SkillFile struct {
@@ -1477,6 +1539,19 @@ type SkillToLabel struct {
 	SkillID   pgtype.UUID        `json:"skill_id"`
 	LabelID   pgtype.UUID        `json:"label_id"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type SkillVersion struct {
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	SkillID           pgtype.UUID        `json:"skill_id"`
+	Version           int32              `json:"version"`
+	RequestID         pgtype.UUID        `json:"request_id"`
+	ExpectedUpdatedAt pgtype.Timestamptz `json:"expected_updated_at"`
+	Snapshot          []byte             `json:"snapshot"`
+	ContentHash       string             `json:"content_hash"`
+	PublishedBy       pgtype.UUID        `json:"published_by"`
+	PublishedAt       pgtype.Timestamptz `json:"published_at"`
 }
 
 type Squad struct {
@@ -1540,6 +1615,23 @@ type TaskMessage struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	OutputTruncated pgtype.Bool        `json:"output_truncated"`
 	CallID          pgtype.Text        `json:"call_id"`
+}
+
+type TaskSkillPreparation struct {
+	ID           pgtype.UUID        `json:"id"`
+	TaskID       pgtype.UUID        `json:"task_id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	Attempt      int32              `json:"attempt"`
+	DispatchedAt pgtype.Timestamptz `json:"dispatched_at"`
+	PreparedAt   pgtype.Timestamptz `json:"prepared_at"`
+	Bundles      []byte             `json:"bundles"`
+}
+
+type TaskSkillSelection struct {
+	TaskID      pgtype.UUID        `json:"task_id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Bundles     []byte             `json:"bundles"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
 type TaskSupplement struct {

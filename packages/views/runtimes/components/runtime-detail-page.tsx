@@ -17,6 +17,7 @@ import {
 import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { PAGE_GUTTER, PAGE_RAIL } from "../../layout/page-header";
+import { BreadcrumbHeader } from "../../layout/breadcrumb-header";
 import { cn } from "@multica/ui/lib/utils";
 import { AppLink } from "../../navigation";
 import { buildWorkloadIndex, RuntimeList } from "./runtime-list";
@@ -31,6 +32,7 @@ import { MachineCliSection } from "./machine-cli-section";
 import { isQoderLocator, QoderDetailPage } from "./qoder-detail-page";
 import { HealthIcon, useHealthLabel } from "./shared";
 import { useT, useTimeAgo } from "../../i18n";
+import { RuntimeDiscoveryActions } from "./runtime-discovery-actions";
 
 export interface RuntimeDetailPageProps {
   /** A machine id, or a legacy runtime id that locates its machine. */
@@ -190,6 +192,10 @@ export function RuntimeDetailPage({
   if (!machine) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
+        <BreadcrumbHeader
+          segments={[{ href: paths.runtimes(), label: t(($) => $.page.title) }]}
+          leaf={<span className="truncate text-foreground">{t(($) => $.machine.not_found_title)}</span>}
+        />
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-16 text-center">
           <AlertCircle className="h-8 w-8 text-destructive" />
           <div>
@@ -216,20 +222,13 @@ export function RuntimeDetailPage({
   const busyCount = machine.runningCount + machine.queuedCount;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="shrink-0 border-b bg-background pb-5 pt-3">
+      <BreadcrumbHeader
+        segments={[{ href: paths.runtimes(), label: t(($) => $.page.title) }]}
+        leaf={<span className="truncate text-foreground">{machine.title}</span>}
+      />
+      <section className="shrink-0 border-b bg-background py-5" data-detail-summary>
         <div className={cn(PAGE_RAIL, PAGE_GUTTER)}>
-          <div className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
-            <AppLink
-              href={paths.runtimes()}
-              className="rounded-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {t(($) => $.page.title)}
-            </AppLink>
-            <span aria-hidden="true">/</span>
-            <span className="truncate text-foreground">{machine.title}</span>
-          </div>
-
-          <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div className="flex min-w-0 items-start gap-4">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border bg-card sm:h-14 sm:w-14">
                 <Icon
@@ -299,10 +298,11 @@ export function RuntimeDetailPage({
             </div>
           </div>
         </div>
-      </header>
+      </section>
 
       <div className="min-h-0 flex-1 overflow-y-auto bg-background">
-        <div className={cn(PAGE_RAIL, PAGE_GUTTER, "py-4 sm:py-6")}>
+        <div data-page-content className={cn(PAGE_RAIL, PAGE_GUTTER, "py-4 sm:py-6")}>
+          <div className="mb-4"><RuntimeDiscoveryActions key={wsId} runtimes={machineRuntimes} /></div>
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div className="min-w-0">
               <h2 className="text-body font-semibold">
@@ -377,12 +377,17 @@ export function RuntimeDetailPage({
 }
 
 function MachineDetailSkeleton() {
+  const paths = useWorkspacePaths();
+  const { t } = useT("runtimes");
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b pb-5 pt-3">
+      <BreadcrumbHeader
+        segments={[{ href: paths.runtimes(), label: t(($) => $.page.title) }]}
+        leaf={<Skeleton className="h-4 w-36 max-w-full" />}
+      />
+      <div className="border-b py-5" data-detail-summary>
         <div className={cn(PAGE_RAIL, PAGE_GUTTER)}>
-          <Skeleton className="h-3 w-36" />
-          <div className="mt-4 flex items-start gap-4">
+          <div className="flex items-start gap-4">
             <Skeleton className="h-14 w-14 rounded-xl" />
             <div className="flex-1">
               <Skeleton className="h-7 w-64" />

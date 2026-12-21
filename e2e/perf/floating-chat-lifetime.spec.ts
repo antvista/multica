@@ -26,6 +26,8 @@ test.use({ viewport: { width: 1280, height: 800 }, locale: "en-US", serviceWorke
 
 test("closing floating chat releases its list and preserves the live composer", async ({ page, context, baseURL }) => {
   const origin = new URL(baseURL ?? "http://localhost:3000").origin;
+  const apiOrigin = new URL(process.env.PLAYWRIGHT_API_BASE_URL ?? origin).origin;
+  const corsHeaders = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Credentials": "true" };
   const unexpected: string[] = [];
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -73,7 +75,9 @@ test("closing floating chat releases its list and preserves the live composer", 
       };
       case `/api/tasks/${taskId}/messages`: return taskMessages;
       case `/api/chat/sessions/${sessionId}/read`: return {};
-      case `/api/chat/sessions/${sessionId}/draft-restores`: return [];
+      case `/api/chat/sessions/${sessionId}/draft-restores`: return { restores: [] };
+      case "/api/skills": return [];
+      case "/api/autopilots": return { autopilots: [], total: 0 };
       case "/api/chat/pending-tasks/has-any": return { has_pending: true };
       case "/api/projects": return { projects: [], total: 0 };
       case "/api/issues": return { issues: [], total: 0 };
@@ -109,12 +113,19 @@ test("closing floating chat releases its list and preserves the live composer", 
   };
   await context.route("**/*", async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== origin) return route.abort();
-    if (!url.pathname.startsWith("/api/")) return route.continue();
+    if (url.origin !== origin && url.origin !== apiOrigin) return route.abort();
+    if (!url.pathname.startsWith("/api/")) return url.origin === origin ? route.continue() : route.abort();
+    if (route.request().method() === "OPTIONS") {
+      return route.fulfill({ status: 204, headers: {
+        ...corsHeaders,
+        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+        "Access-Control-Allow-Headers": route.request().headers()["access-control-request-headers"] ?? "content-type",
+      } });
+    }
     if (url.pathname === "/api/upload-file") {
       uploadStarted = true;
       await uploadGate;
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      return route.fulfill({ status: 200, headers: corsHeaders, contentType: "application/json", body: JSON.stringify({
         id: "66666666-6666-4666-8666-666666666666", workspace_id: wsId,
         issue_id: null, comment_id: null, chat_session_id: sessionId, uploader_id: userId,
         filename: "pending.txt", url: `${origin}/fixture-upload.txt`,
@@ -124,7 +135,7 @@ test("closing floating chat releases its list and preserves the live composer", 
     }
     const body = responseFor(url.pathname);
     if (body === undefined) unexpected.push(url.pathname);
-    await route.fulfill({ status: body === undefined ? 404 : 200,
+    await route.fulfill({ status: body === undefined ? 404 : 200, headers: corsHeaders,
       contentType: "application/json", body: JSON.stringify(body ?? {}) });
   });
   let invalidateMessages = () => {};

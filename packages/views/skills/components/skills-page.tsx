@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   Download,
   HardDrive,
+  LayoutGrid,
+  List,
   Lock,
   Pencil,
   Plus,
@@ -50,7 +52,9 @@ import {
   TooltipTrigger,
 } from "@multica/ui/components/ui/tooltip";
 import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
+import { cn } from "@multica/ui/lib/utils";
 import {
+  AppLink,
   rowLinkInteractiveProps,
   useNavigation,
   useRowLink,
@@ -60,6 +64,7 @@ import {
   CollectionPageHeaderAction,
   CollectionPageState,
 } from "../../layout/collection-page";
+import { PAGE_GUTTER } from "../../layout/page-header";
 import { canEditSkill } from "../hooks/use-can-edit-skill";
 import { originSourceUrl, readOrigin } from "../lib/origin";
 import { rowMatchesFilters, type SkillRow } from "./skill-list-filter";
@@ -107,8 +112,8 @@ import { docsLocalePrefix } from "../../common/docs-locale";
 // - Container < @2xl (phones, slim split panes): static core set
 //   (name + usedBy), no horizontal scroll, column toggles don't apply.
 const GRID_COLS =
-  "grid-cols-[0.75rem_1rem_minmax(120px,1fr)_var(--lgc-usedby)_1.75rem_0.75rem] " +
-  "@2xl:grid-cols-[0.75rem_1rem_minmax(200px,1fr)_var(--lgc-usedby)_var(--lgc-source)_var(--lgc-creator)_var(--lgc-updated)_var(--lgc-created)_1.75rem_0.75rem]";
+  "grid-cols-[0.25rem_1rem_minmax(120px,1fr)_var(--lgc-usedby)_1.75rem_0.25rem] " +
+  "@2xl:grid-cols-[0.25rem_1rem_minmax(200px,1fr)_var(--lgc-usedby)_var(--lgc-source)_var(--lgc-creator)_var(--lgc-updated)_var(--lgc-created)_1.75rem_0.25rem]";
 
 // h-12 rows. The virtualizer's fixed-size contract: every row renders at
 // exactly this height, which is what lets it skip per-row measurement.
@@ -124,10 +129,10 @@ const COLUMN_WIDTHS: Record<SkillColumnKey, number> = {
   created: 104,
 };
 
-// Fixed tracks (edges 12+12, checkbox 16, name min 200, kebab 28) plus the
+// Fixed tracks (edges 4+4, checkbox 16, name min 200, kebab 28) plus the
 // 9 gap-x-3 gaps between the wide template's 10 tracks (zero-width tracks
-// still carry gaps).
-const FIXED_TRACKS_WIDTH = 268 + 9 * 12;
+// still carry gaps). Edge 4 + gap 12 aligns the checkbox to the 16px gutter.
+const FIXED_TRACKS_WIDTH = 252 + 9 * 12;
 
 function columnTrackVars(
   isVisible: (key: SkillColumnKey) => boolean,
@@ -162,9 +167,13 @@ export { rowMatchesFilters, type SkillRow } from "./skill-list-filter";
 function PageHeaderBar({
   totalCount,
   onCreate,
+  view,
+  onViewChange,
 }: {
   totalCount: number;
   onCreate: () => void;
+  view: "list" | "cards";
+  onViewChange?: (view: "list" | "cards") => void;
 }) {
   const { t, i18n } = useT("skills");
   return (
@@ -177,11 +186,38 @@ function PageHeaderBar({
         label: t(($) => $.page.learn_more),
       }}
       actions={
-        <CollectionPageHeaderAction
-          icon={Plus}
-          label={t(($) => $.page.new_skill)}
-          onClick={onCreate}
-        />
+        <>
+          {onViewChange && (
+            <div className="flex items-center gap-0.5 rounded-lg border border-surface-border bg-background p-0.5">
+              <Button
+                type="button"
+                variant={view === "list" ? "brandSubtle" : "ghost"}
+                size="icon-sm"
+                aria-label={t(($) => $.page.list_view)}
+                aria-pressed={view === "list"}
+                onClick={() => onViewChange("list")}
+              >
+                <List aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant={view === "cards" ? "brandSubtle" : "ghost"}
+                size="icon-sm"
+                aria-label={t(($) => $.page.card_view)}
+                aria-pressed={view === "cards"}
+                onClick={() => onViewChange("cards")}
+              >
+                <LayoutGrid aria-hidden="true" />
+              </Button>
+            </div>
+          )}
+          <CollectionPageHeaderAction
+            variant="brand"
+            icon={Plus}
+            label={t(($) => $.page.new_skill)}
+            onClick={onCreate}
+          />
+        </>
       }
     />
   );
@@ -309,7 +345,7 @@ function UsedByCell({ agents }: { agents: Agent[] }) {
   );
 }
 
-function SourceCell({
+function SkillSource({
   skill,
   runtime,
 }: {
@@ -346,7 +382,7 @@ function SourceCell({
   const sourceUrl = originSourceUrl(origin);
 
   return (
-    <ListGridCell className="hidden gap-1.5 text-caption text-muted-foreground @2xl:flex">
+    <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
       {icon}
       {sourceUrl ? (
         <Tooltip>
@@ -368,7 +404,7 @@ function SourceCell({
       ) : (
         <span className="min-w-0 truncate">{label}</span>
       )}
-    </ListGridCell>
+    </span>
   );
 }
 
@@ -515,7 +551,7 @@ function SkillListHeader({
 function LoadingSkeleton() {
   return (
     <ListGrid
-      className={GRID_COLS}
+      className={`loading-placeholder ${GRID_COLS}`}
       style={columnTrackVars((key) => !DEFAULT_HIDDEN_COLUMNS.includes(key))}
     >
       <ListGridHeader>
@@ -596,6 +632,8 @@ export default function SkillsPage() {
     new Set(),
   );
   const [search, setSearch] = useState("");
+  const [view, setView] = useState<"list" | "cards">("list");
+  const [visibleCards, setVisibleCards] = useState(24);
 
   // Persisted view preferences (per workspace, per user/device). Header sort
   // buttons and the toolbar's display panel mutate the SAME store, so both
@@ -713,6 +751,7 @@ export default function SkillsPage() {
     getScrollElement: () => listScrollRef.current,
     estimateSize: () => ROW_HEIGHT,
     overscan: 10,
+    enabled: view === "list",
   });
 
   const handleCreated = (skill: Skill) => {
@@ -728,11 +767,17 @@ export default function SkillsPage() {
     );
   };
 
-  // --- List request error ---
+  const createDialog = createOpen && (
+    <CreateSkillDialog
+      onClose={() => setCreateOpen(false)}
+      onCreated={handleCreated}
+    />
+  );
+
   if (listError) {
     return (
       <div className="flex flex-1 min-h-0 flex-col">
-        <PageHeaderBar totalCount={0} onCreate={() => setCreateOpen(true)} />
+        <PageHeaderBar totalCount={0} view={view} onCreate={() => setCreateOpen(true)} />
         <CollectionPageState
           role="alert"
           tone="destructive"
@@ -754,6 +799,7 @@ export default function SkillsPage() {
             </Button>
           }
         />
+        {createDialog}
       </div>
     );
   }
@@ -781,13 +827,15 @@ export default function SkillsPage() {
     <div className="relative flex flex-1 min-h-0 flex-col">
       <PageHeaderBar
         totalCount={totalCount}
+        view={view}
+        onViewChange={showEmpty ? undefined : setView}
         onCreate={() => setCreateOpen(true)}
       />
 
       {supportingQueryDown && (
         <div
           role="status"
-          className="flex shrink-0 items-start gap-2 border-b bg-warning/10 px-6 py-2 text-caption text-muted-foreground"
+          className={cn("flex shrink-0 items-start gap-2 border-b bg-warning/10 py-2 text-caption text-muted-foreground", PAGE_GUTTER)}
         >
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
           <span>{t(($) => $.page.supporting_data_warning)}</span>
@@ -816,10 +864,74 @@ export default function SkillsPage() {
             onToggleColumn={toggleColumn}
             allRows={allRows}
             visibleCount={rows.length}
+            showColumnControls={view === "list"}
           />
           {isLoading ? (
             <div className="flex-1 overflow-y-auto @container">
               <LoadingSkeleton />
+            </div>
+          ) : view === "cards" ? (
+            <div className={cn("min-h-0 flex-1 overflow-auto bg-background pb-16 pt-4", PAGE_GUTTER)} data-page-content>
+              {rows.length === 0 ? (
+                <p className="py-16 text-center text-body text-muted-foreground">
+                  {t(($) => $.page.no_matches.title)}
+                </p>
+              ) : (
+                <ul className="grid w-full grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-3">
+                  {rows.slice(0, visibleCards).map((row) => {
+                    const { skill } = row;
+                    const selected = selectedIds.has(skill.id);
+                    return (
+                      <li
+                        key={skill.id}
+                        data-material-part="card"
+                        data-material-selected={selected ? "true" : undefined}
+                        className={cn(
+                          "group/row flex min-w-0 flex-col gap-3 rounded-xl border border-surface-border bg-card p-4 shadow-[var(--surface-shadow)] transition-colors hover:border-brand/40 focus-within:border-brand/50",
+                          selected && "border-brand bg-brand/5 hover:border-brand",
+                        )}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand">
+                            <SkillIcon aria-hidden="true" className="size-4" />
+                          </span>
+                          <AppLink
+                            href={paths.skillDetail(skill.id)}
+                            newTabTitle={skill.name}
+                            className="min-w-0 flex-1 truncate rounded-sm text-body font-semibold text-foreground hover:text-brand hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                          >
+                            {skill.name}
+                          </AppLink>
+                          <Checkbox
+                            checked={selected}
+                            onCheckedChange={() => toggleSelected(skill.id)}
+                            aria-label={skill.name}
+                          />
+                          <SkillRowActions row={row} ctx={actionsCtx} alwaysVisible />
+                        </div>
+                        {skill.description && (
+                          <p className="line-clamp-2 break-words text-caption text-muted-foreground">{skill.description}</p>
+                        )}
+                        <div className="mt-auto flex min-w-0 items-center justify-between gap-2 pt-2">
+                          <SkillSource skill={skill} runtime={row.runtime} />
+                          {row.agents.length > 0 && (
+                            <span className="shrink-0 text-caption text-muted-foreground">
+                              {t(($) => $.table.used_by)} <span className="tabular-nums">{row.agents.length}</span>
+                            </span>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {rows.length > visibleCards && (
+                <div className="mt-4 flex justify-center">
+                  <Button type="button" variant="outline" onClick={() => setVisibleCards((count) => count + 24)}>
+                    {t(($) => $.page.show_more)}
+                  </Button>
+                </div>
+              )}
             </div>
           ) : (
           <div
@@ -857,6 +969,7 @@ export default function SkillsPage() {
                 return (
               <ListGridRow
                 key={row.skill.id}
+                data-material-selected={selectedIds.has(row.skill.id) ? "true" : undefined}
                 className={`cursor-pointer ${
                   selectedIds.has(row.skill.id) ? "bg-accent/30" : ""
                 }`}
@@ -873,7 +986,9 @@ export default function SkillsPage() {
                   <ListGridCell className="px-0" />
                 )}
                 {isColVisible("source") ? (
-                  <SourceCell skill={row.skill} runtime={row.runtime} />
+                  <ListGridCell className="hidden @2xl:flex">
+                    <SkillSource skill={row.skill} runtime={row.runtime} />
+                  </ListGridCell>
                 ) : (
                   <ListGridCell className="hidden px-0 @2xl:flex" />
                 )}
@@ -915,12 +1030,7 @@ export default function SkillsPage() {
         onClear={() => setSelectedIds(new Set())}
       />
 
-      {createOpen && (
-        <CreateSkillDialog
-          onClose={() => setCreateOpen(false)}
-          onCreated={handleCreated}
-        />
-      )}
+      {createDialog}
     </div>
   );
 }

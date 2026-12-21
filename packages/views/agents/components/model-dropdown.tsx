@@ -35,6 +35,7 @@ import { ModelSearchHeader } from "./model-search-header";
 export function ModelDropdown({
   runtimeId,
   runtimeOnline,
+  workspaceSlug,
   value,
   onChange,
   onAutomaticChange = onChange,
@@ -42,6 +43,7 @@ export function ModelDropdown({
 }: {
   runtimeId: string | null;
   runtimeOnline: boolean;
+  workspaceSlug?: string;
   value: string;
   onChange: (value: string) => void;
   /** Automatic value cleanup, separate from explicit user selections. */
@@ -54,7 +56,7 @@ export function ModelDropdown({
   const [search, setSearch] = useState("");
 
   const modelsQuery = useQuery(
-    runtimeModelsOptions(runtimeOnline ? runtimeId : null),
+    runtimeModelsOptions(runtimeOnline ? runtimeId : null, workspaceSlug),
   );
 
   const supported = modelsQuery.data?.supported ?? true;
@@ -116,7 +118,7 @@ export function ModelDropdown({
 
   const refresh = () => {
     if (!runtimeId || !runtimeOnline) return;
-    void refreshRuntimeModels(queryClient, runtimeId).catch(() => {
+    void refreshRuntimeModels(queryClient, runtimeId, workspaceSlug).catch(() => {
       // React Query owns the error state rendered below. Swallow the returned
       // promise rejection so a failed manual refresh is not also unhandled.
     });

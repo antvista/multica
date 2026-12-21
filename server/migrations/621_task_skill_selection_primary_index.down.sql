@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS task_skill_selection_primary_candidate_idx;

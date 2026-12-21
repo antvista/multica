@@ -1,10 +1,8 @@
 /** Messaging integrations that live under the Channels page. */
 export const CHANNEL_INTEGRATIONS = [
   "lark",
-  "slack",
   "dingtalk",
   "wecom",
-  "telegram",
 ] as const;
 
 export type ChannelIntegration = (typeof CHANNEL_INTEGRATIONS)[number];
@@ -67,6 +65,11 @@ export function resolveSettingsLocation(
         integration: isChannelIntegration(integration) ? integration : null,
       };
     }
+    case "slack":
+    case "telegram":
+      return { tab: "channels", section: null, integration: null };
+    case "channels":
+      return { tab, section, integration: isChannelIntegration(integration) ? integration : null };
     default:
       if (isChannelIntegration(tab)) {
         return { tab: "channels", section: null, integration: tab };

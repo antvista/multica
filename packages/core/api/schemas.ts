@@ -407,6 +407,8 @@ export const GitHubPullRequestSchema = z.object({
   title: z.string(),
   state: z.string(),
   html_url: z.string(),
+  head_sha: z.string().optional(),
+  base_ref: z.string().nullable().optional(),
   branch: z.string().nullable(),
   author_login: z.string().nullable(),
   author_avatar_url: z.string().nullable(),
@@ -3528,6 +3530,10 @@ export const SkillFileSchema = z.object({
 // `files`: those belong on the detail endpoint. Defaulting them here used
 // to invent empty bodies on every list row (GH #2174).
 export const SkillSummarySchema = z.object({
+  versioning_enabled: z.boolean().default(false),
+  published_version_id: z.string().nullable().default(null),
+  pinned_version_id: z.string().nullable().optional(),
+  pinned_version: z.number().int().positive().nullable().optional(),
   id: z.string(),
   workspace_id: z.string(),
   name: z.string(),
@@ -3569,6 +3575,57 @@ export const EMPTY_SKILL: Skill = {
 export const SkillSummaryListSchema = z.array(SkillSummarySchema).default([]);
 
 export const EMPTY_SKILL_SUMMARY_LIST: SkillSummary[] = [];
+
+export const SkillWriteSchema = SkillSchema.extend({
+  id: z.string().min(1),
+  updated_at: z.string().min(1),
+  content: z.string(),
+  files: z.array(SkillFileSchema),
+});
+
+export const SkillVersionSchema = z.object({
+  id: z.string().min(1),
+  skill_id: z.string().min(1),
+  version: z.number().int().positive(),
+  name: z.string(),
+  description: z.string(),
+  content: z.string(),
+  files: z.array(z.object({ path: z.string(), content: z.string() }).loose()),
+  content_hash: z.string().min(1),
+  published_by: z.string().nullable(),
+  published_at: z.string().min(1),
+  source: z.record(z.string(), z.unknown()).nullable(),
+}).loose();
+
+export const SkillVersionsResponseSchema = z.object({
+  versions: z.array(SkillVersionSchema),
+  published_version_id: z.string().nullable(),
+  versioning_enabled: z.boolean(),
+}).loose();
+
+export const PublishedSkillVersionSchema = z.object({
+  published_version_id: z.string().min(1),
+}).loose();
+
+export const TaskSkillVersionsResponseSchema = z.object({
+  supported: z.boolean(),
+  selection_created_at: z.string().nullable(),
+  skills: z.array(z.object({
+    id: z.string(),
+    name: z.string(),
+    source: z.union([z.string(), z.record(z.string(), z.unknown())]).nullable(),
+    version_id: z.string().nullable(),
+    version: z.number().int().positive().nullable(),
+    content_hash: z.string(),
+    status: z.enum(["selected", "prepared", "unverified"]).catch("unverified"),
+    prepared_at: z.string().nullable(),
+  }).loose()),
+  preparations: z.array(z.object({
+    attempt: z.number().int().nonnegative(),
+    dispatched_at: z.string().nullable(),
+    prepared_at: z.string().nullable(),
+  }).loose()),
+}).loose();
 
 export const SkillImportExistingSkillSchema = z.object({
   id: z.string(),

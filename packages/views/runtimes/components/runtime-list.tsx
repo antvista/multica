@@ -575,13 +575,6 @@ export function RuntimeRowMenu({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const isCustomRuntime = !!runtime.profile_id;
-  // Delete is the row's only management action; if the row can't run it, drop
-  // the kebab entirely so the column doesn't render a near-empty popover. We
-  // used to also hide it for self-healing runtimes (live local daemon
-  // re-registers within seconds), but MUL-3352 surfaced that owners read
-  // a missing kebab as "I lost my permission" rather than "the daemon
-  // would undo this". The dialog now carries the self-heal warning and
-  // the user gets to decide.
 
   if (!canDelete) {
     return <span aria-hidden />;
@@ -618,13 +611,13 @@ export function RuntimeRowMenu({
               <DropdownMenuSeparator />
             </>
           )}
-          {isCustomRuntime && profile && (
+          {canDelete&&isCustomRuntime && profile && (
             <DropdownMenuItem onClick={() => setEditOpen(true)}>
               <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
               {t(($) => $.list.edit_action)}
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem
+          {canDelete&&<DropdownMenuItem
             variant="destructive"
             onClick={() => setDeleteOpen(true)}
             title={t(($) => $.list.delete_permission_hint)}
@@ -633,7 +626,7 @@ export function RuntimeRowMenu({
             {isCustomRuntime
               ? t(($) => $.list.delete_profile_action)
               : t(($) => $.list.delete_action)}
-          </DropdownMenuItem>
+          </DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>
       {isCustomRuntime && profile && editOpen && (

@@ -95,7 +95,7 @@ export function DataTable<TData>({
   getRowProps,
   footer,
   virtualizeRows = false,
-  virtualRowHeight = 41,
+  virtualRowHeight = 45,
   virtualOverscan = 10,
   className,
   ...props
@@ -399,6 +399,7 @@ export function DataTable<TData>({
       <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={scrollRef}
+        data-material-part="table"
         className="flex min-h-0 flex-1 flex-col overflow-auto bg-background"
       >
         <table
@@ -416,7 +417,7 @@ export function DataTable<TData>({
             * strip flickers black. The mix resolves to the same colour
             * bg-muted/30 composited to, and a header that scrolled content
             * passes behind has no reason to show it through anyway. */}
-          <TableHeader className="sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_30%,var(--background))]">
+          <TableHeader className="sticky top-0 z-10 bg-[var(--table-header)]">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id} className="hover:bg-transparent">
                 {headerGroup.headers.map((header) => {
@@ -472,9 +473,9 @@ export function DataTable<TData>({
                       // muted with background to preserve the same visual tone
                       // as muted/30 without introducing alpha.
                       className={cn(
-                        "relative h-8 overflow-hidden border-r px-4 py-2 text-caption uppercase tracking-wider text-muted-foreground last:border-r-0",
+                        "relative h-10 overflow-hidden border-r px-4 py-2 text-caption font-medium tracking-normal text-muted-foreground last:border-r-0",
                         isPinned &&
-                          "bg-[color-mix(in_oklab,var(--muted)_30%,var(--background))]",
+                          "bg-[var(--table-header)]",
                       )}
                       style={getCellStyle(header.column, {
                         hasExplicitSize: columnHasExplicitSize,
@@ -646,6 +647,7 @@ function DataTableBody<TData>({
         key={row.id}
         {...rowAttributes}
         {...measured}
+        data-material-part="table-row"
         data-state={row.getIsSelected() && "selected"}
         onClick={
           onRowClick

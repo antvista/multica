@@ -1,4 +1,8 @@
 import type { ZodType } from "zod";
+import { SkillVersionSchema, SkillVersionsResponseSchema, PublishedSkillVersionSchema, TaskSkillVersionsResponseSchema, SkillWriteSchema } from "./schemas";
+import { GraphDefinitionResponseSchema, GraphRunSchema, GraphRunsSchema, GraphPreviewSchema, type GraphMockResults, type WorkflowGraph, type GraphAction } from "../issue-workflows/graph-schema";
+import type { IssueEvidence, IssueReviewDecision, CreateIssueEvidenceRequest, CreateIssueReviewDecisionRequest, ListIssueEvidenceResponse, ListIssueReviewDecisionsResponse } from "../types/issue-review";
+import { IssueEvidenceSchema, IssueReviewDecisionWriteSchema, ListIssueEvidenceResponseSchema, ListIssueReviewDecisionsResponseSchema } from "./issue-review-schema";
 import { AgentRuntimeSchema, EMPTY_RUNTIME } from "../runtimes/schema";
 import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup, SystemWakeup, WakeupRun, WorkspaceSystemWakeup } from "../types/issue-wakeup";
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
@@ -1406,6 +1410,30 @@ export class ApiClient {
     await this.fetch(`/api/issues/${encodeURIComponent(issueId)}/wakeups/${encodeURIComponent(wakeupId)}/disable`, { method: "POST" });
   }
 
+  async listIssueEvidence(wsId: string, issueId: string, signal?: AbortSignal): Promise<ListIssueEvidenceResponse> {
+    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/evidence`, { headers: { "X-Workspace-ID": wsId }, signal });
+    return parseWithFallback(raw, ListIssueEvidenceResponseSchema, { evidence: [] }, { endpoint: "GET /api/issues/:id/evidence" });
+  }
+
+  async createIssueEvidence(wsId: string, issueId: string, input: CreateIssueEvidenceRequest): Promise<IssueEvidence> {
+    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/evidence`, { method: "POST", headers: { "X-Workspace-ID": wsId }, body: JSON.stringify(input) });
+    const evidence = parseWithFallback<IssueEvidence | null>(raw, IssueEvidenceSchema, null, { endpoint: "POST /api/issues/:id/evidence" });
+    if (!evidence) throw new Error("POST /api/issues/:id/evidence returned malformed evidence");
+    return evidence;
+  }
+
+  async listIssueReviewDecisions(wsId: string, issueId: string, signal?: AbortSignal): Promise<ListIssueReviewDecisionsResponse> {
+    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/review-decisions`, { headers: { "X-Workspace-ID": wsId }, signal });
+    return parseWithFallback(raw, ListIssueReviewDecisionsResponseSchema, { decisions: [] }, { endpoint: "GET /api/issues/:id/review-decisions" });
+  }
+
+  async createIssueReviewDecision(wsId: string, issueId: string, input: CreateIssueReviewDecisionRequest): Promise<IssueReviewDecision> {
+    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/review-decisions`, { method: "POST", headers: { "X-Workspace-ID": wsId }, body: JSON.stringify(input) });
+    const decision = parseWithFallback<IssueReviewDecision | null>(raw, IssueReviewDecisionWriteSchema, null, { endpoint: "POST /api/issues/:id/review-decisions" });
+    if (!decision) throw new Error("POST /api/issues/:id/review-decisions returned a malformed decision");
+    return decision;
+  }
+
   async getIssue(id: string, options?: { signal?: AbortSignal }): Promise<Issue> {
     const raw = await this.fetch<unknown>(
       `/api/issues/${encodeURIComponent(id)}`,
@@ -2060,6 +2088,17 @@ export class ApiClient {
       headers: workspaceHeader(workspaceSlug),
     });
     return parseWithFallback(raw, AgentRuntimeSchema.array(), [], { endpoint: "listRuntimes" });
+  }
+
+  async scanRuntime(runtimeId: string, workspaceId: string): Promise<{ providers: string[]; scanned_at: string }> {
+    const result = await this.fetch<{ providers: unknown; scanned_at: unknown }>(`/api/runtimes/${encodeURIComponent(runtimeId)}/scan`, {
+      method: "POST",
+      headers: { "X-Workspace-ID": workspaceId },
+    });
+    if (!Array.isArray(result.providers) || !result.providers.every((name) => typeof name === "string") || typeof result.scanned_at !== "string") {
+      throw new Error("Invalid runtime scan response");
+    }
+    return { providers: result.providers, scanned_at: result.scanned_at };
   }
 
   async listCloudRuntimeNodes(
@@ -2718,13 +2757,14 @@ export class ApiClient {
   // fabricated empty catalog or an endless spinner (MUL-5444).
   async initiateListModels(
     runtimeId: string,
-    options: { force?: boolean } = {},
+    options: { force?: boolean; workspaceSlug?: string } = {},
   ): Promise<RuntimeModelListRequest> {
     const query = options.force === true ? "?force=true" : "";
     const raw = await this.fetch<unknown>(
       `/api/runtimes/${runtimeId}/models${query}`,
       {
         method: "POST",
+        headers: workspaceHeader(options.workspaceSlug),
       },
     );
     return parseWithFallback<RuntimeModelListRequest>(
@@ -2738,9 +2778,11 @@ export class ApiClient {
   async getListModelsResult(
     runtimeId: string,
     requestId: string,
+    options: { workspaceSlug?: string } = {},
   ): Promise<RuntimeModelListRequest> {
     const raw = await this.fetch<unknown>(
       `/api/runtimes/${runtimeId}/models/${requestId}`,
+      { headers: workspaceHeader(options.workspaceSlug) },
     );
     return parseWithFallback<RuntimeModelListRequest>(
       raw,
@@ -3550,10 +3592,37 @@ export class ApiClient {
   }
 
   async updateSkill(id: string, data: UpdateSkillRequest): Promise<Skill> {
-    return this.fetch(`/api/skills/${id}`, {
-      method: "PUT",
-      body: JSON.stringify(data),
+    const raw = await this.fetch<unknown>(`/api/skills/${id}`, {
+      method: "PUT", body: JSON.stringify(data),
     });
+    SkillWriteSchema.parse(raw);
+    return parseWithFallback(raw, SkillWriteSchema, EMPTY_SKILL, { endpoint: `PUT /api/skills/${id}` });
+  }
+
+  async listSkillVersions(id: string) {
+    return SkillVersionsResponseSchema.parse(await this.fetch<unknown>(`/api/skills/${id}/versions`));
+  }
+
+  async publishSkillVersion(id: string, data: { request_id: string; expected_updated_at: string }) {
+    return SkillVersionSchema.parse(await this.fetch<unknown>(`/api/skills/${id}/versions`, {
+      method: "POST", body: JSON.stringify(data),
+    }));
+  }
+
+  async setPublishedSkillVersion(id: string, versionId: string) {
+    return PublishedSkillVersionSchema.parse(await this.fetch<unknown>(`/api/skills/${id}/published-version`, {
+      method: "POST", body: JSON.stringify({ version_id: versionId }),
+    }));
+  }
+
+  async setAgentSkillVersion(agentId: string, skillId: string, versionId: string | null): Promise<void> {
+    await this.fetch(`/api/agents/${agentId}/skills/${skillId}/version`, {
+      method: "PUT", body: JSON.stringify({ version_id: versionId }),
+    });
+  }
+
+  async getTaskSkillVersions(taskId: string) {
+    return TaskSkillVersionsResponseSchema.parse(await this.fetch<unknown>(`/api/tasks/${taskId}/skill-versions`));
   }
 
   async deleteSkill(id: string): Promise<void> {
@@ -3610,7 +3679,9 @@ export class ApiClient {
   }
 
   async listAgentSkills(agentId: string): Promise<SkillSummary[]> {
-    return this.fetch(`/api/agents/${agentId}/skills`);
+    const raw = await this.fetch<unknown>(`/api/agents/${agentId}/skills`);
+    SkillSummaryListSchema.parse(raw);
+    return parseWithFallback(raw, SkillSummaryListSchema, EMPTY_SKILL_SUMMARY_LIST, { endpoint: `GET /api/agents/${agentId}/skills` });
   }
 
   async setAgentSkills(agentId: string, data: SetAgentSkillsRequest): Promise<void> {
@@ -4187,6 +4258,30 @@ export class ApiClient {
 
   // Workspace workflows (MUL-7420). Any workspace member may read and create
   // workflows; only the workflow owner and workspace admins may edit or delete.
+  async previewWorkflowGraph(wsId: string, graph: WorkflowGraph, input: Record<string, unknown>, mockResults: GraphMockResults) {
+    return GraphPreviewSchema.parse(await this.fetch<unknown>("/api/issue-workflows/graph-preview", { method: "POST", headers: { "X-Workspace-ID": wsId }, body: JSON.stringify({ graph, input, mock_results: mockResults }) }));
+  }
+
+  async getWorkflowGraph(wsId: string, workflowId: string) {
+    return GraphDefinitionResponseSchema.parse(await this.fetch<unknown>(`/api/issue-workflows/${encodeURIComponent(workflowId)}/graph`, { headers: { "X-Workspace-ID": wsId } }));
+  }
+
+  async saveWorkflowGraph(wsId: string, workflowId: string, graph: WorkflowGraph, expectedVersion: number) {
+    return GraphDefinitionResponseSchema.parse(await this.fetch<unknown>(`/api/issue-workflows/${encodeURIComponent(workflowId)}/graph`, { method: "PUT", headers: { "X-Workspace-ID": wsId }, body: JSON.stringify({ graph, expected_version: expectedVersion }) }));
+  }
+
+  async listWorkflowGraphRuns(wsId: string, issueId: string) {
+    return GraphRunsSchema.parse(await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/workflow-runs`, { headers: { "X-Workspace-ID": wsId } }));
+  }
+
+  async startWorkflowGraphRun(wsId: string, issueId: string, input: Record<string, unknown>, requestId: string) {
+    return GraphRunSchema.parse(await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/workflow-runs`, { method: "POST", headers: { "X-Workspace-ID": wsId }, body: JSON.stringify({ input, client_request_id: requestId }) }));
+  }
+
+  async applyWorkflowGraphAction(wsId: string, issueId: string, runId: string, action: GraphAction, revision: number, requestId: string) {
+    return GraphRunSchema.parse(await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/workflow-runs/${encodeURIComponent(runId)}/actions`, { method: "POST", headers: { "X-Workspace-ID": wsId }, body: JSON.stringify({ action, expected_revision: revision, client_request_id: requestId }) }));
+  }
+
   async listIssueWorkflows(): Promise<ListIssueWorkflowsResponse> {
     const raw = await this.fetch<unknown>(`/api/issue-workflows`);
     return parseWithFallback(raw, ListIssueWorkflowsResponseSchema, EMPTY_LIST_ISSUE_WORKFLOWS_RESPONSE, {

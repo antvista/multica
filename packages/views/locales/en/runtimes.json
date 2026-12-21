@@ -1,4 +1,15 @@
 {
+  "discovery": {
+    "unsupported":"The connected daemon does not support scanning. Upgrade and restart it on this machine.", "busy":"A scan is already running on this machine. Wait before retrying.", "unavailable":"No authenticated daemon control connection on this API node. Reconnect this machine or check which node holds its connection.", "timeout":"The scan timed out. Check the daemon connection and retry.", "refreshing":"Refreshing…", "unchanged":"No connection status changes. Refreshed at {{time}}. Refresh does not scan installations.", "changed":"{{count}} connection states changed. Refreshed at {{time}}.",
+    "refresh": "Refresh connection status",
+    "scan": "Scan installed runtimes",
+    "scanning": "Scanning…",
+    "machine": "Machine to scan",
+    "failed": "Scan failed. Connect or upgrade the daemon and retry. No connection on this API node may also mean it is on another node.",
+    "refresh_failed": "Could not refresh connection status. Previous data is preserved.",
+    "result": "Scan complete: {{count}} installed runtime commands found: {{providers}}. Discovery is not registration or an online check; automatic registration runs separately.",
+    "hint": "Automatic discovery runs every 2 minutes; versions refresh every 10 minutes. Scan only detects installed commands; it never installs or runs tasks. For an offline machine use multica daemon probe-runtimes on that machine."
+  },
   "page": {
     "title": "Runtimes",
     "learn_more": "Learn more →",

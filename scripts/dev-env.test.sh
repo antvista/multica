@@ -289,6 +289,43 @@ assert_nested_listener_is_recorded
 assert_stop_handles_listener nested 420 310 200 "" 420
 assert_stop_handles_listener external 999 999 1 888
 
+# The local Next.js server compiles a route only on its first request. Prewarm
+# the pages people open from the workspace sidebar so the first click does not
+# have to wait for that compilation. The URLs must stay workspace-scoped.
+assert_web_route_prewarming() (
+  # shellcheck disable=SC1090
+  source "$root_dir/scripts/dev-env.sh"
+  FRONTEND_PORT=13000
+  WORKSPACE_SLUG=performance
+  MULTICA_DEV_PREWARM_WEB_ROUTES=1
+  local calls="$tmp_dir/prewarm-calls"
+  curl() {
+    printf '%s\n' "$*" >> "$calls"
+  }
+
+  prewarm_web_routes
+
+  for route in issues inbox projects chat agents squads skills runtimes autopilots usage settings; do
+    require_contains "$calls" "http://localhost:13000/performance/$route"
+  done
+)
+
+assert_web_route_prewarming_disabled() (
+  # shellcheck disable=SC1090
+  source "$root_dir/scripts/dev-env.sh"
+  FRONTEND_PORT=13000
+  WORKSPACE_SLUG=performance
+  MULTICA_DEV_PREWARM_WEB_ROUTES=0
+  curl() {
+    fail "prewarming made a request while disabled"
+  }
+
+  prewarm_web_routes
+)
+
+assert_web_route_prewarming
+assert_web_route_prewarming_disabled
+
 # ---------------------------------------------------------------------------
 # Unknown names and components fail loudly instead of doing something else.
 # ---------------------------------------------------------------------------

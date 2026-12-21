@@ -139,7 +139,7 @@ export function ActorIssuesPanel({
       scope={surfaceScope}
       modes={["list"]}
       batchToolbar="always"
-      contentClassName="p-1"
+      contentClassName="py-1"
       search={search}
       renderHeader={({ controller }) => (
         <ActorIssuesHeader

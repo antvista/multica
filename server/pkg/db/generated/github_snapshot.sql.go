@@ -23,7 +23,7 @@ func (q *Queries) DeleteGitHubPRCheckRuns(ctx context.Context, prID pgtype.UUID)
 }
 
 const getGitHubPullRequestByID = `-- name: GetGitHubPullRequestByID :one
-SELECT id, workspace_id, installation_id, repo_owner, repo_name, pr_number, title, state, html_url, branch, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, created_at, updated_at, head_sha, mergeable_state, additions, deletions, changed_files, api_mergeable, api_merge_state_status, checks_rollup_state, snapshot_head_sha, snapshot_fetched_at FROM github_pull_request WHERE id = $1
+SELECT id, workspace_id, installation_id, repo_owner, repo_name, pr_number, title, state, html_url, branch, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, created_at, updated_at, head_sha, mergeable_state, additions, deletions, changed_files, api_mergeable, api_merge_state_status, checks_rollup_state, snapshot_head_sha, snapshot_fetched_at, base_ref, snapshot_base_ref FROM github_pull_request WHERE id = $1
 `
 
 func (q *Queries) GetGitHubPullRequestByID(ctx context.Context, id pgtype.UUID) (GithubPullRequest, error) {
@@ -58,6 +58,8 @@ func (q *Queries) GetGitHubPullRequestByID(ctx context.Context, id pgtype.UUID) 
 		&i.ChecksRollupState,
 		&i.SnapshotHeadSha,
 		&i.SnapshotFetchedAt,
+		&i.BaseRef,
+		&i.SnapshotBaseRef,
 	)
 	return i, err
 }
@@ -188,7 +190,7 @@ func (q *Queries) ListGitHubPRNumbersByHeadSHA(ctx context.Context, arg ListGitH
 
 const listGitHubPRRowsByAddress = `-- name: ListGitHubPRRowsByAddress :many
 
-SELECT id, workspace_id, head_sha, state
+SELECT id, workspace_id, head_sha, state, updated_at
 FROM github_pull_request
 WHERE installation_id = $1 AND repo_owner = $2 AND repo_name = $3 AND pr_number = $4
 `
@@ -201,10 +203,11 @@ type ListGitHubPRRowsByAddressParams struct {
 }
 
 type ListGitHubPRRowsByAddressRow struct {
-	ID          pgtype.UUID `json:"id"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	HeadSha     string      `json:"head_sha"`
-	State       string      `json:"state"`
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	HeadSha     string             `json:"head_sha"`
+	State       string             `json:"state"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 // =====================
@@ -238,6 +241,7 @@ func (q *Queries) ListGitHubPRRowsByAddress(ctx context.Context, arg ListGitHubP
 			&i.WorkspaceID,
 			&i.HeadSha,
 			&i.State,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -343,6 +347,10 @@ WITH candidates AS (
       AND (snapshot_fetched_at IS NULL OR snapshot_fetched_at < $6)
       AND (
           snapshot_fetched_at IS NULL
+          OR snapshot_head_sha = ''
+          OR snapshot_head_sha IS DISTINCT FROM head_sha
+          OR base_ref IS NULL OR base_ref = ''
+          OR snapshot_base_ref IS DISTINCT FROM base_ref
           OR api_mergeable IS NULL
           OR api_mergeable = 'UNKNOWN'
           OR checks_rollup_state IN ('PENDING', 'EXPECTED')
@@ -386,8 +394,8 @@ type ListStaleUndecidedGitHubPRsRow struct {
 }
 
 // TTL / safety-net sweep source. Returns distinct addresses of open/draft PRs
-// whose snapshot is both stale and undecided. A decided snapshot leaves the
-// periodic refresh set; later webhook or view activity can still refresh it.
+// whose snapshot is stale and either undecided or no longer bound to the
+// current head/target. Only a current, decided snapshot leaves this set.
 // The caller advances an address cursor after each bounded batch. Rows after
 // the cursor sort first, followed by a wrap to the start, so even perpetually
 // failing addresses cannot pin the same first LIMIT rows forever.
@@ -429,9 +437,12 @@ SET api_mergeable          = $1,
     api_merge_state_status = $2,
     checks_rollup_state    = $3,
     snapshot_head_sha      = $4,
-    snapshot_fetched_at    = $5,
-    updated_at             = now()
-WHERE id = $6 AND head_sha = $4
+    snapshot_base_ref      = COALESCE($5::text, ''),
+    snapshot_fetched_at    = $6,
+    base_ref               = COALESCE($5::text, base_ref),
+    updated_at             = clock_timestamp()
+WHERE id = $7 AND head_sha = $4
+  AND updated_at = $8::timestamptz
 `
 
 type UpdateGitHubPRSnapshotParams struct {
@@ -439,8 +450,10 @@ type UpdateGitHubPRSnapshotParams struct {
 	ApiMergeStateStatus pgtype.Text        `json:"api_merge_state_status"`
 	ChecksRollupState   pgtype.Text        `json:"checks_rollup_state"`
 	HeadSha             string             `json:"head_sha"`
+	BaseRef             pgtype.Text        `json:"base_ref"`
 	FetchedAt           pgtype.Timestamptz `json:"fetched_at"`
 	PrID                pgtype.UUID        `json:"pr_id"`
+	ExpectedUpdatedAt   pgtype.Timestamptz `json:"expected_updated_at"`
 }
 
 // Head-SHA anti-stale write (acceptance criterion 1): the snapshot is written
@@ -454,8 +467,10 @@ func (q *Queries) UpdateGitHubPRSnapshot(ctx context.Context, arg UpdateGitHubPR
 		arg.ApiMergeStateStatus,
 		arg.ChecksRollupState,
 		arg.HeadSha,
+		arg.BaseRef,
 		arg.FetchedAt,
 		arg.PrID,
+		arg.ExpectedUpdatedAt,
 	)
 	if err != nil {
 		return 0, err

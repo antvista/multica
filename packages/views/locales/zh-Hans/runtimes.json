@@ -1,4 +1,15 @@
 {
+  "discovery": {
+    "unsupported":"当前连接的 Daemon 不支持扫描，请在这台机器升级并重启 Daemon。", "busy":"这台机器已有扫描正在进行，请等待完成后重试。", "unavailable":"当前 API 节点没有这台机器的已认证控制连接，请重新连接机器或检查连接所在节点。", "timeout":"扫描超时，请检查 Daemon 连接后重试。", "refreshing":"刷新中…", "unchanged":"连接状态没有变化，已于 {{time}} 刷新。刷新不会重新扫描安装情况。", "changed":"已更新 {{count}} 项连接状态，刷新时间 {{time}}。",
+    "refresh": "刷新连接状态",
+    "scan": "扫描已安装运行时",
+    "scanning": "扫描中…",
+    "machine": "选择扫描机器",
+    "failed": "扫描失败，请连接或升级 Daemon 后重试。当前 API 节点无连接也可能表示连接位于其他节点。",
+    "refresh_failed": "连接状态刷新失败，已保留原数据。",
+    "result": "扫描完成：发现 {{count}} 个已安装运行时命令：{{providers}}。发现不等于已注册或在线；自动注册另行执行。",
+    "hint": "自动发现每 2 分钟运行，版本每 10 分钟刷新。扫描仅发现已安装命令，不安装工具或启动任务。离线机器请在原机器执行 multica daemon probe-runtimes。"
+  },
   "page": {
     "title": "运行时",
     "learn_more": "了解更多 →",

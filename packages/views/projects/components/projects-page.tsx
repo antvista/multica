@@ -153,10 +153,10 @@ const COLUMN_WIDTHS: Record<ProjectColumnKey, number> = {
   created: 104,
 };
 
-// Fixed tracks: edges 12+12, checkbox 16, name min 200, status 116,
-// kebab 28 = 384, plus the 10 gap-x-3 gaps between the wide template's
-// 11 tracks.
-const FIXED_TRACKS_WIDTH = 384 + 10 * 12;
+// Fixed tracks: edges 4+4, checkbox 16, name min 200, status 116,
+// kebab 28 = 368, plus the 10 gap-x-3 gaps between the wide template's
+// 11 tracks. Edge 4 + gap 12 puts the checkbox at the 16px page gutter.
+const FIXED_TRACKS_WIDTH = 368 + 10 * 12;
 
 // Render/track order: checkbox, name, status (core, fixed 116px), priority,
 // progress, lead, issues, created, kebab. MUST be a literal string —
@@ -164,8 +164,8 @@ const FIXED_TRACKS_WIDTH = 384 + 10 * 12;
 // interpolated width silently drops the whole template and the grid
 // collapses to one column.
 const GRID_COLS =
-  "grid-cols-[0.75rem_1rem_minmax(120px,1fr)_116px_1.75rem_0.75rem] " +
-  "@2xl:grid-cols-[0.75rem_1rem_minmax(200px,1fr)_116px_var(--pjc-priority)_var(--pjc-progress)_var(--pjc-lead)_var(--pjc-issues)_var(--pjc-created)_1.75rem_0.75rem]";
+  "grid-cols-[0.25rem_1rem_minmax(120px,1fr)_116px_1.75rem_0.25rem] " +
+  "@2xl:grid-cols-[0.25rem_1rem_minmax(200px,1fr)_116px_var(--pjc-priority)_var(--pjc-progress)_var(--pjc-lead)_var(--pjc-issues)_var(--pjc-created)_1.75rem_0.25rem]";
 
 const stopRowNavigation = (e: MouseEvent) => e.stopPropagation();
 
@@ -396,6 +396,7 @@ function ProjectTableRow({
 
   return (
     <ListGridRow
+      data-material-selected={selected ? "true" : undefined}
       className={`h-11 cursor-pointer ${selected ? "bg-accent/30" : ""}`}
       {...rowLink(rowHref, project.title)}
     >
@@ -603,7 +604,7 @@ function ProjectCard({
       : 0;
 
   return (
-    <div className="group/card group/row flex flex-col rounded-md border bg-card transition-colors hover:border-primary/50">
+    <div data-material-part="card" className="group/card group/row flex flex-col rounded-md border bg-card transition-colors hover:border-primary/50">
       <div className="p-3 pb-2">
         <div className="flex items-center gap-2">
           <AppLink
@@ -646,7 +647,7 @@ function ProjectCard({
         )}
       </div>
 
-      <div className="mt-0 flex items-center justify-between border-t px-3 pb-3 pt-2">
+      <div data-material-part="card-footer" className="mt-0 flex items-center justify-between border-t px-3 pb-3 pt-2">
         <ProjectLeadPicker
           project={project}
           handleUpdate={handleUpdate}
@@ -967,7 +968,7 @@ export function ProjectsPage() {
       ) : (
         <>
           {/* Toolbar */}
-          <div className={PAGE_TOOLBAR}>
+          <div data-material-part="toolbar" className={PAGE_TOOLBAR}>
             <div className="flex min-w-0 items-center gap-2">
               <div className="relative hidden md:block">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -1300,7 +1301,7 @@ export function ProjectsPage() {
 function LoadingState({ isCompact }: { isCompact: boolean }) {
   if (isCompact) {
     return (
-      <div className={cn("min-h-0 flex-1 overflow-auto pt-4", PAGE_GUTTER)}>
+      <div className={cn("loading-placeholder min-h-0 flex-1 overflow-auto pt-4", PAGE_GUTTER)}>
         <div className="space-y-2">
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-11 w-full rounded-md" />
@@ -1310,7 +1311,7 @@ function LoadingState({ isCompact }: { isCompact: boolean }) {
     );
   }
   return (
-    <div className={cn("grid grid-cols-1 gap-3 pt-4 sm:grid-cols-2 lg:grid-cols-4", PAGE_GUTTER)}>
+    <div className={cn("loading-placeholder grid grid-cols-1 gap-3 pt-4 sm:grid-cols-2 lg:grid-cols-4", PAGE_GUTTER)}>
       {Array.from({ length: 8 }).map((_, i) => (
         <div key={i} className="flex flex-col gap-2 rounded-md border p-3">
           <div className="flex items-center gap-2">

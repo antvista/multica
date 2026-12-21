@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/multica-ai/multica/server/internal/integrations/channel"
 	"github.com/multica-ai/multica/server/internal/integrations/telegram"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -74,8 +75,8 @@ func (h *Handler) ListTelegramInstallations(w http.ResponseWriter, r *http.Reque
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"installations":     out,
-		"configured":        true,
-		"install_supported": true,
+		"configured":        channel.MessagingEnabled(telegram.TypeTelegram),
+		"install_supported": channel.MessagingEnabled(telegram.TypeTelegram),
 	})
 }
 
@@ -89,6 +90,10 @@ type RegisterTelegramRequest struct {
 // installs a user-supplied Telegram bot for an agent. Admin-only at the
 // router. Mirrors RegisterSlackBYO.
 func (h *Handler) RegisterTelegramBot(w http.ResponseWriter, r *http.Request) {
+	if !channel.MessagingEnabled(telegram.TypeTelegram) {
+		writeFeatureDisabled(w, "channel_disabled", "this messaging channel is disabled")
+		return
+	}
 	if h.TelegramInstall == nil {
 		writeFeatureDisabled(w, "telegram_not_configured", "telegram integration not enabled")
 		return

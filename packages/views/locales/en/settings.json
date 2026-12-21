@@ -159,6 +159,7 @@
     "toast_saved": "Changes saved"
   },
   "preferences": {
+    "palette": {"title":"Color scheme","aurora":"Obsidian Ice Blue","nebula":"Misty Violet","jade":"Ocean Jade","hint":"Saved on this device, independently of light and dark mode."},
     "theme": {
       "title": "Theme",
       "light": "Light",

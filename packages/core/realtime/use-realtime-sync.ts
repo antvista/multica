@@ -645,7 +645,10 @@ export async function handleInboxNew(
 function invalidateWorkspaceScopedQueries(qc: QueryClient): void {
   const wsId = getCurrentWsId();
   if (wsId) {
-    qc.invalidateQueries({ queryKey: issueKeys.all(wsId) });
+    // Cancel initial review reads before invalidating: an unfinished first fetch
+    // otherwise deduplicates the refresh and commits its pre-disconnect result.
+    void qc.cancelQueries({ queryKey: [...issueKeys.all(wsId), "review"] })
+      .then(() => qc.invalidateQueries({ queryKey: issueKeys.all(wsId) }));
     // Through the inbox's own entry point, not a plain invalidate: a reconnect
     // can land during the list's first load, and a plain invalidate would be
     // answered by the request already on the wire (see refreshInboxQuery).

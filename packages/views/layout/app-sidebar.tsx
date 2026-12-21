@@ -7,6 +7,8 @@ import { cn } from "@multica/ui/lib/utils";
 import { useScrollFade } from "@multica/ui/hooks/use-scroll-fade";
 import { AppLink, useNavigation } from "../navigation";
 import { HelpLauncher } from "./help-launcher";
+import { ThemeSwitcher } from "./theme-switcher";
+import { PaletteSwitcher } from "./palette-switcher";
 import { JoinDiscordCard } from "./join-discord-card";
 import {
   DndContext,
@@ -170,7 +172,7 @@ const utilityNav: { key: NavKey; labelKey: NavLabelKey }[] = [
 ];
 
 const NAV_ITEM_CLASS_NAME =
-  "text-muted-foreground hover:not-data-active:bg-sidebar-accent/70 data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground";
+  "relative gap-2.5 rounded-lg px-3 text-muted-foreground transition-colors hover:not-data-active:bg-sidebar-accent data-active:bg-sidebar-primary data-active:text-sidebar-primary-foreground data-active:before:absolute data-active:before:left-0 data-active:before:h-4 data-active:before:w-0.5 data-active:before:rounded-full data-active:before:bg-brand data-active:hover:bg-sidebar-primary data-active:hover:text-sidebar-primary-foreground";
 
 function DraftDot() {
   const hasDraft = useIssueDraftStore((s) => s.hasDraft());
@@ -237,7 +239,7 @@ function SortablePinItem({
           onNavigate?.();
         }}
         className={cn(
-          "text-muted-foreground hover:not-data-active:bg-sidebar-accent/70 data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground",
+          NAV_ITEM_CLASS_NAME,
           isDragging && "pointer-events-none",
         )}
       >
@@ -615,7 +617,7 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
       <Sidebar variant="inset">
         {topSlot}
         {/* Workspace Switcher */}
-        <SidebarHeader className={cn("py-3", headerClassName)} style={headerStyle}>
+        <SidebarHeader data-nav-density="compact" className={cn("gap-1 py-2", headerClassName)} style={headerStyle}>
           <SidebarMenu>
             <SidebarMenuItem>
               <DropdownMenu>
@@ -771,7 +773,7 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
         </SidebarHeader>
 
         {/* Navigation */}
-        <SidebarContent ref={sidebarScrollRef} style={sidebarFadeStyle}>
+        <SidebarContent data-nav-density="compact" className="gap-3 px-2 py-1" ref={sidebarScrollRef} style={sidebarFadeStyle}>
           <SidebarGroup>
             <SidebarGroupContent>
               <SidebarMenu className="gap-0.5">
@@ -910,7 +912,7 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
           </SidebarGroup>
         </SidebarContent>
 
-        <SidebarFooter className="p-2">
+        <SidebarFooter data-nav-density="compact" className="gap-0.5 border-t border-sidebar-border p-2">
           <SidebarMenu className="gap-0.5">
             {utilityNav.map((item) => {
               const href = p[item.key]();
@@ -929,6 +931,8 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
               );
             })}
           </SidebarMenu>
+          <ThemeSwitcher />
+          <PaletteSwitcher sidebar />
           {/* Discord fills the strip while visible; once dismissed, help
               aligns with the navigation icons above. */}
           <div className="flex items-center gap-1">

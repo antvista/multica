@@ -80,6 +80,12 @@ describe("IssueDetailRoute comment deep links", () => {
     });
   }
 
+  it("passes the evidence fragment and preserves it through canonical navigation", async () => {
+    render(route("#evidence-review-1", issueId));
+    await waitFor(() => expect(vi.mocked(IssueDetail).mock.lastCall?.[0]).toMatchObject({ issueId, highlightEvidenceId: "review-1", highlightCommentId: undefined }));
+    expect(replace).toHaveBeenCalledWith("/acme/issues/TRS-134#evidence-review-1");
+  });
+
   it("highlights the adapter comment instead of the browser fragment", async () => {
     render(route("#comment-adapter-comment"));
     await waitFor(() => expectHighlight("adapter-comment"));

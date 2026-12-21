@@ -131,7 +131,7 @@ var probeAgentCLIs = func() map[string]AgentEntry {
 		if strings.ContainsAny(cmd, "/\\") {
 			return AgentEntry{}, false
 		}
-		if path, ok := getShellResolved()[cmd]; ok {
+		if path, ok := getShellResolved()[cmd]; ok && executableCandidate(path) {
 			return AgentEntry{
 				Path:    path,
 				Command: cmd,

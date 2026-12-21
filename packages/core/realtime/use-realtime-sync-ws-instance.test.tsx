@@ -8,6 +8,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import type { WSClient } from "../api/ws-client";
 import { defaultStorage } from "../platform/storage";
 import { issueKeys } from "../issues/queries";
+import { issueReviewKeys } from "../issues/review";
 import { chatKeys } from "../chat/queries";
 import { runtimeKeys } from "../runtimes/queries";
 import { workspaceWorkingAgentsKeys } from "../agents/queries";
@@ -79,6 +80,45 @@ describe("useRealtimeSync — ws instance change", () => {
     qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     stores = createStores();
     invalidateSpy = vi.spyOn(qc, "invalidateQueries");
+  });
+
+  it("reconnect replaces an unfinished initial review read without cancelling another workspace", async () => {
+    const ws = createMockWs();
+    renderHook(() => useRealtimeSync(ws, stores), { wrapper: createWrapper(qc) });
+    let releaseOld!: (value: { decisions: string[] }) => void;
+    const old = new Promise<{ decisions: string[] }>((resolve) => { releaseOld = resolve; });
+    let initialSignal: AbortSignal | undefined;
+    let reads = 0;
+    const key = issueReviewKeys.decisions("ws-1", "issue-1");
+    const observer = new QueryObserver(qc, {
+      queryKey: key,
+      queryFn: ({ signal }) => {
+        if (++reads === 1) { initialSignal = signal; return old; }
+        return Promise.resolve({ decisions: ["current-decision"] });
+      },
+    });
+    const otherKey = issueReviewKeys.decisions("ws-2", "issue-1");
+    const other = new QueryObserver(qc, {
+      queryKey: otherKey,
+      queryFn: ({ signal }) => { void signal.aborted; return old; },
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    const unsubscribeOther = other.subscribe(() => {});
+    try {
+      await waitFor(() => expect(initialSignal).toBeDefined());
+      const reconnect = vi.mocked(ws.onReconnect).mock.calls[0]?.[0];
+      expect(reconnect).toBeDefined();
+      reconnect!();
+      releaseOld({ decisions: [] });
+      await waitFor(() => expect(qc.getQueryData(key)).toEqual({ decisions: ["current-decision"] }));
+      expect(initialSignal?.aborted).toBe(true);
+      await waitFor(() => expect(qc.getQueryData(otherKey)).toEqual({ decisions: [] }));
+    } finally {
+      releaseOld({ decisions: [] });
+      unsubscribe();
+      unsubscribeOther();
+      qc.clear();
+    }
   });
 
   it("skips invalidation on first non-null ws instance", () => {

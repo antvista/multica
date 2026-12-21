@@ -49,6 +49,18 @@ beforeEach(() => {
   router.push.mockReset();
 });
 
+it("keeps the navigation adapter stable when the URL and router are unchanged", () => {
+  const adapters: NavigationAdapter[] = [];
+  function Probe() {
+    adapters.push(useNavigation());
+    return null;
+  }
+  const view = render(<WebNavigationProvider><Probe /></WebNavigationProvider>);
+  const first = adapters.at(-1);
+  view.rerender(<WebNavigationProvider><Probe /></WebNavigationProvider>);
+  expect(adapters.at(-1)).toBe(first);
+});
+
 describe("WebNavigationProvider internal link bridge", () => {
   it("pushes the path a content link resolved to", () => {
     render(<WebNavigationProvider>{null}</WebNavigationProvider>);

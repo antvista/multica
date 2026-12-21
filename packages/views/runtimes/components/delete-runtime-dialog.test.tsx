@@ -202,6 +202,12 @@ describe("DeleteRuntimeDialog", () => {
     vi.clearAllMocks();
   });
 
+  it.each([false,true])("keeps the bounded deletion dialog scrollable in cascade=%s",(cascade)=>{
+    renderDialog({cachedAgents:cascade?[makeAgent("a-1",{name:"Alpha"})]:[]});
+    expect(screen.getByRole("alertdialog")).toHaveClass("overflow-auto","max-h-[calc(100dvh-2rem)]");
+    expect(screen.getByRole("alertdialog")).not.toHaveClass("overflow-hidden");
+  });
+
   it("renders the light-mode prompt when no agents are bound", () => {
     renderDialog({ cachedAgents: [] });
 

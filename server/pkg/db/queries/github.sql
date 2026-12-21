@@ -95,13 +95,13 @@ SELECT * FROM github_pending_installation WHERE installation_id = $1
 -- roll a merged PR back to open — the same guard UpsertVCSPullRequest has.
 INSERT INTO github_pull_request (
     workspace_id, installation_id, repo_owner, repo_name, pr_number,
-    title, state, html_url, branch, author_login, author_avatar_url,
+    title, state, html_url, branch, base_ref, author_login, author_avatar_url,
     merged_at, closed_at, pr_created_at, pr_updated_at,
     head_sha, mergeable_state,
     additions, deletions, changed_files
 ) VALUES (
     $1, $2, $3, $4, $5,
-    $6, $7, $8, sqlc.narg('branch'), sqlc.narg('author_login'), sqlc.narg('author_avatar_url'),
+    $6, $7, $8, sqlc.narg('branch'), sqlc.narg('base_ref'), sqlc.narg('author_login'), sqlc.narg('author_avatar_url'),
     sqlc.narg('merged_at'), sqlc.narg('closed_at'), $9, $10,
     $11, sqlc.narg('mergeable_state'),
     $12, $13, $14
@@ -112,12 +112,25 @@ ON CONFLICT (workspace_id, repo_owner, repo_name, pr_number) DO UPDATE SET
     state = EXCLUDED.state,
     html_url = EXCLUDED.html_url,
     branch = EXCLUDED.branch,
+    base_ref = EXCLUDED.base_ref,
     author_login = EXCLUDED.author_login,
     author_avatar_url = EXCLUDED.author_avatar_url,
     merged_at = EXCLUDED.merged_at,
     closed_at = EXCLUDED.closed_at,
     pr_updated_at = EXCLUDED.pr_updated_at,
     head_sha = EXCLUDED.head_sha,
+    snapshot_head_sha = CASE
+        WHEN github_pull_request.head_sha IS DISTINCT FROM EXCLUDED.head_sha
+          OR github_pull_request.base_ref IS DISTINCT FROM EXCLUDED.base_ref THEN ''
+        ELSE github_pull_request.snapshot_head_sha END,
+    snapshot_base_ref = CASE
+        WHEN github_pull_request.head_sha IS DISTINCT FROM EXCLUDED.head_sha
+          OR github_pull_request.base_ref IS DISTINCT FROM EXCLUDED.base_ref THEN ''
+        ELSE github_pull_request.snapshot_base_ref END,
+    snapshot_fetched_at = CASE
+        WHEN github_pull_request.head_sha IS DISTINCT FROM EXCLUDED.head_sha
+          OR github_pull_request.base_ref IS DISTINCT FROM EXCLUDED.base_ref THEN NULL
+        ELSE github_pull_request.snapshot_fetched_at END,
     mergeable_state = CASE
         WHEN COALESCE(sqlc.narg('clear_mergeable_state')::boolean, FALSE) THEN NULL
         WHEN EXCLUDED.mergeable_state IS NOT NULL THEN EXCLUDED.mergeable_state
@@ -150,6 +163,9 @@ WITH issue_prs AS (
     FROM github_pull_request pr
     JOIN issue_pull_request ipr ON ipr.pull_request_id = pr.id
     WHERE ipr.issue_id = sqlc.arg('issue_id')
+      AND pr.snapshot_head_sha = pr.head_sha
+      AND pr.base_ref IS NOT NULL AND pr.base_ref <> ''
+      AND pr.snapshot_base_ref = pr.base_ref
 ),
 checks AS (
     SELECT
@@ -175,12 +191,12 @@ checks AS (
 )
 SELECT
     pr.id, pr.workspace_id, pr.installation_id, pr.repo_owner, pr.repo_name,
-    pr.pr_number, pr.title, pr.state, pr.html_url, pr.branch, pr.author_login,
+    pr.pr_number, pr.title, pr.state, pr.html_url, pr.branch, pr.base_ref, pr.author_login,
     pr.author_avatar_url, pr.merged_at, pr.closed_at, pr.pr_created_at,
     pr.pr_updated_at, pr.head_sha, pr.mergeable_state,
     pr.additions, pr.deletions, pr.changed_files,
     pr.api_mergeable, pr.api_merge_state_status, pr.checks_rollup_state,
-    pr.snapshot_head_sha, pr.snapshot_fetched_at,
+    pr.snapshot_head_sha, pr.snapshot_base_ref, pr.snapshot_fetched_at,
     pr.created_at, pr.updated_at,
     COALESCE(ipr.linked_by_type, 'system')::text AS linked_by_type,
     COALESCE(c.total, 0)::bigint   AS checks_total,

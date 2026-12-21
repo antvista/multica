@@ -1,4 +1,4 @@
-export type WorkflowTemplateId = "delivery" | "content" | "community";
+export type WorkflowTemplateId = "delivery" | "content" | "community" | "incident" | "programmatic_ads";
 
 /**
  * Starting points for a new workflow (MUL-7420). Each lists only its middle
@@ -25,6 +25,24 @@ export const WORKFLOW_TEMPLATES: {
       { name: "triage", category: "unstarted" },
       { name: "replying", category: "started" },
       { name: "waiting", category: "started" },
+    ],
+  },
+  {
+    id: "incident",
+    columns: [
+      { status: "in_progress" },
+      { status: "in_review" },
+      { name: "mitigation", category: "started" },
+      { name: "recovery", category: "started" },
+    ],
+  },
+  {
+    id: "programmatic_ads",
+    columns: [
+      { name: "attribution_investigation", category: "started" },
+      { name: "evidence_review", category: "started" },
+      { name: "business_action", category: "started" },
+      { name: "recovery_validation", category: "started" },
     ],
   },
 ];

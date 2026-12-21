@@ -3,7 +3,7 @@
 import { forwardRef } from "react";
 import { resolveClickIntent } from "./click-intent";
 import { useNavigation } from "./context";
-import { useRouteDataPrefetch } from "./route-data-prefetch";
+import { useRouteDataPrefetch, useRouteNavigationPrepare } from "./route-data-prefetch";
 
 interface AppLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
   href: string;
@@ -32,6 +32,7 @@ export const AppLink = forwardRef<HTMLAnchorElement, AppLinkProps>(
   ) {
     const { push, openInNewTab, getShareableUrl, prefetch } = useNavigation();
     const prefetchData = useRouteDataPrefetch();
+    const prepareNavigation=useRouteNavigationPrepare();
     // A packaged Electron renderer runs at file://.../index.html. Keeping a
     // route-relative href there makes native affordances such as right-click
     // "Copy Link Address" expose (or reject) a local file URL. Desktop is
@@ -85,6 +86,8 @@ export const AppLink = forwardRef<HTMLAnchorElement, AppLinkProps>(
         return;
       }
       e.preventDefault();
+      prefetch?.(href);
+      if(prepareNavigation?.(href,()=>push(href)))return;
       push(href);
     };
 

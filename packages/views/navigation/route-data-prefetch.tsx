@@ -16,6 +16,10 @@ const RouteDataPrefetchContext = createContext<RouteDataPrefetcher | null>(
 );
 
 export const RouteDataPrefetchProvider = RouteDataPrefetchContext.Provider;
+export type RouteNavigationPreparer=(href:string,commit:()=>void)=>boolean;
+const RouteNavigationPrepareContext=createContext<RouteNavigationPreparer|null>(null);
+export const RouteNavigationPrepareProvider=RouteNavigationPrepareContext.Provider;
+export function useRouteNavigationPrepare(){return use(RouteNavigationPrepareContext)}
 
 export function useRouteDataPrefetch(): RouteDataPrefetcher | null {
   return use(RouteDataPrefetchContext);

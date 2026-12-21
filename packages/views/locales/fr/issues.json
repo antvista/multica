@@ -1,4 +1,39 @@
 {
+  "graph": {
+    "configuration": {"title":"Aperçu de configuration du workflow","hint":"Généré automatiquement depuis les étapes et responsables. Les lignes pleines montrent l'ordre suggéré ; les pointillés indiquent les suggestions de suite ou retour. Aucun graphe n'est créé ou exécuté, et le workflow conditionnel reste indépendant.","next":"Suite suggérée","back":"Retour suggéré","invalid":"Corrigez la configuration avant l'aperçu."},
+    "designer": {
+      "diagram": "Graphe d'exécution", "configure": "Configurer les nœuds", "node": "Choisir un nœud", "name": "Nom du nœud", "type": "Type de nœud", "next": "Nœud suivant", "branches": "Branches parallèles", "default_route": "Route par défaut", "path": "Champ de condition", "operator": "Comparaison", "value": "Valeur JSON", "value_hint": "Scalaire JSON : \"high\", 10, true ou null. Les champs absents ne correspondent pas ; exists vérifie la présence.", "add_condition": "Ajouter une condition", "remove_condition": "Retirer la condition", "add_node": "Ajouter une tâche", "delete_node": "Retirer le nœud", "guide": "Choisissez un nœud. Première condition correspondante, sinon route par défaut. Les branches attendent la jonction ALL. Connectez les nouvelles tâches avant d'enregistrer.", "advanced": "JSON avancé", "invalid_form": "Corrigez la valeur de condition avant d'enregistrer ou de simuler.", "preview": "Simulation d'exécution", "simulate": "Simuler la route", "mock_results": "Résultats simulés JSON", "mock_hint": "Exemple : {\"build\":{\"output\":{\"ok\":true}},\"review\":{\"error\":\"à corriger\"}}. Une tâche omise attend.", "preview_notice": "Simulation uniquement : aucune exécution créée, aucun ticket modifié, aucun agent ou script lancé. Le vert indique une réussite simulée.", "preview_failed": "Simulation impossible. Vérifiez graphe, entrée et résultats. La saisie est conservée.", "waiting": "Les tâches sans résultat restent prêtes ; les conditions et jonctions dépendantes attendent.", "types": {"start":"Début","task":"Tâche","condition":"Condition","fork":"Branches parallèles","join":"Jonction ALL","end":"Fin"}
+    },
+    "title": "Workflow conditionnel et parallèle", "definition": "Graphe JSON", "template": "Utiliser le modèle de branches", "save": "Enregistrer le graphe", "saved": "Graphe enregistré", "save_first": "Enregistrez d'abord le workflow.", "input": "Entrée JSON", "start": "Démarrer le graphe", "refresh": "Actualiser", "empty": "Aucune exécution. Configurez le graphe du workflow du projet.", "hint": "Une condition choisit une route ; les branches avancent indépendamment et la jonction attend toutes leurs réussites. Les nœuds sont pilotés manuellement, sans lancer d'agent ni changer le statut du ticket.", "failed": "Échec d'enregistrement ou de progression. Vérifiez les droits et le stockage ; la saisie est conservée.", "invalid": "Saisissez un objet JSON ou un graphe valide.", "output": "Résultat JSON du nœud", "reason": "Motif d'échec", "begin": "Commencer le nœud", "complete": "Terminer le nœud", "fail": "Marquer en échec", "retry": "Réessayer le nœud échoué", "cancel": "Annuler l'exécution", "attempt": "Tentative {{count}}", "states": { "pending": "En attente", "ready": "Prêt", "running": "En cours", "succeeded": "Réussi", "failed": "Échec", "skipped": "Ignoré", "cancelled": "Annulé", "active": "Actif", "blocked": "Bloqué" }
+  },
+  "review": {
+    "title": "Preuves et vérification",
+    "empty": "Aucune preuve soumise.",
+    "add": "Soumettre une preuve",
+    "reference": "Référence de la preuve",
+    "version": "Version",
+    "source": "Source",
+    "kind": "Type de preuve",
+    "reviewer": "Vérificateur",
+    "pull_request": "Pull request",
+    "manual": "Preuve manuelle",
+    "pr_unavailable": "Commit actuel indisponible. Actualisez avant de soumettre.",
+    "reason": "Motif",
+    "conclusion": "Conclusion",
+    "submit": "Soumettre la décision",
+    "confirmed": "Confirmé",
+    "partially_confirmed": "Partiellement confirmé",
+    "evidence_insufficient": "Preuves insuffisantes",
+    "unknown": "Conclusion inconnue",
+    "restricted": "Seul le vérificateur désigné peut soumettre une décision.",
+    "stale": "Preuve obsolète. Soumettez une preuve pour la version actuelle.",
+    "refresh": "Actualisez la tâche avant de soumettre.",
+    "failed": "Impossible de charger les preuves et décisions.",
+    "retry": "Réessayer",
+    "save_failed": "Échec de la soumission. Votre saisie est conservée.",
+    "conflict": "La tâche ou la preuve a changé. Vérifiez la dernière version.",
+    "pending": "Envoi…"
+  },
   "inline_run": {
     "label": "Exécution de {{name}}",
     "stop": "Arrêter",
@@ -1759,6 +1794,24 @@
           "drafting": "Rédaction",
           "editing": "Relecture",
           "scheduled": "Planifié"
+        }
+      },
+      "incident": {
+        "name": "Gestion des incidents",
+        "summary": "Analyser l’incident, examiner les résultats et vérifier le rétablissement après intervention",
+        "statuses": {
+          "mitigation": "Intervention requise",
+          "recovery": "Vérifier le rétablissement"
+        }
+      },
+      "programmatic_ads": {
+        "name": "Diagnostic des publicités programmatiques",
+        "summary": "Confirmer l’anomalie, examiner les preuves et vérifier le rétablissement après l’action métier",
+        "statuses": {
+          "attribution_investigation": "Analyse de l’attribution",
+          "evidence_review": "Examen des preuves",
+          "business_action": "En attente d’action métier",
+          "recovery_validation": "Vérifier le rétablissement"
         }
       },
       "community": {

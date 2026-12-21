@@ -337,6 +337,9 @@ type Hub struct {
 	rpcMu sync.RWMutex
 	onRPC RPCHandler
 
+	scanMu sync.Mutex
+	scans  map[string]*runtimeScanPending
+
 	kindMu       sync.RWMutex
 	kindRecorder MessageKindRecorder
 }
@@ -997,6 +1000,8 @@ func (c *client) handleFrame(raw []byte) {
 		c.handleHeartbeatFrame(msg.Payload)
 	case protocol.EventDaemonRPCRequest:
 		c.handleRPCFrame(msg.Payload)
+	case protocol.EventDaemonRuntimeScanResult:
+		c.hub.deliverRuntimeScan(c, msg.Payload)
 	default:
 		// Unknown app messages are intentionally ignored for forward
 		// compatibility with future daemon → server message types.

@@ -189,6 +189,7 @@ func (c *Client) setIdentityHeaders(req *http.Request) {
 func daemonClientCapabilities() string {
 	return strings.Join(append(daemonCommonCapabilities(),
 		protocol.DaemonCapabilityClaimPollHintsV1,
+		protocol.DaemonCapabilityRuntimeScanV1,
 	), ",")
 }
 

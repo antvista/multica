@@ -8,10 +8,8 @@ import { useFeatureEnabled } from "@multica/core/config";
 import { COMPOSIO_MCP_APPS_FLAG } from "@multica/core/feature-flags";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { larkInstallationsOptions } from "@multica/core/lark";
-import { slackInstallationsOptions } from "@multica/core/slack";
 import { dingtalkInstallationsOptions } from "@multica/core/dingtalk";
 import { wecomInstallationsOptions } from "@multica/core/wecom";
-import { telegramInstallationsOptions } from "@multica/core/telegram";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -167,10 +165,6 @@ export function AgentOverviewPane({
     ...larkInstallationsOptions(wsId),
     enabled: !!wsId,
   });
-  const { data: slackListing } = useQuery({
-    ...slackInstallationsOptions(wsId),
-    enabled: !!wsId,
-  });
   const { data: dingtalkListing } = useQuery({
     ...dingtalkInstallationsOptions(wsId),
   });
@@ -178,17 +172,10 @@ export function AgentOverviewPane({
     ...wecomInstallationsOptions(wsId),
     enabled: !!wsId,
   });
-  const { data: telegramListing } = useQuery({
-    ...telegramInstallationsOptions(wsId),
-    enabled: !!wsId,
-  });
-
   const integrationsConfigured =
     larkListing?.configured === true ||
-    slackListing?.configured === true ||
     dingtalkListing?.configured === true ||
-    wecomListing?.configured === true ||
-    telegramListing?.configured === true;
+    wecomListing?.configured === true;
 
   // The Qoder bridge fails every task carrying skills, MCP, connected apps,
   // env, args or a model override, and runs issues only (no chat). Those
@@ -364,26 +351,8 @@ export function AgentOverviewPane({
         </div>
       </div>
 
-      {/* Header, tab bar, banners and every panel read PAGE_RAIL, so the page
-          is one centred column at every width (MUL-7107). The first pass put
-          the chrome on the rail and left the panels off it, which is the bug;
-          the second put everything full-bleed, which aligned the leading edge
-          and then stretched this two-column layout to 2200px and stranded the
-          summary card 1200px from the list it summarises.
-
-          A detail page is a document about one entity, not a table. Genuine
-          list surfaces — Issues, My Issues, member detail — stay full-bleed on
-          PAGE_GUTTER alone; `runtimes` and skill detail read the same rail.
-
-          Panels that own no inner gutter take PAGE_GUTTER on the rail element
-          itself; Work and the secondary nav layout take a bare rail because
-          their toolbar and nav rail already carry it. Below ~1730px the rail
-          is wider than the viewport, so it costs small and medium screens
-          nothing.
-
-          Overview/Work scroll as one page. Sidebar views split scrolling on
-          md+ (nav rail pinned, content pane scrolls) like settings-page.tsx;
-          below md the rail is a horizontal strip and the page scrolls whole. */}
+      {/* Each page band is full width; apply the gutter once at its content
+          boundary. Secondary navigation and content keep separate scrollers. */}
       <div
         className={cn(
           "min-h-0 flex-1 overflow-y-auto",
@@ -392,6 +361,7 @@ export function AgentOverviewPane({
       >
         {effectiveView === "overview" && (
           <div
+            data-page-content
             className={cn(PAGE_RAIL, PAGE_GUTTER, "py-4 sm:py-6")}
           >
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
@@ -454,10 +424,8 @@ export function AgentOverviewPane({
               {/* General is wider: its profile sits beside a preview of the
                   new chat it produces. */}
               <div
-                className={cn(
-                  "w-full p-4 sm:p-6 md:p-8",
-                  effectiveView === "general" ? "max-w-5xl" : "max-w-3xl",
-                )}
+                data-page-content
+                className={cn("w-full py-4 sm:py-6 md:py-8", PAGE_GUTTER)}
               >
                 <header>
                   <h2 className="text-title-sm font-medium text-balance">
@@ -467,11 +435,13 @@ export function AgentOverviewPane({
 
                 <div className="mt-6">
                   {effectiveView === "instructions" && (
-                    <InstructionsTab
-                      agent={agent}
-                      onSave={(updates) => onUpdate(agent.id, updates)}
-                      onDirtyChange={setActiveDirty}
-                    />
+                    <div className="max-w-3xl">
+                      <InstructionsTab
+                        agent={agent}
+                        onSave={(updates) => onUpdate(agent.id, updates)}
+                        onDirtyChange={setActiveDirty}
+                      />
+                    </div>
                   )}
                   {effectiveView === "skills" && (
                     <SkillsTab

@@ -1,0 +1,85 @@
+[data-product-material] [data-material-part="toolbar"] {
+  background-color: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--surface-border), inset 0 1px 0 color-mix(in srgb, var(--surface-raised) 60%, transparent);
+}
+[data-product-material] [data-material-part="list"],
+[data-product-material] [data-material-part="table"] {
+  --background: var(--surface);
+  background-color: var(--surface);
+}
+[data-product-material] [data-material-part="list-group"] {
+  background-color: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 1px var(--surface-border), var(--surface-shadow);
+}
+[data-product-material] [data-material-part="list-header"],
+[data-product-material] [data-material-part="group-header"] {
+  background-color: var(--table-header);
+  box-shadow: inset 0 -1px 0 var(--surface-border), inset 0 1px 0 color-mix(in srgb, var(--surface-raised) 60%, transparent);
+}
+[data-product-material] [data-material-part="list-header"]::after {
+  background-image: linear-gradient(to bottom, var(--table-header), transparent);
+}
+[data-product-material] [data-material-part="group-header"]:hover {
+  background-color: var(--surface-hover);
+}
+[data-product-material] [data-material-part="row"],
+[data-product-material] [data-material-part="table-row"] {
+  background-color: var(--surface);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--surface-border) 45%, var(--surface));
+}
+[data-product-material] [data-material-part="row"]:hover,
+[data-product-material] [data-material-part="row"][data-popup-open],
+[data-product-material] [data-material-part="table-row"]:hover {
+  background-color: var(--surface-hover);
+}
+[data-product-material] [data-material-part="row"][data-material-selected="true"],
+[data-product-material] [data-material-part="row"][data-material-selected="true"]:hover,
+[data-product-material] [data-material-part="table-row"][data-state="selected"],
+[data-product-material] [data-material-part="table-row"][data-state="selected"]:hover,
+[data-product-material] [data-material-part="table-row"][data-material-selected="true"],
+[data-product-material] [data-material-part="table-row"][data-material-selected="true"]:hover {
+  background-color: var(--surface-selected);
+  box-shadow: inset 2px 0 0 var(--brand), inset 0 -1px 0 color-mix(in srgb, var(--surface-border) 45%, var(--surface-selected));
+}
+[data-product-material] [data-material-part="row"][data-peeked]:not([data-material-selected="true"]),
+[data-product-material] [data-material-part="table-row"][data-material-peeked="true"]:not([data-state="selected"]):not([data-material-selected="true"]) {
+  background-color: color-mix(in srgb, var(--brand) 8%, var(--surface));
+  box-shadow: inset 2px 0 0 var(--brand), inset 0 -1px 0 var(--surface-border);
+}
+[data-product-material] [data-material-part="table-row"] > td {
+  background-color: inherit;
+}
+[data-product-material] [data-material-part="table-row"][data-state="selected"] > td:first-child,
+[data-product-material] [data-material-part="table-row"][data-material-selected="true"] > td:first-child,
+[data-product-material] [data-material-part="table-row"][data-material-peeked="true"] > td:first-child {
+  box-shadow: inset 2px 0 0 var(--brand);
+}
+[data-product-material] [data-material-part="card"],
+[data-product-material] [data-material-part="panel"],
+[data-product-material] [data-slot="card"] {
+  background-color: var(--surface);
+  border-color: var(--surface-border);
+  box-shadow: var(--surface-shadow);
+}
+[data-product-material] [data-material-part="card"]:hover {
+  background-color: var(--surface-hover);
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--surface-border));
+}
+[data-product-material] [data-material-part="card"][data-material-selected="true"],
+[data-product-material] [data-material-part="card"][data-material-selected="true"]:hover {
+  background-color: var(--surface-selected);
+  border-color: var(--brand);
+  box-shadow: var(--surface-shadow), inset 2px 0 0 var(--brand);
+}
+[data-product-material] [data-material-part="card"]:focus-within,
+[data-product-material] [data-material-part="card"]:hover:focus-within {
+  border-color: var(--brand);
+}
+[data-product-material] [data-material-part="card-footer"] {
+  background-color: var(--table-header);
+  border-color: var(--surface-border);
+}
+[data-product-material] [data-material-part="toolbar"] .bg-brand {
+  color: var(--primary-foreground);
+}

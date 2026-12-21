@@ -157,6 +157,7 @@
     "toast_saved": "更改已儲存"
   },
   "preferences": {
+    "palette": {"title":"色彩方案","aurora":"曜石冰藍","nebula":"霧紫銀","jade":"碧海青","hint":"儲存於目前裝置，與深色及淺色模式獨立。"},
     "theme": {
       "title": "主題",
       "light": "淺色",

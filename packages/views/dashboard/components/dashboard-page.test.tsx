@@ -334,6 +334,11 @@ describe("DashboardPage — viewing timezone drives the query key", () => {
       .map((k) => k[k.length - 1]);
   }
 
+  it("uses the page gutter for analytics content without a narrower centered rail",()=>{
+    const {container}=renderDashboard();
+    const content=container.querySelector('[role="tabpanel"]')?.parentElement;
+    expect(content).toHaveClass("px-4");expect(content).not.toHaveClass("max-w-6xl","mx-auto","p-6");
+  });
   it("uses the stored timezone in every dashboard query key", () => {
     tzRef.current = "UTC";
     renderDashboard();

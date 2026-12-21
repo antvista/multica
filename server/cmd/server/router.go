@@ -575,7 +575,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	// continues to start so self-host deployments that have not opted
 	// in to Lark are unaffected. Feishu registers its Factory + ResolverSet
 	// into the channel engine above.
-	if larkKey, err := secretbox.LoadKey("MULTICA_LARK_SECRET_KEY"); err == nil {
+	if larkKey, err := secretbox.LoadKey("MULTICA_LARK_SECRET_KEY"); err == nil && channel.MessagingEnabled(channel.TypeFeishu) {
 		box, err := secretbox.New(larkKey)
 		if err != nil {
 			slog.Error("lark: secretbox.New failed; lark integration disabled", "error", err)
@@ -804,63 +804,61 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			// the Slack user to their Multica account.
 			slackBindingSvc := slack.NewBindingTokenService(queries, pool)
 			h.SlackBindingTokens = slackBindingSvc
-			slackReplier := slack.NewOutboundReplier(slack.OutboundReplierConfig{
-				Binding: slackBindingSvc,
-				Decrypt: box.Open,
-				// The bind link (/slack/bind) is a web-app page, so it must use the
-				// app URL (MULTICA_APP_URL ?? FRONTEND_ORIGIN), NOT MULTICA_PUBLIC_URL
-				// (the backend/API URL). Mirrors the Lark replier (appURLFromEnv).
-				AppURL:  appURLFromEnv(),
-				Queries: queries,
-				Logger:  slog.Default(),
-			})
-			// Typing indicator (MUL-3874): a 👀 reaction on the user's message
-			// while the agent works, cleared when the run finishes or fails.
-			// Best-effort; failures are logged only. Registered before the
-			// outbound reply subscriber so, on EventChatDone, the reaction clears
-			// ahead of the reply (bus delivery is synchronous, in subscription
-			// order). Subscribing here is also the only path that clears the
-			// reaction on a failed run, which the outbound replier does not handle.
-			slackTyping := slack.NewTypingIndicatorManager(queries, box.Open, slog.Default())
-			slackTyping.Register(bus)
-			// Slack attachments require object storage because each chat
-			// attachment points to an uploaded object. When storage is disabled,
-			// leave the media resolver unset and ingest Slack messages as text.
-			var slackMedia engine.MediaResolver
-			if store != nil {
-				slackMedia = slack.NewMediaResolver(
-					box.Open,
-					store,
-					engine.NewDBMediaIntentLedger(queries),
-					slog.Default(),
-				)
+			if channel.MessagingEnabled(slack.TypeSlack) {
+				slackReplier := slack.NewOutboundReplier(slack.OutboundReplierConfig{
+					Binding: slackBindingSvc,
+					Decrypt: box.Open,
+					// The bind link (/slack/bind) is a web-app page, so it must use the
+					// app URL (MULTICA_APP_URL ?? FRONTEND_ORIGIN), NOT MULTICA_PUBLIC_URL
+					// (the backend/API URL). Mirrors the Lark replier (appURLFromEnv).
+					AppURL:  appURLFromEnv(),
+					Queries: queries,
+					Logger:  slog.Default(),
+				})
+				// Typing indicator (MUL-3874): a 👀 reaction on the user's message
+				// while the agent works, cleared when the run finishes or fails.
+				// Best-effort; failures are logged only. Registered before the
+				// outbound reply subscriber so, on EventChatDone, the reaction clears
+				// ahead of the reply (bus delivery is synchronous, in subscription
+				// order). Subscribing here is also the only path that clears the
+				// reaction on a failed run, which the outbound replier does not handle.
+				slackTyping := slack.NewTypingIndicatorManager(queries, box.Open, slog.Default())
+				slackTyping.Register(bus)
+				// Slack attachments require object storage because each chat
+				// attachment points to an uploaded object. When storage is disabled,
+				// leave the media resolver unset and ingest Slack messages as text.
+				var slackMedia engine.MediaResolver
+				if store != nil {
+					slackMedia = slack.NewMediaResolver(
+						box.Open,
+						store,
+						engine.NewDBMediaIntentLedger(queries),
+						slog.Default(),
+					)
+				}
+				channelRouter.Register(slack.TypeSlack, slack.NewSlackResolverSet(queries, pool, slackReplier, slackTyping, slackMedia))
+				slack.NewOutbound(queries, box.Open, slog.Default()).Register(bus)
+
+				// `/issue`, `/new`, and `/clear` are real Slack slash commands delivered
+				// over the same Socket Mode connection. `/issue` enqueues quick-create;
+				// the two session controls reuse the shared route/context and task
+				// services. Every outcome receives a private ephemeral acknowledgement.
+				slackSlash := slack.NewSlashCommandProcessor(slack.SlashCommandConfig{
+					Queries: queries,
+					Tasks:   h.TaskService,
+					Control: slack.NewSlackDMControlStarter(queries, pool, h.TaskService, h),
+					Binding: slackBindingSvc,
+					AppURL:  appURLFromEnv(),
+					Logger:  slog.Default(),
+				})
+
+				// Per-installation inbound: the Supervisor builds + supervises one
+				// Socket Mode connection per active Slack installation, authenticated
+				// with that installation's OWN app-level token (xapp-, pasted at BYO
+				// install) — no deployment-level app token, no single connection.
+				slack.RegisterSlack(channelRegistry, slack.ChannelDeps{Decrypt: box.Open, Logger: slog.Default(), Slash: slackSlash})
 			}
-			channelRouter.Register(slack.TypeSlack, slack.NewSlackResolverSet(queries, pool, slackReplier, slackTyping, slackMedia))
-			slack.NewOutbound(queries, box.Open, slog.Default()).Register(bus)
-
-			// On-demand history reader behind the unified `multica chat history`
-			// command (MUL-3871): pull the session's Slack conversation when the
-			// agent asks, instead of force-assembling it on every inbound.
 			h.SlackHistory = slack.NewHistory(queries, box.Open, slog.Default())
-
-			// `/issue`, `/new`, and `/clear` are real Slack slash commands delivered
-			// over the same Socket Mode connection. `/issue` enqueues quick-create;
-			// the two session controls reuse the shared route/context and task
-			// services. Every outcome receives a private ephemeral acknowledgement.
-			slackSlash := slack.NewSlashCommandProcessor(slack.SlashCommandConfig{
-				Queries: queries,
-				Tasks:   h.TaskService,
-				Control: slack.NewSlackDMControlStarter(queries, pool, h.TaskService, h),
-				Binding: slackBindingSvc,
-				AppURL:  appURLFromEnv(),
-				Logger:  slog.Default(),
-			})
-
-			// Per-installation inbound: the Supervisor builds + supervises one
-			// Socket Mode connection per active Slack installation, authenticated
-			// with that installation's OWN app-level token (xapp-, pasted at BYO
-			// install) — no deployment-level app token, no single connection.
-			slack.RegisterSlack(channelRegistry, slack.ChannelDeps{Decrypt: box.Open, Logger: slog.Default(), Slash: slackSlash})
 
 			// BYO self-serve install (paste bot token + app-level token). The
 			// InstallService needs only the at-rest encryption key — there is no
@@ -871,7 +869,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			} else {
 				h.SlackInstall = installSvc
 			}
-			slog.Info("slack integration enabled (BYO per-installation socket mode)")
+			slog.Info("slack historical management configured; messaging disabled by product policy")
 		}
 	} else {
 		slog.Info("slack integration disabled (MULTICA_SLACK_SECRET_KEY not set)")
@@ -880,7 +878,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	// DingTalk uses one outbound Stream connection per BYO installation. The
 	// AppSecret is encrypted at rest and the integration is inert unless its
 	// dedicated deployment key is configured.
-	if dingtalkKey, err := secretbox.LoadKey("MULTICA_DINGTALK_SECRET_KEY"); err == nil {
+	if dingtalkKey, err := secretbox.LoadKey("MULTICA_DINGTALK_SECRET_KEY"); err == nil && channel.MessagingEnabled(dingtalk.TypeDingTalk) {
 		box, err := secretbox.New(dingtalkKey)
 		if err != nil {
 			slog.Error("dingtalk: secretbox.New failed; integration disabled", "error", err)
@@ -937,7 +935,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	// skipped and the wecom Web-UI endpoints return 503; existing deployments
 	// are unaffected. The smart-bot flow does NOT require any public HTTP
 	// callback, so nothing else needs to be exposed to the internet.
-	if wecomKey, err := secretbox.LoadKey("MULTICA_WECOM_SECRET_KEY"); err == nil {
+	if wecomKey, err := secretbox.LoadKey("MULTICA_WECOM_SECRET_KEY"); err == nil && channel.MessagingEnabled(wecom.TypeWecom) {
 		box, err := secretbox.New(wecomKey)
 		if err != nil {
 			slog.Error("wecom: secretbox.New failed; wecom integration disabled", "error", err)
@@ -1202,40 +1200,42 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		} else {
 			telegramBindingSvc := telegram.NewBindingTokenService(queries, pool)
 			h.TelegramBindingTokens = telegramBindingSvc
-			telegramReplier := telegram.NewOutboundReplier(telegram.OutboundReplierConfig{
-				Binding: telegramBindingSvc,
-				Decrypt: box.Open,
-				// The bind link (/telegram/bind) is a web-app page: app URL, not
-				// the API URL. Mirrors the Slack replier.
-				AppURL: appURLFromEnv(),
-				Logger: slog.Default(),
-			})
-			telegramTyping := telegram.NewTypingNotifier(box.Open, "", nil, slog.Default())
-			// Media both ways needs object storage: inbound photos/files become
-			// chat attachments only when there is somewhere to put the bytes,
-			// and the agent is promised outbound file delivery only where the
-			// same storage exists to read them back from. One `if` decides both
-			// halves so the capability and the promise cannot drift (same rule
-			// as WeCom above).
-			var telegramMedia engine.MediaResolver
-			telegramOutbound := telegram.NewOutbound(queries, box.Open, "", nil, slog.Default())
-			if store != nil {
-				telegramMedia = telegram.NewMediaResolver(box.Open, store, engine.NewDBMediaIntentLedger(queries), "", nil, slog.Default())
-				telegramOutbound.EnableFileDelivery(store)
-				h.DeclareChannelFileDelivery(string(telegram.TypeTelegram))
-			}
-			channelRouter.Register(telegram.TypeTelegram, telegram.NewTelegramResolverSet(queries, pool, telegramReplier, telegramTyping, telegramMedia))
-			telegramOutbound.Register(bus)
-			h.TelegramOutbound = telegramOutbound
+			if channel.MessagingEnabled(telegram.TypeTelegram) {
+				telegramReplier := telegram.NewOutboundReplier(telegram.OutboundReplierConfig{
+					Binding: telegramBindingSvc,
+					Decrypt: box.Open,
+					// The bind link (/telegram/bind) is a web-app page: app URL, not
+					// the API URL. Mirrors the Slack replier.
+					AppURL: appURLFromEnv(),
+					Logger: slog.Default(),
+				})
+				telegramTyping := telegram.NewTypingNotifier(box.Open, "", nil, slog.Default())
+				// Media both ways needs object storage: inbound photos/files become
+				// chat attachments only when there is somewhere to put the bytes,
+				// and the agent is promised outbound file delivery only where the
+				// same storage exists to read them back from. One `if` decides both
+				// halves so the capability and the promise cannot drift (same rule
+				// as WeCom above).
+				var telegramMedia engine.MediaResolver
+				telegramOutbound := telegram.NewOutbound(queries, box.Open, "", nil, slog.Default())
+				if store != nil {
+					telegramMedia = telegram.NewMediaResolver(box.Open, store, engine.NewDBMediaIntentLedger(queries), "", nil, slog.Default())
+					telegramOutbound.EnableFileDelivery(store)
+					h.DeclareChannelFileDelivery(string(telegram.TypeTelegram))
+				}
+				channelRouter.Register(telegram.TypeTelegram, telegram.NewTelegramResolverSet(queries, pool, telegramReplier, telegramTyping, telegramMedia))
+				telegramOutbound.Register(bus)
+				h.TelegramOutbound = telegramOutbound
 
-			// Per-installation inbound: the Supervisor builds + supervises one
-			// long-polling loop per active Telegram installation.
-			telegram.RegisterTelegram(channelRegistry, telegram.ChannelDeps{
-				Decrypt:           box.Open,
-				Logger:            slog.Default(),
-				RecentContextSize: telegram.DefaultRecentContextSize,
-				AcceptsMedia:      store != nil,
-			})
+				// Per-installation inbound: the Supervisor builds + supervises one
+				// long-polling loop per active Telegram installation.
+				telegram.RegisterTelegram(channelRegistry, telegram.ChannelDeps{
+					Decrypt:           box.Open,
+					Logger:            slog.Default(),
+					RecentContextSize: telegram.DefaultRecentContextSize,
+					AcceptsMedia:      store != nil,
+				})
+			}
 
 			installSvc, ierr := telegram.NewInstallService(queries, pool, box, slog.Default())
 			if ierr != nil {
@@ -1243,7 +1243,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			} else {
 				h.TelegramInstall = installSvc
 			}
-			slog.Info("telegram integration enabled (per-installation long polling)")
+			slog.Info("telegram historical management configured; messaging disabled by product policy")
 		}
 	} else {
 		slog.Info("telegram integration disabled (MULTICA_TELEGRAM_SECRET_KEY not set)")
@@ -1593,6 +1593,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Post("/claim", h.ClaimTasksByRuntime)
 		r.Post("/runtimes/{runtimeId}/tasks/{taskId}/prepare-lease", h.ExtendTaskPrepareLease)
 		r.Post("/runtimes/{runtimeId}/tasks/{taskId}/skill-bundles/resolve", h.ResolveTaskSkillBundles)
+		r.Post("/runtimes/{runtimeId}/tasks/{taskId}/skill-bundles/prepared", h.ReportTaskSkillBundlesPrepared)
 		r.Get("/runtimes/{runtimeId}/tasks/pending", h.ListPendingTasksByRuntime)
 		r.Post("/runtimes/{runtimeId}/update/{updateId}/result", h.ReportUpdateResult)
 		r.Post("/runtimes/{runtimeId}/models/{requestId}/result", h.ReportModelListResult)
@@ -2054,6 +2055,13 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/comments", h.ListComments)
 					r.Get("/timeline", h.ListTimeline)
 					r.Get("/workflow-handoff", h.PreviewWorkflowHandoff)
+					r.Get("/evidence", h.ListIssueEvidence)
+					r.Post("/evidence", h.CreateIssueEvidence)
+					r.Get("/review-decisions", h.ListIssueReviewDecisions)
+					r.With(handler.RequireHumanActor).Post("/review-decisions", h.CreateIssueReviewDecision)
+					r.Get("/workflow-runs", h.ListWorkflowGraphRuns)
+					r.With(handler.RequireHumanActor).Post("/workflow-runs", h.StartWorkflowGraphRun)
+					r.With(handler.RequireHumanActor).Post("/workflow-runs/{runId}/actions", h.ApplyWorkflowGraphAction)
 					r.Get("/subscribers", h.ListIssueSubscribers)
 					r.Post("/subscribe", h.SubscribeToIssue)
 					r.Post("/unsubscribe", h.UnsubscribeFromIssue)
@@ -2101,6 +2109,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 			// Task messages (user-facing, not daemon auth)
 			r.Get("/api/tasks/{taskId}/messages", h.ListTaskMessagesByUser)
+			r.Get("/api/tasks/{taskId}/skill-versions", h.GetTaskSkillVersions)
 			r.With(handler.RequireHumanActor).Post("/api/tasks/{taskId}/retry-source-context", h.RetrySourceContextQuickCreate)
 
 			// Issue quick actions (definitions; running one lives under
@@ -2155,8 +2164,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			r.Route("/api/issue-workflows", func(r chi.Router) {
 				r.Get("/", h.ListIssueWorkflows)
 				r.Post("/", h.CreateIssueWorkflow)
+				r.Post("/graph-preview", h.PreviewWorkflowGraph)
 				r.Route("/{id}", func(r chi.Router) {
 					r.Get("/", h.GetIssueWorkflow)
+					r.Get("/graph", h.GetWorkflowGraph)
+					r.With(handler.RequireHumanActor).Put("/graph", h.SaveWorkflowGraph)
 					r.Patch("/", h.UpdateIssueWorkflow)
 					r.Delete("/", h.DeleteIssueWorkflow)
 					r.Put("/handoffs/{status}", h.SetIssueWorkflowHandoff)
@@ -2301,6 +2313,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/labels", h.AttachLabelToAgent)
 					r.Delete("/labels/{labelId}", h.DetachLabelFromAgent)
 					r.Put("/skills/{skillId}/enabled", h.SetAgentSkillEnabled)
+					r.Put("/skills/{skillId}/version", h.SetAgentSkillVersion)
 					r.Put("/runtime-skills/enabled", h.SetAgentRuntimeSkillEnabled)
 					r.Delete("/skills/{skillId}", h.RemoveAgentSkill)
 					// Workspace MCP servers assigned to this agent. Mirrors
@@ -2344,6 +2357,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Put("/", h.UpdateSkill)
 					r.Delete("/", h.DeleteSkill)
 					r.Post("/refresh", h.RefreshSkill)
+					r.Get("/versions", h.ListSkillVersions)
+					r.Post("/versions", h.PublishSkillVersion)
+					r.Post("/published-version", h.SetPublishedSkillVersion)
 					r.Get("/labels", h.ListLabelsForSkill)
 					r.Post("/labels", h.AttachLabelToSkill)
 					r.Delete("/labels/{labelId}", h.DetachLabelFromSkill)
@@ -2370,6 +2386,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Get("/", h.ListAgentRuntimes)
 				r.Route("/{runtimeId}", func(r chi.Router) {
 					r.Patch("/", h.UpdateAgentRuntime)
+					r.Post("/scan", h.ScanRuntime)
 					r.Get("/usage", h.GetRuntimeUsage)
 					r.Get("/usage/by-agent", h.GetRuntimeUsageByAgent)
 					r.Get("/usage/by-hour", h.GetRuntimeUsageByHour)

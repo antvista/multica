@@ -426,7 +426,7 @@ function ListViewImpl({
 
   if (!dragEnabled) {
     return (
-      <div ref={attachScroller} data-tab-scroll-root="list" className="flex-1 min-h-0 overflow-y-auto p-2 pt-0">
+      <div ref={attachScroller} data-tab-scroll-root="list" className="flex-1 min-h-0 overflow-y-auto pb-2">
         {content}
       </div>
     );
@@ -441,7 +441,7 @@ function ListViewImpl({
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
-      <div ref={attachScroller} data-tab-scroll-root="list" className="flex-1 min-h-0 overflow-y-auto p-2 pt-0">
+      <div ref={attachScroller} data-tab-scroll-root="list" className="flex-1 min-h-0 overflow-y-auto pb-2">
         {content}
       </div>
 
@@ -589,15 +589,16 @@ function StatusAccordionItem({
     ) : null;
 
   return (
-    <Accordion.Item value={status} ref={dragEnabled ? setDroppableRef : undefined}>
+    <Accordion.Item value={status} ref={dragEnabled ? setDroppableRef : undefined} data-material-part="list-group">
       <Accordion.Header
+        data-material-part="group-header"
         className={`group/header sticky top-0 z-10 flex h-10 items-center rounded-lg bg-muted transition-colors hover:bg-accent ${
           isOver && !isExpanded
             ? "ring-2 ring-brand/25 bg-accent/15"
             : ""
         }`}
       >
-        <div className="pl-3 flex items-center">
+        <div className="pl-4 flex items-center">
           <input
             type="checkbox"
             checked={allSelected}

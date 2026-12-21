@@ -685,7 +685,7 @@ export function InboxPage() {
     <button
       type="button"
       onClick={() => setView("inbox")}
-      className="flex w-full shrink-0 items-center gap-1.5 border-b px-3 py-2 text-left text-caption font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+      className={cn("flex w-full shrink-0 items-center gap-1.5 border-b py-2 text-left text-caption font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring", PAGE_GUTTER)}
     >
       <ChevronLeft className="size-4 shrink-0" />
       <span className="truncate">{t(($) => $.list.archived_title)}</span>
@@ -746,12 +746,12 @@ export function InboxPage() {
       {listHeader}
       {isArchivedView && archivedBackRow}
       {lookupLoading && (
-        <p role="status" className="shrink-0 border-b px-3 py-2 text-caption text-muted-foreground">
+        <p role="status" className={cn("shrink-0 border-b py-2 text-caption text-muted-foreground", PAGE_GUTTER)}>
           {t(($) => $.list.loading_selection)}
         </p>
       )}
       {lookupError && (
-        <div role="alert" className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
+        <div role="alert" className={cn("flex shrink-0 items-center gap-2 border-b py-2", PAGE_GUTTER)}>
           <p className="flex-1 text-caption text-muted-foreground">
             {t(($) => $.errors.archived_lookup_failed)}
           </p>
@@ -841,7 +841,8 @@ export function InboxPage() {
           issueId={detailItem.issue_id}
           defaultSidebarOpen={false}
           layoutId="multica_inbox_issue_detail_layout"
-          highlightCommentId={detailItem.details?.comment_id ?? undefined}
+          highlightCommentId={detailItem.type === "review_requested" && typeof detailItem.details?.evidence_id === "string" ? undefined : detailItem.details?.comment_id ?? undefined}
+          highlightEvidenceId={detailItem.type === "review_requested" && typeof detailItem.details?.evidence_id === "string" ? detailItem.details.evidence_id : undefined}
           highlightRequestToken={highlightRequestToken}
           // The split layout already has a nav trigger in the list header.
           // Explicit false suppresses the detail header's fallback trigger.
@@ -860,7 +861,7 @@ export function InboxPage() {
       </IssuePeekHost>
     </ErrorBoundary>
   ) : detailItem ? (
-    <div className="p-6">
+    <div className={cn("py-6", PAGE_GUTTER)} data-page-content>
       <h2 className="text-title font-semibold">
         {isAutopilotQuotaNotice(detailItem.type)
           ? typeLabels[detailItem.type]
@@ -980,7 +981,7 @@ export function InboxPage() {
 
   if (isCompact) {
     if (viewLoading) {
-      return <div className="flex flex-1 flex-col min-h-0">{loadingListPanel}</div>;
+      return <div className="loading-placeholder flex flex-1 flex-col min-h-0">{loadingListPanel}</div>;
     }
 
     // Compact: show detail full-screen when an item is selected. The two kinds
@@ -1026,7 +1027,7 @@ export function InboxPage() {
           maxSize={INBOX_LIST_MAX_SIZE}
           groupResizeBehavior="preserve-pixel-size"
         >
-          <div className="flex flex-col border-r h-full">{loadingListPanel}</div>
+          <div className="loading-placeholder flex flex-col border-r h-full">{loadingListPanel}</div>
         </ResizablePanel>
         <ResizableHandle />
         {/* Left blank: once loaded this pane is either a centred prompt or an

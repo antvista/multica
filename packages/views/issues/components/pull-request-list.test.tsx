@@ -293,7 +293,7 @@ describe("PullRequestList sidebar rows", () => {
 
   // --- Stale snapshot ------------------------------------------------------
 
-  it("greys out the verdict and shows the snapshot age when the snapshot is stale", async () => {
+  it("hides an expired passing verdict and retains the snapshot age", async () => {
     mockPRs = [
       makePR({
         checks_rollup: "success",
@@ -305,8 +305,7 @@ describe("PullRequestList sidebar rows", () => {
     ];
     renderList();
     await waitForRender();
-    expect(verdict()).toHaveClass("opacity-60");
-    expect(verdict()).toHaveAttribute("title", "Updated 2h ago");
+    expect(screen.queryByTestId("pull-request-verdict")).not.toBeInTheDocument();
     expect(screen.getByText("2h ago")).toBeInTheDocument();
   });
 

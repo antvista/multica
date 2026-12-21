@@ -1,4 +1,60 @@
 {
+  "graph": {
+    "configuration": {"title":"工作流配置预览","hint":"随当前步骤和处理人配置自动生成。实线表示建议步骤顺序，虚线表示下一步或返回建议；不创建或执行图运行，不覆盖独立的条件并行流程图。","next":"下一步建议","back":"返回建议","invalid":"请修正工作流配置后再查看预览。"},
+    "designer": {
+      "diagram": "执行流程图", "configure": "配置节点", "node": "选择节点", "name": "节点名称", "type": "节点类型", "next": "下一节点", "branches": "并行分支", "default_route": "默认分支", "path": "条件字段", "operator": "比较方式", "value": "比较值 JSON", "value_hint": "填写 JSON 标量，例如 \"high\"、10、true 或 null。缺失字段不命中，exists 判断字段是否存在。", "add_condition": "添加条件", "remove_condition": "移除条件", "add_node": "添加工作节点", "delete_node": "移除节点", "guide": "选择节点进行配置。条件按第一条命中或默认路径前进，并行分支连接至全部成功汇合节点。ID 保持稳定，新工作节点需连入流程后再保存。", "advanced": "高级 JSON", "invalid_form": "请修正条件比较值后再保存或预演。", "preview": "执行预演", "simulate": "预演执行路径", "mock_results": "模拟节点结果 JSON", "mock_hint": "例如：{\"build\":{\"output\":{\"ok\":true}},\"review\":{\"error\":\"需要修改\"}}。未提供结果的节点保持等待。", "preview_notice": "仅模拟，不创建正式运行、不修改任务、不执行 Agent 或脚本。绿色代表模拟成功，不是实际交付。", "preview_failed": "预演失败，请检查流程图、输入及模拟结果，已保留填写内容。", "waiting": "未提供模拟结果的工作节点保持待执行，依赖它们的条件和汇合节点继续等待。", "types": {"start":"开始","task":"工作节点","condition":"条件判断","fork":"并行分叉","join":"全部成功汇合","end":"结束"}
+    },
+    "title": "条件分叉与并行工作流",
+    "definition": "工作流图 JSON",
+    "template": "使用分叉并行模板",
+    "save": "保存流程图",
+    "saved": "流程图已保存",
+    "save_first": "请先保存工作流，再配置流程图。",
+    "input": "运行输入 JSON",
+    "start": "启动图运行",
+    "refresh": "刷新运行",
+    "empty": "尚无图运行，请先在项目工作流中配置流程图。",
+    "hint": "条件选择单一路径，并行分叉独立推进，全部成功后汇合。此处工作节点由人工操作，不启动 Agent 或改变任务状态。",
+    "failed": "保存或推进失败，请刷新并检查权限及存储配置；已保留输入。",
+    "invalid": "请输入有效的 JSON 对象或流程图定义。",
+    "output": "节点结果 JSON",
+    "reason": "失败原因",
+    "begin": "开始节点",
+    "complete": "完成节点",
+    "fail": "标记失败",
+    "retry": "重试失败节点",
+    "cancel": "取消图运行",
+    "attempt": "第 {{count}} 次尝试",
+    "states": { "pending": "等待", "ready": "待执行", "running": "执行中", "succeeded": "成功", "failed": "失败", "skipped": "已跳过", "cancelled": "已取消", "active": "进行中", "blocked": "已阻塞" }
+  },
+  "review": {
+    "title": "证据与复核",
+    "empty": "尚未提交证据。",
+    "add": "提交证据",
+    "reference": "证据引用",
+    "version": "版本",
+    "source": "来源",
+    "kind": "证据类型",
+    "reviewer": "审核人",
+    "pull_request": "关联 PR",
+    "manual": "手动证据",
+    "pr_unavailable": "无法确认 PR 当前提交，请刷新后再提交。",
+    "reason": "理由",
+    "conclusion": "结论",
+    "submit": "提交复核决定",
+    "confirmed": "已确认",
+    "partially_confirmed": "部分确认",
+    "evidence_insufficient": "证据不足",
+    "unknown": "未知结论",
+    "restricted": "仅指定审核人可以提交复核决定。",
+    "stale": "证据已过期，请基于当前任务版本重新提交证据。",
+    "refresh": "请刷新任务后再提交。",
+    "failed": "无法加载证据与复核信息。",
+    "retry": "重试",
+    "save_failed": "提交失败，已保留输入，请重试。",
+    "conflict": "任务或证据已变更，请核对最新版本后再提交。",
+    "pending": "正在提交…"
+  },
   "inline_run": {
     "label": "{{name}} 的运行",
     "stop": "停止",
@@ -1694,6 +1750,24 @@
           "drafting": "撰写中",
           "editing": "编辑中",
           "scheduled": "已排期"
+        }
+      },
+      "incident": {
+        "name": "事故排查",
+        "summary": "定位问题并复核证据，处置后验证是否恢复",
+        "statuses": {
+          "mitigation": "待处置",
+          "recovery": "待验证恢复"
+        }
+      },
+      "programmatic_ads": {
+        "name": "程序化广告归因排查",
+        "summary": "确认异常、追溯证据，并在业务处置后验证恢复情况",
+        "statuses": {
+          "attribution_investigation": "归因排查中",
+          "evidence_review": "待复核证据",
+          "business_action": "等待业务处置",
+          "recovery_validation": "待验证恢复"
         }
       },
       "community": {

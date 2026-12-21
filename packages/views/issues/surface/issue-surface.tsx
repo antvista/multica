@@ -6,7 +6,7 @@ import type { IssueViewState } from "@multica/core/issues/stores/view-store";
 import type { IssueViewBaseline } from "@multica/core/issue-views/baseline";
 import { AlertTriangle, FilterX, ListTodo, Plus } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
-import { Skeleton } from "@multica/ui/components/ui/skeleton";
+import { PageLoadingStatus } from "../../layout/page-loading-status";
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useQuery } from "@tanstack/react-query";
@@ -31,7 +31,6 @@ import {
 } from "@multica/core/issues/surface/scope";
 import type { Issue } from "@multica/core/types";
 import { BoardView } from "../components/board-view";
-import { BOARD_COL_WIDTH } from "../components/board-column";
 import { BatchActionToolbar } from "../components/batch-action-toolbar";
 import { GanttView } from "../components/gantt-view";
 import { IssuesHeader } from "../components/issues-header";
@@ -302,7 +301,7 @@ function IssueSurfaceContent({
           renderLoading ? (
             renderLoading(renderContext)
           ) : (
-            <IssueSurfaceSkeleton mode={controller.viewMode} />
+            <PageLoadingStatus />
           )
         ) : controller.isEmpty || shouldShowClientEmpty ? (
           // A filtered-empty surface is NOT an empty surface. Claiming "no
@@ -455,72 +454,6 @@ function FilteredEmptyState() {
       <Button variant="outline" size="sm" className="mt-1" onClick={handleClear}>
         {t(($) => $.filtered_empty.clear_button)}
       </Button>
-    </div>
-  );
-}
-
-// Table is deliberately absent. It owns its own placeholders, drawn as rows
-// inside its real grid so the header, column widths and toolbar are up before
-// any data is — a surface-level stand-in would replace all of that with bars
-// of a different shape and then jump when the rows arrived. For the same
-// reason list and board are drawn box-for-box with `ListView` (40px group
-// header, issue-row-height rows) and `BoardView` (fixed-width columns, plain
-// one-line cards).
-function IssueSurfaceSkeleton({ mode }: { mode: string }) {
-  if (mode === "list") {
-    return (
-      <div className="flex-1 min-h-0 overflow-hidden p-2 pt-0">
-        <div className="space-y-1">
-          {[4, 3].map((rows, g) => (
-            <div key={g}>
-              <div className="flex h-10 items-center gap-2 rounded-lg bg-muted px-3">
-                <Skeleton className="size-3.5 rounded-full" />
-                <Skeleton className="h-3.5 w-20" />
-              </div>
-              {Array.from({ length: rows }).map((_, i) => (
-                <div key={i} className="flex h-[var(--issue-row-height)] items-center gap-2 px-4">
-                  <Skeleton className="size-4 shrink-0 rounded-full" />
-                  <span className="min-w-16 shrink-0">
-                    <Skeleton className="h-3 w-12" />
-                  </span>
-                  <Skeleton className="h-3.5 w-full max-w-80" />
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-1 min-h-0 gap-4 overflow-hidden p-2">
-      {[3, 2, 2, 1, 1].map((cards, c) => (
-        <div
-          key={c}
-          style={{ width: BOARD_COL_WIDTH }}
-          className="flex shrink-0 flex-col rounded-xl bg-muted/40 p-2"
-        >
-          <div className="mb-2 flex h-6 items-center gap-2 px-1.5">
-            <Skeleton className="size-2.5 rounded-full" />
-            <Skeleton className="h-3.5 w-20" />
-          </div>
-          <div className="p-1">
-            {Array.from({ length: cards }).map((_, i) => (
-              <div key={i} className={i === 0 ? undefined : "pt-2"}>
-                <div className="rounded-lg border-[0.5px] border-surface-border bg-surface px-2.5 py-3">
-                  <div className="flex h-4 items-center">
-                    <Skeleton className="h-3 w-14" />
-                  </div>
-                  <div className="mt-1 flex h-5 items-center">
-                    <Skeleton className="h-3.5 w-4/5" />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
     </div>
   );
 }

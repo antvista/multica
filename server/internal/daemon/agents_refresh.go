@@ -116,6 +116,12 @@ func (d *Daemon) convergeAgentRuntimes(
 	force bool,
 ) {
 	gained := d.refreshAgentAvailability()
+	found := probeAgentCLIs()
+	providers := make([]string, 0, len(found))
+	for name := range found {
+		providers = append(providers, name)
+	}
+	d.reconcileRemovedExecutables(ctx, providers)
 	missing := d.providersMissingRuntimes()
 	// A forced round runs even with nothing missing: that is the shape of "a
 	// registered provider just became unusable", which is exactly what the
@@ -317,13 +323,15 @@ func (d *Daemon) skippedAgentsSnapshot() map[string]string {
 // that stops resolving is kept, because a transient environment difference (a
 // daemon restarted from a narrower PATH, a version manager mid-upgrade) would
 // otherwise tear down a runtime that is working — and possibly executing a
-// task. Removal stays the job of an explicit restart, where the user chose the
-// environment.
+// task. Confirmed vanished executables are handled separately by
+// reconcileRemovedExecutables, guarded against active claims and tasks.
 //
 // Returns the providers that were added, for logging and tests.
 func (d *Daemon) refreshAgentAvailability() []string {
-	current := d.agents()
 	probed := probeAgentCLIs()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	current := d.agents()
 
 	var gained []string
 	for name := range probed {

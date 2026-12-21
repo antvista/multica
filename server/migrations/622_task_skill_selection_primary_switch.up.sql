@@ -1,0 +1,1 @@
+ALTER TABLE task_skill_selection DROP CONSTRAINT task_skill_selection_pkey, ADD CONSTRAINT task_skill_selection_primary_v2 PRIMARY KEY USING INDEX task_skill_selection_primary_candidate_idx;

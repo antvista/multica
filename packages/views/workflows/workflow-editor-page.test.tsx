@@ -8,6 +8,7 @@ import { agentListOptions, memberListOptions } from "@multica/core/workspace/que
 import { projectListOptions } from "@multica/core/projects/queries";
 import { renderWithI18n } from "../test/i18n";
 import { WorkflowEditorPage } from "./workflow-editor-page";
+import type { WorkflowTemplateId } from "./templates";
 
 const { createWorkflow } = vi.hoisted(() => ({ createWorkflow: vi.fn() }));
 
@@ -27,7 +28,7 @@ vi.mock("../common/actor-avatar", () => ({
   ActorAvatar: ({ actorId }: { actorId: string }) => <span data-testid={`avatar-${actorId}`} />,
 }));
 
-function renderEditor(props: { template?: "content"; canCreateStatus?: boolean } = {}) {
+function renderEditor(props: { template?: WorkflowTemplateId; canCreateStatus?: boolean } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   qc.setQueryData(projectListOptions("ws-1").queryKey, [] as never);
   qc.setQueryData(agentListOptions("ws-1").queryKey, [{ id: "agent-1", name: "Builder", archived_at: null }] as never);
@@ -44,7 +45,22 @@ afterEach(() => {
   createWorkflow.mockReset();
 });
 
+vi.mock("../editor/mermaid-block",()=>({MermaidBlock:({chart,title}:{chart:string;title:string})=><pre aria-label={title}>{chart}</pre>}));
 describe("WorkflowEditorPage", () => {
+  it("shows the native step editor without the added diagram and conditional panels",async()=>{
+    renderEditor();
+    expect(screen.queryByRole("region",{name:"Workflow configuration preview"})).toBeNull();
+    expect(screen.queryByText("Conditional and parallel workflow",{exact:true})).toBeNull();
+    expect(screen.queryByText(/^flowchart /)).toBeNull();
+    expect(stepCard("In Progress")).toBeVisible();
+    await addNewStatus("QA");
+    expect(screen.getByRole("heading",{name:"QA"})).toBeVisible();
+    fireEvent.click(screen.getByRole("radio",{name:/Hand to an agent/}));
+    fireEvent.click(screen.getByRole("button",{name:"Choose an agent"}));
+    fireEvent.click(await screen.findByText("Builder"));
+    expect(stepCard("QA")).toHaveTextContent("Builder");
+    expect(createWorkflow).not.toHaveBeenCalled();
+  });
   it("edits a new status step's handoff before the save (MUL-8118)", async () => {
     createWorkflow.mockResolvedValue({ id: "wf-1" });
     renderEditor();
@@ -97,6 +113,48 @@ describe("WorkflowEditorPage", () => {
 
 // Statuses are shared by every board, so only admins add them (MUL-8120).
 describe("WorkflowEditorPage status creation", () => {
+  it("creates the programmatic ads diagnosis gates in their operating order", async () => {
+    createWorkflow.mockResolvedValue({ id: "wf-ads" });
+    renderEditor({ template: "programmatic_ads" as WorkflowTemplateId });
+
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Programmatic ads diagnosis");
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(createWorkflow).toHaveBeenCalledOnce());
+    expect(createWorkflow.mock.calls[0]![0].steps).toEqual([
+      { status_key: "backlog" },
+      { status_key: "todo" },
+      { new_status: { name: "Investigating attribution", category: "started" } },
+      { new_status: { name: "Review evidence", category: "started" } },
+      { new_status: { name: "Await business action", category: "started" } },
+      { new_status: { name: "Verify recovery", category: "started" } },
+      { status_key: "blocked" },
+      { status_key: "done" },
+      { status_key: "cancelled" },
+    ]);
+  });
+
+  it("creates an incident workflow with distinct response and recovery steps", async () => {
+    createWorkflow.mockResolvedValue({ id: "wf-incident" });
+    renderEditor({ template: "incident" });
+
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Incident response");
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(createWorkflow).toHaveBeenCalledOnce());
+    expect(createWorkflow.mock.calls[0]![0].steps).toEqual([
+      { status_key: "backlog" },
+      { status_key: "todo" },
+      { status_key: "in_progress" },
+      { status_key: "in_review" },
+      { new_status: { name: "Needs mitigation", category: "started" } },
+      { new_status: { name: "Verify recovery", category: "started" } },
+      { status_key: "blocked" },
+      { status_key: "done" },
+      { status_key: "cancelled" },
+    ]);
+  });
+
   it("blocks saving a template that needs new statuses for a member", () => {
     renderEditor({ template: "content", canCreateStatus: false });
     expect(screen.getByRole("alert").textContent).toMatch(/Only workspace admins can add statuses/);

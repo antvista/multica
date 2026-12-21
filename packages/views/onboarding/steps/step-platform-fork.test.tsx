@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AgentRuntime } from "@multica/core/types";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -11,6 +11,7 @@ import enOnboarding from "../../locales/en/onboarding.json";
 const TEST_RESOURCES = { en: { common: enCommon, onboarding: enOnboarding } };
 
 const mocks = vi.hoisted(() => ({
+  initiateListModels: vi.fn().mockRejectedValue(new Error("Discovery unavailable")),
   pickerState: {
     runtimes: [] as AgentRuntime[],
     selected: null as AgentRuntime | null,
@@ -18,6 +19,10 @@ const mocks = vi.hoisted(() => ({
     setSelectedId: vi.fn<(id: string) => void>(),
     hasRuntimes: false,
   },
+}));
+
+vi.mock("@multica/core/api", () => ({
+  api: { initiateListModels: mocks.initiateListModels },
 }));
 
 // Swap out the runtime picker so tests can drive runtimes / selection
@@ -84,6 +89,7 @@ describe("StepPlatformFork", () => {
     configStore.getState().setDaemonConfig({ daemonSetupTarget: "cloud" });
     resetPicker();
     vi.restoreAllMocks();
+    mocks.initiateListModels.mockClear();
   });
 
   afterEach(() => {
@@ -235,6 +241,16 @@ describe("StepPlatformFork", () => {
     // desktop step does. Nothing was picked here, so it stays undefined and
     // the runtime's own default applies.
     expect(onNext).toHaveBeenCalledWith(rt, undefined);
+  });
+
+  it("discovers models in the workspace being set up", async () => {
+    const runtime = makeRuntime();
+    resetPicker({ runtimes: [runtime], selected: runtime, selectedId: runtime.id, hasRuntimes: true });
+    renderFork({ wsSlug: "setup-workspace" });
+
+    await userEvent.click(screen.getByRole("button", { name: /show steps/i }));
+
+    await waitFor(() => expect(mocks.initiateListModels).toHaveBeenCalledWith(runtime.id, { workspaceSlug: "setup-workspace" }));
   });
 
 });

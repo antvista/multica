@@ -90,6 +90,8 @@ function ListRowContent({
       <div
         ref={containerRef}
         data-slot="issue-list-row"
+        data-material-part="row"
+        data-material-selected={selected ? "true" : undefined}
         {...{ [PEEK_TARGET_ATTR]: issue.id }}
         data-peeked={peeked ? "" : undefined}
         style={containerStyle}

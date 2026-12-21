@@ -17,6 +17,7 @@ import { useCustomPricingStore } from "@multica/core/runtimes/custom-pricing-sto
 import { ActorAvatar } from "../../common/actor-avatar";
 import { DeferredTooltip } from "../../common/deferred-tooltip";
 import { TranscriptButton } from "../../common/task-transcript";
+import { TaskSkillVersionsButton } from "../../common/task-skill-versions";
 import { cancellationActorLabel, cancelReasonLabel, failureReasonLabel } from "../../agents/components/tabs/task-failure";
 import { Segmented } from "../../dashboard/components/dashboard-shared";
 import { formatDuration } from "../../dashboard/utils";
@@ -924,6 +925,7 @@ function RunListRow({ run, issueId }: { run: TimelineRun; issueId: string }) {
           </>
         )}
         <span className={cn(COL.actions, "flex items-center justify-end gap-0.5 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/run-row:opacity-100 [@media(hover:hover)]:focus-within:opacity-100")}>
+          <TaskSkillVersionsButton taskId={task.id} active={run.active} />
           <TranscriptButton
             task={task}
             agentName={agentName}

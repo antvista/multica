@@ -75,6 +75,8 @@ type GitHubPullRequestResponse struct {
 	Title           string  `json:"title"`
 	State           string  `json:"state"`
 	HtmlURL         string  `json:"html_url"`
+	HeadSHA         string  `json:"head_sha,omitempty"`
+	BaseRef         *string `json:"base_ref"`
 	Branch          *string `json:"branch"`
 	AuthorLogin     *string `json:"author_login"`
 	AuthorAvatarURL *string `json:"author_avatar_url"`
@@ -191,7 +193,7 @@ func githubInstallationToBroadcast(i db.GithubInstallation) GitHubInstallationRe
 
 func githubPullRequestToResponse(p db.GithubPullRequest, snapshotEnabled bool) GitHubPullRequestResponse {
 	snapshotAvailable := currentGitHubSnapshotAvailable(
-		snapshotEnabled, p.HeadSha, p.SnapshotHeadSha, p.SnapshotFetchedAt,
+		snapshotEnabled, p.HeadSha, p.SnapshotHeadSha, p.SnapshotFetchedAt, p.BaseRef, p.SnapshotBaseRef,
 	)
 	return GitHubPullRequestResponse{
 		ID:                uuidToString(p.ID),
@@ -203,6 +205,8 @@ func githubPullRequestToResponse(p db.GithubPullRequest, snapshotEnabled bool) G
 		Title:             p.Title,
 		State:             p.State,
 		HtmlURL:           p.HtmlUrl,
+		HeadSHA:           p.HeadSha,
+		BaseRef:           textToPtr(p.BaseRef),
 		Branch:            textToPtr(p.Branch),
 		AuthorLogin:       textToPtr(p.AuthorLogin),
 		AuthorAvatarURL:   textToPtr(p.AuthorAvatarUrl),
@@ -231,7 +235,7 @@ const prSnapshotStaleThreshold = 30 * time.Minute
 
 func issuePullRequestRowToResponse(p db.ListPullRequestsByIssueRow, snapshotEnabled bool) GitHubPullRequestResponse {
 	snapshotAvailable := currentGitHubSnapshotAvailable(
-		snapshotEnabled, p.HeadSha, p.SnapshotHeadSha, p.SnapshotFetchedAt,
+		snapshotEnabled, p.HeadSha, p.SnapshotHeadSha, p.SnapshotFetchedAt, p.BaseRef, p.SnapshotBaseRef,
 	)
 	stale := false
 	if snapshotAvailable && (p.State == "open" || p.State == "draft") {
@@ -251,6 +255,8 @@ func issuePullRequestRowToResponse(p db.ListPullRequestsByIssueRow, snapshotEnab
 		Title:             p.Title,
 		State:             p.State,
 		HtmlURL:           p.HtmlUrl,
+		HeadSHA:           p.HeadSha,
+		BaseRef:           textToPtr(p.BaseRef),
 		Branch:            textToPtr(p.Branch),
 		AuthorLogin:       textToPtr(p.AuthorLogin),
 		AuthorAvatarURL:   textToPtr(p.AuthorAvatarUrl),
@@ -287,8 +293,10 @@ func currentGitHubSnapshotAvailable(
 	headSHA string,
 	snapshotHeadSHA string,
 	fetchedAt pgtype.Timestamptz,
+	baseRef pgtype.Text,
+	snapshotBaseRef string,
 ) bool {
-	return enabled && fetchedAt.Valid && snapshotHeadSHA != "" && snapshotHeadSHA == headSHA
+	return enabled && fetchedAt.Valid && snapshotHeadSHA != "" && snapshotHeadSHA == headSHA && baseRef.Valid && baseRef.String != "" && snapshotBaseRef == baseRef.String
 }
 
 // aggregateChecksConclusion collapses per-PR commit-status counts into a
@@ -992,9 +1000,7 @@ func (h *Handler) ListPullRequestsForIssue(w http.ResponseWriter, r *http.Reques
 		h.PRRefresh.MaybeEnqueueOnView(
 			row.InstallationID, row.RepoOwner, row.RepoName, row.PrNumber,
 			row.SnapshotFetchedAt.Time,
-			row.SnapshotFetchedAt.Valid &&
-				row.SnapshotHeadSha != "" &&
-				row.SnapshotHeadSha == row.HeadSha,
+			currentGitHubSnapshotAvailable(true, row.HeadSha, row.SnapshotHeadSha, row.SnapshotFetchedAt, row.BaseRef, row.SnapshotBaseRef),
 		)
 	}
 	// PRs from token-based providers (Forgejo / Gitea / GitLab) share the same
@@ -1259,6 +1265,9 @@ type ghPullRequestPayload struct {
 			Ref string `json:"ref"`
 			SHA string `json:"sha"`
 		} `json:"head"`
+		Base struct {
+			Ref string `json:"ref"`
+		} `json:"base"`
 		User struct {
 			Login     string `json:"login"`
 			AvatarURL string `json:"avatar_url"`
@@ -1569,6 +1578,7 @@ func (h *Handler) mirrorPullRequestForWorkspace(ctx context.Context, wsID pgtype
 		State:               state,
 		HtmlUrl:             p.PullRequest.HTMLURL,
 		Branch:              ptrToText(strPtrOrNil(p.PullRequest.Head.Ref)),
+		BaseRef:             ptrToText(strPtrOrNil(p.PullRequest.Base.Ref)),
 		AuthorLogin:         ptrToText(strPtrOrNil(p.PullRequest.User.Login)),
 		AuthorAvatarUrl:     ptrToText(strPtrOrNil(p.PullRequest.User.AvatarURL)),
 		MergedAt:            parseGHTime(p.PullRequest.MergedAt),

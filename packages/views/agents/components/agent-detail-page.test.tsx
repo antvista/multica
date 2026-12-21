@@ -221,6 +221,13 @@ beforeEach(() => {
 });
 
 describe("AgentDetailPage direct-detail fallback", () => {
+  it("separates the shared breadcrumb header from the agent information",async()=>{
+    const {container}=renderPage();await screen.findByRole("button",{name:"Assign work"});
+    const navigation=container.querySelector("[data-page-header]");
+    expect(navigation).toHaveClass("h-12","px-4");expect(navigation).toHaveTextContent("Lambda");
+    expect(navigation).not.toContainElement(screen.getByRole("heading",{name:"Lambda"}));
+    expect(navigation).not.toContainElement(screen.getByRole("button",{name:"Assign work"}));
+  });
   it("does not fetch detail when the workspace list already has the agent", async () => {
     renderPage();
 
@@ -239,6 +246,7 @@ describe("AgentDetailPage direct-detail fallback", () => {
     await waitFor(() => expect(mockGetAgent).toHaveBeenCalledWith("agent-1"));
     expect(screen.queryByText("Agent not found")).not.toBeInTheDocument();
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+    expect(container.querySelector('[data-page-header]')).toHaveClass("h-12","px-4");
   });
 
   it("renders an agent returned by the detail endpoint", async () => {

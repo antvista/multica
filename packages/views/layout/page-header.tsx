@@ -17,25 +17,10 @@ import { ActionShortcutKeycaps } from "../common/shortcut-keycaps";
 export const PAGE_GUTTER = "px-4";
 
 /**
- * The centred column a detail page reads inside: `runtimes`, and the agent and
- * skill detail pages. A detail page is a document about one entity, not a
- * table, so past a point more width stops helping and starts stretching a
- * two-column layout apart.
- *
- * Pair it with `PAGE_GUTTER` on the same element, or on a child that already
- * carries the gutter itself (a toolbar, a secondary nav rail). Every band on
- * the page — header, tab bar, banners, each panel — has to read this same
- * constant, because the bug it fixes is chrome sitting on the rail while the
- * content under it does not: below ~1730px they agree, and above it the tabs
- * walk away from what they label (MUL-7107).
- *
- * Full-width borders and backgrounds stay on the outer element; the rail goes
- * on the child that holds the content.
- *
- * Not for list surfaces that are genuinely tables — Issues, My Issues, member
- * detail — which stay full-bleed on `PAGE_GUTTER` alone.
+ * Full-width entity page bands. Pair with PAGE_GUTTER exactly once; readable
+ * text widths belong inside the band, not around its header or panels.
  */
-export const PAGE_RAIL = "mx-auto w-full max-w-[1440px]";
+export const PAGE_RAIL = "w-full";
 
 /**
  * The filter/actions row directly under a `PageHeader`: same height and
@@ -110,9 +95,11 @@ interface PageHeaderProps {
 export function PageHeader({ children, leading, className }: PageHeaderProps) {
   return (
     <header
+      data-page-header
       className={cn(
-        "flex h-12 shrink-0 items-center gap-2 border-b",
+        "flex shrink-0 items-center gap-2 border-b",
         className,
+        "h-12",
         PAGE_GUTTER,
       )}
     >

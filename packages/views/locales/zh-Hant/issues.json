@@ -1,4 +1,60 @@
 {
+  "graph": {
+    "configuration": {"title":"工作流設定預覽","hint":"隨目前步驟及處理人設定自動產生。實線表示建議步驟順序，虛線表示下一步或返回建議；不建立或執行圖，不覆寫獨立的條件並行流程。","next":"下一步建議","back":"返回建議","invalid":"請修正工作流設定後再預覽。"},
+    "designer": {
+      "diagram": "執行流程圖", "configure": "設定節點", "node": "選擇節點", "name": "節點名稱", "type": "節點類型", "next": "下一節點", "branches": "並行分支", "default_route": "預設分支", "path": "條件欄位", "operator": "比較方式", "value": "比較值 JSON", "value_hint": "填寫 JSON 純量，例如 \"high\"、10、true 或 null。缺少欄位不命中，exists 判斷欄位是否存在。", "add_condition": "新增條件", "remove_condition": "移除條件", "add_node": "新增工作節點", "delete_node": "移除節點", "guide": "選擇節點設定。條件使用第一個命中或預設路徑；並行分支連接至全部成功匯合節點。ID 保持穩定，新節點需先連入流程。", "advanced": "進階 JSON", "invalid_form": "請修正條件比較值後再儲存或預演。", "preview": "執行預演", "simulate": "預演執行路徑", "mock_results": "模擬節點結果 JSON", "mock_hint": "例如：{\"build\":{\"output\":{\"ok\":true}},\"review\":{\"error\":\"需要修改\"}}。未提供結果的節點保持等待。", "preview_notice": "僅模擬，不建立正式執行、不修改任務、不執行 Agent 或指令。綠色代表模擬成功，不是實際交付。", "preview_failed": "預演失敗，請檢查流程圖、輸入及模擬結果，已保留內容。", "waiting": "未提供結果的工作節點保持待執行，依賴它們的條件和匯合節點繼續等待。", "types": {"start":"開始","task":"工作節點","condition":"條件判斷","fork":"並行分叉","join":"全部成功匯合","end":"結束"}
+    },
+    "title": "條件分叉與並行工作流",
+    "definition": "工作流圖 JSON",
+    "template": "使用分叉並行範本",
+    "save": "儲存流程圖",
+    "saved": "流程圖已儲存",
+    "save_first": "請先儲存工作流，再設定流程圖。",
+    "input": "執行輸入 JSON",
+    "start": "啟動圖執行",
+    "refresh": "重新整理執行",
+    "empty": "尚無圖執行，請先在專案工作流設定流程圖。",
+    "hint": "條件選擇單一路徑，並行分叉獨立推進，全部成功後匯合。此處工作節點由人工操作，不啟動 Agent 或改變任務狀態。",
+    "failed": "儲存或推進失敗，請重新整理並檢查權限及儲存設定；已保留輸入。",
+    "invalid": "請輸入有效的 JSON 物件或流程圖定義。",
+    "output": "節點結果 JSON",
+    "reason": "失敗原因",
+    "begin": "開始節點",
+    "complete": "完成節點",
+    "fail": "標記失敗",
+    "retry": "重試失敗節點",
+    "cancel": "取消圖執行",
+    "attempt": "第 {{count}} 次嘗試",
+    "states": { "pending": "等待", "ready": "待執行", "running": "執行中", "succeeded": "成功", "failed": "失敗", "skipped": "已跳過", "cancelled": "已取消", "active": "進行中", "blocked": "已阻塞" }
+  },
+  "review": {
+    "title": "證據與複核",
+    "empty": "尚未提交證據。",
+    "add": "提交證據",
+    "reference": "證據引用",
+    "version": "版本",
+    "source": "來源",
+    "kind": "證據類型",
+    "reviewer": "審核人",
+    "pull_request": "關聯 PR",
+    "manual": "手動證據",
+    "pr_unavailable": "無法確認 PR 目前提交，請重新整理後再提交。",
+    "reason": "理由",
+    "conclusion": "結論",
+    "submit": "提交複核決定",
+    "confirmed": "已確認",
+    "partially_confirmed": "部分確認",
+    "evidence_insufficient": "證據不足",
+    "unknown": "未知結論",
+    "restricted": "僅指定審核人可以提交複核決定。",
+    "stale": "證據已過期，請基於目前任務版本重新提交證據。",
+    "refresh": "請重新整理任務後再提交。",
+    "failed": "無法載入證據與複核資訊。",
+    "retry": "重試",
+    "save_failed": "提交失敗，已保留輸入，請重試。",
+    "conflict": "任務或證據已變更，請核對最新版本後再提交。",
+    "pending": "正在提交…"
+  },
   "inline_run": {
     "label": "{{name}} 的執行",
     "stop": "停止",
@@ -1693,6 +1749,24 @@
           "drafting": "撰寫中",
           "editing": "編輯中",
           "scheduled": "已排期"
+        }
+      },
+      "incident": {
+        "name": "事故排查",
+        "summary": "定位問題並複核證據，處置後驗證是否恢復",
+        "statuses": {
+          "mitigation": "待處置",
+          "recovery": "待驗證恢復"
+        }
+      },
+      "programmatic_ads": {
+        "name": "程式化廣告歸因排查",
+        "summary": "確認異常、追溯證據，並在業務處置後驗證恢復情況",
+        "statuses": {
+          "attribution_investigation": "歸因排查中",
+          "evidence_review": "待複核證據",
+          "business_action": "等待業務處置",
+          "recovery_validation": "待驗證恢復"
         }
       },
       "community": {

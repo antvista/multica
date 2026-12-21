@@ -80,7 +80,7 @@ vi.mock("@multica/core/workspace/avatar-url", () => ({
   resolvePublicFileUrl: (v: string | null) => v,
 }));
 vi.mock("@multica/core/api", () => ({
-  api: { updateSkill: vi.fn(), deleteSkill: vi.fn() },
+  api: { updateSkill: vi.fn(), deleteSkill: vi.fn(), listSkillVersions: vi.fn().mockResolvedValue({ versions: [], published_version_id: null, versioning_enabled: false }) },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("../hooks/use-can-edit-skill", () => ({
@@ -171,6 +171,11 @@ beforeEach(() => {
 });
 
 describe("SkillDetailPage tabs", () => {
+  it("offers version history inside the existing skill detail page", async () => {
+    renderPage();
+    expect(await screen.findByTestId("skill-version-history")).toBeTruthy();
+    expect(await screen.findByText(/No published versions/)).toBeTruthy();
+  });
   it("opens on Overview and exposes exactly two tabs", async () => {
     renderPage();
     const tabs = await screen.findAllByRole("tab", { name: /Overview|Files/ });

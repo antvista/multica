@@ -71,6 +71,7 @@ export function StepRuntimeConnect({
   return (
     <FancyView
       wsId={wsId}
+      workspaceSlug={wsSlug}
       runtimes={runtimes}
       selected={selected}
       selectedId={selectedId}
@@ -98,6 +99,7 @@ const EMPTY_HARD_TIMEOUT_MS = 20000;
 
 function FancyView({
   wsId,
+  workspaceSlug,
   runtimes,
   selected,
   selectedId,
@@ -108,6 +110,7 @@ function FancyView({
   currentUserId,
 }: {
   wsId: string;
+  workspaceSlug?: string;
   runtimes: AgentRuntime[];
   selected: AgentRuntime | null;
   selectedId: string | null;
@@ -239,6 +242,7 @@ function FancyView({
         {phase === "found" && (
           <FoundView
             runtimes={runtimes}
+            workspaceSlug={workspaceSlug}
             selectedId={selectedId}
             onSelect={setSelectedId}
             onlineCount={onlineCount}
@@ -325,6 +329,7 @@ function ScanningView() {
 
 function FoundView({
   runtimes,
+  workspaceSlug,
   selectedId,
   onSelect,
   onlineCount,
@@ -335,6 +340,7 @@ function FoundView({
   currentUserId,
 }: {
   runtimes: AgentRuntime[];
+  workspaceSlug?: string;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onlineCount: number;
@@ -386,6 +392,7 @@ function FoundView({
       <div className="mt-6 flex flex-col gap-4">
         <MikaRuntimeChoice
           runtimes={runtimes}
+          workspaceSlug={workspaceSlug}
           currentUserId={currentUserId}
           value={{ runtimeId: selectedId ?? "", model }}
           onChange={(next) => {

@@ -5,18 +5,15 @@ import type { Agent } from "@multica/core/types";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { larkInstallationsOptions } from "@multica/core/lark";
-import { slackInstallationsOptions } from "@multica/core/slack";
 import {
   dingtalkAgentGroupsOptions,
   dingtalkInstallationsOptions,
 } from "@multica/core/dingtalk";
 import { wecomInstallationsOptions } from "@multica/core/wecom";
-import { telegramInstallationsOptions } from "@multica/core/telegram";
+
 import { memberListOptions } from "@multica/core/workspace/queries";
 import { LarkAgentBindButton } from "../../../settings/components/lark-tab";
 import { LarkMark } from "../../../settings/components/lark-mark";
-import { SlackAgentBindButton } from "../../../settings/components/slack-tab";
-import { SlackMark } from "../../../settings/components/slack-mark";
 import {
   DingTalkAgentBindButton,
   DingTalkBotGroups,
@@ -26,8 +23,6 @@ import {
 import { DingTalkMark } from "../../../settings/components/dingtalk-mark";
 import { WecomAgentBindButton } from "../../../settings/components/wecom-tab";
 import { WecomMark } from "../../../settings/components/wecom-mark";
-import { TelegramAgentBindButton } from "../../../settings/components/telegram-tab";
-import { TelegramMark } from "../../../settings/components/telegram-mark";
 import { useT } from "../../../i18n";
 
 /**
@@ -57,19 +52,11 @@ export function IntegrationsTab({ agent }: { agent: Agent }) {
     ...larkInstallationsOptions(wsId),
     enabled: !!wsId,
   });
-  const { data: slackListing } = useQuery({
-    ...slackInstallationsOptions(wsId),
-    enabled: !!wsId,
-  });
   const { data: dingtalkListing } = useQuery({
     ...dingtalkInstallationsOptions(wsId),
   });
   const { data: wecomListing } = useQuery({
     ...wecomInstallationsOptions(wsId),
-    enabled: !!wsId,
-  });
-  const { data: telegramListing } = useQuery({
-    ...telegramInstallationsOptions(wsId),
     enabled: !!wsId,
   });
   const { data: members = [] } = useQuery({
@@ -89,22 +76,10 @@ export function IntegrationsTab({ agent }: { agent: Agent }) {
     agent.owner_id === user.id;
   // Lark bind/manage is authorized for the agent's owner OR a workspace
   // owner/admin (server/internal/handler/lark.go canManageAgent, MUL-4213).
-  // Slack's install/revoke routes are still workspace owner/admin-only, so
-  // its gate stays admin-only — the agent owner must not see a Slack CTA the
-  // backend would 403.
   const canManageLark = isWorkspaceAdmin || isAgentOwner;
-  const canManageSlack = isWorkspaceAdmin;
   const canManageWecom = isWorkspaceAdmin;
-  const canManageTelegram = isWorkspaceAdmin;
   const hasActiveInstall =
     listing?.installations.some(
-      (inst) => inst.agent_id === agent.id && inst.status === "active",
-    ) ?? false;
-
-  const slackConfigured = slackListing?.configured === true;
-  const slackInstallSupported = slackListing?.install_supported === true;
-  const slackHasActiveInstall =
-    slackListing?.installations.some(
       (inst) => inst.agent_id === agent.id && inst.status === "active",
     ) ?? false;
 
@@ -144,24 +119,11 @@ export function IntegrationsTab({ agent }: { agent: Agent }) {
       (inst) => inst.agent_id === agent.id && inst.status === "active",
     ) ?? false;
 
-  const telegramConfigured = telegramListing?.configured === true;
-  const telegramInstallSupported = telegramListing?.install_supported === true;
-  const telegramHasActiveInstall =
-    telegramListing?.installations.some(
-      (inst) => inst.agent_id === agent.id && inst.status === "active",
-    ) ?? false;
-
   // Preserve the established Integrations management gate: a member who can
   // manage no platform gets the read-only note instead of install controls.
   // The agent-scoped DingTalk relationship remains visible because reaching
   // this Agent detail already passed the server's Agent view permission gate.
-  if (
-    !canManageLark &&
-    !canManageSlack &&
-    !canManageDingtalk &&
-    !canManageWecom &&
-    !canManageTelegram
-  ) {
+  if (!canManageLark && !canManageDingtalk && !canManageWecom) {
     return (
       <div className="space-y-6">
         {dingtalkInstallation ? (
@@ -259,46 +221,6 @@ export function IntegrationsTab({ agent }: { agent: Agent }) {
               agentName={agent.name}
               agentOwnerId={agent.owner_id}
             />
-          )}
-        </div>
-      </section>
-
-      <section className="rounded-lg border">
-        <div className="flex items-start gap-3 p-4">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-muted/40 text-muted-foreground">
-            <SlackMark className="h-4 w-4" />
-          </span>
-          <div className="min-w-0 flex-1 space-y-1">
-            <h3 className="text-body font-medium">{ts(($) => $.slack.section_title)}</h3>
-            <p className="text-caption leading-relaxed text-muted-foreground">
-              {ts(($) => $.slack.page_description)}
-            </p>
-          </div>
-        </div>
-        <div className="border-t px-4 py-3">
-          {!canManageSlack ? (
-            // Slack install/revoke stay workspace owner/admin-only, so an
-            // agent owner who is not an admin only gets the read-only note
-            // here (unlike Lark above). Reuses the shared members note.
-            <p className="text-caption text-muted-foreground">
-              {t(($) => $.tab_body.integrations.members_note)}
-            </p>
-          ) : !slackConfigured ? (
-            <p className="text-caption text-muted-foreground">
-              {ts(($) => $.slack.not_enabled_title)}
-            </p>
-          ) : !slackInstallSupported && !slackHasActiveInstall ? (
-            // Secret key is set but the OAuth client credentials aren't, so a
-            // fresh "Connect Slack" would be rejected. Surface the "coming soon"
-            // notice instead of a broken CTA; an already-bound agent still renders.
-            <div className="space-y-1">
-              <p className="text-caption font-medium">{ts(($) => $.slack.preview_title)}</p>
-              <p className="text-caption text-muted-foreground">
-                {ts(($) => $.slack.preview_description)}
-              </p>
-            </div>
-          ) : (
-            <SlackAgentBindButton agentId={agent.id} agentName={agent.name} />
           )}
         </div>
       </section>
@@ -405,39 +327,6 @@ export function IntegrationsTab({ agent }: { agent: Agent }) {
         </div>
       </section>
 
-      <section className="rounded-lg border">
-        <div className="flex items-start gap-3 p-4">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-muted/40 text-muted-foreground">
-            <TelegramMark className="h-4 w-4" />
-          </span>
-          <div className="min-w-0 flex-1 space-y-1">
-            <h3 className="text-body font-medium">{ts(($) => $.telegram.section_title)}</h3>
-            <p className="text-caption leading-relaxed text-muted-foreground">
-              {ts(($) => $.telegram.page_description)}
-            </p>
-          </div>
-        </div>
-        <div className="border-t px-4 py-3">
-          {!canManageTelegram ? (
-            <p className="text-caption text-muted-foreground">
-              {t(($) => $.tab_body.integrations.members_note)}
-            </p>
-          ) : !telegramConfigured ? (
-            <p className="text-caption text-muted-foreground">
-              {ts(($) => $.telegram.not_enabled_title)}
-            </p>
-          ) : !telegramInstallSupported && !telegramHasActiveInstall ? (
-            <div className="space-y-1">
-              <p className="text-caption font-medium">{ts(($) => $.telegram.preview_title)}</p>
-              <p className="text-caption text-muted-foreground">
-                {ts(($) => $.telegram.preview_description)}
-              </p>
-            </div>
-          ) : (
-            <TelegramAgentBindButton agentId={agent.id} agentName={agent.name} />
-          )}
-        </div>
-      </section>
     </div>
   );
 }

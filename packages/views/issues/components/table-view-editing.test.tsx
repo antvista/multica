@@ -320,6 +320,21 @@ describe("TableView cell editors under data refresh", () => {
     vi.unstubAllGlobals();
   });
 
+  it("marks material selection from the issue surface selection instead of table-local state",async()=>{
+    serverIssues=[makeIssue("material-selection","Material selection task","todo")];
+    selection.selectedIds=new Set(["material-selection"]);
+    const surfaceKey=`material-selection-${crypto.randomUUID()}`;
+    try{
+      const view=renderWithI18n(<QueryClientProvider client={queryClient}><Harness childProgressMap={new Map()} surfaceKey={surfaceKey}/></QueryClientProvider>);
+      const row=(await screen.findByText("MUL-material-selection")).closest("tr")!;
+      expect(within(row).getByRole("checkbox")).toBeChecked();
+      expect(row).toHaveAttribute("data-material-selected","true");
+      selection.selectedIds=new Set();
+      view.rerender(<QueryClientProvider client={queryClient}><Harness childProgressMap={new Map()} surfaceKey={surfaceKey}/></QueryClientProvider>);
+      await waitFor(()=>expect(screen.getByText("MUL-material-selection").closest("tr")).not.toHaveAttribute("data-material-selected"));
+    }finally{selection.selectedIds=new Set();}
+  });
+
   // Explicit timeout: this mounts the full TableView with every picker + a
   // QueryClient and drives three realistic userEvent click gestures, each
   // re-rendering the whole table — far heavier than a unit test. `delay: null`

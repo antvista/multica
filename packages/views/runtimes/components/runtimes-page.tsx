@@ -17,6 +17,7 @@ import {
 } from "@multica/ui/icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { RuntimeDiscoveryActions } from "./runtime-discovery-actions";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import {
@@ -74,7 +75,7 @@ import {
 } from "./mika-runtime-choice";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { CollectionPageHeader } from "../../layout/collection-page";
-import { PAGE_GUTTER, PAGE_RAIL } from "../../layout/page-header";
+import { PAGE_GUTTER } from "../../layout/page-header";
 import { cn } from "@multica/ui/lib/utils";
 import {
   AppLink,
@@ -329,7 +330,8 @@ export function RuntimesPage({
       />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn(PAGE_RAIL, PAGE_GUTTER, "flex flex-col gap-3 py-4 sm:py-6")}>
+        <div className={cn(PAGE_GUTTER, "flex w-full flex-col gap-3 py-4")} data-page-content>
+          <RuntimeDiscoveryActions key={wsId} />
           <RuntimesToolbar
             query={query}
             onQueryChange={setQuery}
@@ -636,7 +638,7 @@ function RuntimesToolbar({
     offline: t(($) => $.page.filters.offline),
   };
   return (
-    <div className="flex min-w-0 items-center gap-2">
+    <div data-material-part="toolbar" className="flex min-w-0 items-center gap-2">
       <div className="relative min-w-0 flex-1 sm:flex-none">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -1266,12 +1268,12 @@ function RuntimeRowsSkeleton() {
     <>
       <div
         role="row"
-        className="col-span-full flex h-9 items-center border-b bg-muted/40 px-4"
+        className="loading-placeholder col-span-full flex h-9 items-center border-b bg-muted/40 px-4"
       >
         <Skeleton className="h-3 w-20" />
       </div>
       {Array.from({ length: 3 }).map((_, index) => (
-        <ListGridRow key={index} className="h-auto min-h-14 border-b hover:bg-transparent">
+        <ListGridRow key={index} className="loading-placeholder h-auto min-h-14 border-b hover:bg-transparent">
           <ListGridCell className="gap-3">
             <Skeleton className="size-8 shrink-0 rounded-lg" />
             <div className="min-w-0 flex-1">

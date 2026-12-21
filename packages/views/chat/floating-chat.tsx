@@ -1,11 +1,15 @@
 "use client";
 
+import { lazy, useState } from "react";
+import { LazyContentBoundary } from "../common/lazy-content-boundary";
 import { useChatStore } from "@multica/core/chat";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useNavigation } from "../navigation";
 import { ChatFab } from "./components/chat-fab";
-import { ChatWindow } from "./components/chat-window";
+import { LoadingIndicator } from "../common/loading-indicator";
 import { isFloatingChatRouteSuppressed } from "./floating-chat-visibility";
+
+const ChatWindow = lazy(() => import("./components/chat-window").then((m) => ({ default: m.ChatWindow })));
 
 /**
  * Mount point for the floating chat overlay (FAB + window). Rendered once in
@@ -20,16 +24,27 @@ import { isFloatingChatRouteSuppressed } from "./floating-chat-visibility";
  */
 export function FloatingChat() {
   const enabled = useChatStore((s) => s.floatingChatEnabled);
+  const isOpen = useChatStore((s) => s.isOpen);
   const { pathname } = useNavigation();
   const wsPaths = useWorkspacePaths();
+  const visible = enabled && !isFloatingChatRouteSuppressed(pathname, wsPaths.chat());
+  const [hasOpened, setHasOpened] = useState(false);
 
-  if (!enabled) return null;
-  // Suppress on the Chat tab — it renders the same conversation full-page.
-  if (isFloatingChatRouteSuppressed(pathname, wsPaths.chat())) return null;
+  // After first use, retain the composer on close to preserve its live draft.
+  if (visible && isOpen && !hasOpened) setHasOpened(true);
+  if (!visible) return null;
 
   return (
     <>
-      <ChatWindow />
+      {hasOpened && (
+        <LazyContentBoundary
+          visible={isOpen}
+          onClose={() => { if (useChatStore.getState().isOpen) useChatStore.getState().toggle(); }}
+          fallback={isOpen ? <div className="absolute bottom-6 right-6 z-50 rounded-lg bg-popover shadow-lg"><LoadingIndicator /></div> : null}
+        >
+          <ChatWindow />
+        </LazyContentBoundary>
+      )}
       <ChatFab />
     </>
   );

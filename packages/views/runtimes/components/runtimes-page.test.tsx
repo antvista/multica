@@ -129,6 +129,12 @@ function renderPage({
 }
 
 describe("RuntimesPage", () => {
+  it("aligns the main list to the full-width header gutter",()=>{
+    renderPage();
+    const header=screen.getByRole("banner");expect(header).toHaveClass("h-12","px-4");
+    const gutter=screen.getByRole("table").parentElement?.parentElement;
+    expect(gutter).toHaveClass("px-4");expect(gutter).not.toHaveClass("max-w-[1440px]","mx-auto");
+  });
   it("lists machines and cloud services in one table", () => {
     renderPage();
 

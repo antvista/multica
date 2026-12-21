@@ -1,4 +1,15 @@
 {
+  "discovery": {
+    "unsupported":"Le daemon connecté ne prend pas en charge la détection. Mettez-le à jour et redémarrez-le sur cette machine.", "busy":"Une détection est en cours. Patientez avant de réessayer.", "unavailable":"Aucune connexion authentifiée sur ce nœud API. Reconnectez la machine ou vérifiez le nœud de connexion.", "timeout":"Détection expirée. Vérifiez la connexion du daemon.", "refreshing":"Actualisation…", "unchanged":"Aucun changement de connexion. Actualisé à {{time}}, sans détecter les installations.", "changed":"{{count}} états de connexion modifiés à {{time}}.",
+    "refresh": "Actualiser la connexion",
+    "scan": "Détecter les runtimes installés",
+    "scanning": "Détection…",
+    "machine": "Machine à analyser",
+    "failed": "Échec de détection. Connectez ou mettez à jour le daemon. Sa connexion peut être sur un autre nœud API.",
+    "refresh_failed": "Actualisation impossible. Les données précédentes sont conservées.",
+    "result": "Détection terminée : {{count}} commandes installées : {{providers}}. Cela ne confirme ni leur enregistrement ni leur connexion ; l'enregistrement automatique est distinct.",
+    "hint": "Détection automatique toutes les 2 minutes, versions toutes les 10 minutes. Aucune installation ni tâche n'est lancée. Hors ligne, exécutez multica daemon probe-runtimes sur la machine concernée."
+  },
   "page": {
     "title": "Runtimes",
     "learn_more": "En savoir plus →",
