@@ -101,7 +101,22 @@ export function resolveBrowserApiBaseUrl(env: RuntimeEnv): string | undefined {
 
 export function resolveBrowserWsUrl(env: RuntimeEnv): string | undefined {
   const explicit = cleanUrl(env.NEXT_PUBLIC_WS_URL);
-  if (explicit) return explicit;
+  if (explicit) {
+    try {
+      const url = new URL(explicit);
+      if (url.protocol === "ws:" || url.protocol === "wss:") {
+        // A bare backend origin is not its realtime endpoint. Custom proxy
+        // paths remain explicit; only the root needs the standard /ws path.
+        if (url.pathname === "/") {
+          url.pathname = "/ws";
+          return url.toString();
+        }
+        return explicit;
+      }
+    } catch {
+      // Invalid explicit configuration must not pin an unusable socket URL.
+    }
+  }
 
   const apiUrl = resolveBrowserApiBaseUrl(env);
   return apiUrl ? tryDeriveWsUrl(apiUrl) : undefined;

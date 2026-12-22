@@ -192,6 +192,26 @@ describe("browser runtime URLs", () => {
     ).toBe("wss://app.example.com/ws");
   });
 
+  it.each(["ws://localhost:18256", "ws://localhost:18256/"])(
+    "adds the backend websocket endpoint to a bare origin %s",
+    (NEXT_PUBLIC_WS_URL) => {
+      expect(resolveBrowserWsUrl({ NEXT_PUBLIC_WS_URL })).toBe("ws://localhost:18256/ws");
+    },
+  );
+
+  it("retains query parameters while completing a bare websocket origin", () => {
+    expect(resolveBrowserWsUrl({ NEXT_PUBLIC_WS_URL: "wss://api.example.com/?routing=web" }))
+      .toBe("wss://api.example.com/ws?routing=web");
+  });
+
+  it.each(["/ws", "not-a-url", "https://api.example.com/ws"])(
+    "derives a valid websocket endpoint instead of using invalid configuration %s",
+    (NEXT_PUBLIC_WS_URL) => {
+      expect(resolveBrowserWsUrl({ NEXT_PUBLIC_WS_URL, NEXT_PUBLIC_API_URL: "https://api.example.com/base" }))
+        .toBe("wss://api.example.com/base/ws");
+    },
+  );
+
   it("prefers an explicit browser websocket URL", () => {
     expect(
       resolveBrowserWsUrl({
