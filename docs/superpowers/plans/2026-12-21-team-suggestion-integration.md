@@ -144,3 +144,18 @@ export const SquadConstructionOptionsSchema=z.object({
 - [x] 原Builder会话及最终独立标签已实测 `[ws] connected`、pending接口200无task、最近assistant回复已保存且可见、无“输入中”/“排队中”状态；没有点击结束、发送消息或执行模型。原tab保留，验收tab关闭。之前浏览器自动化超时已解除；这仅证明当前完成状态恢复，不宣称新收费模型流的全场景验收。
 
 本次独立记录与完整原始测试输出保存在 `.superpowers/sdd/2026-12-21-builder-completion-recovery/`；此前失败日志保留。
+
+## Builder 按需配置与真实阶段计划（2026-12-22）
+
+用户已批准截图分析后的完善方案。普通对话不强制重复输出完整配置；真正建议/修改配置时仍输出完整 `<agent_draft>`，不采用增量补丁或提前标记完成。显示、输出政策和旧会话升级分别验证。
+
+- [x] 先补纯协议与组件失败回归：无配置问候不改变草案；拆分标签能识别隐藏配置阶段；真正完成前仍可停止；Builder完整耗时使用“完成”而非“回复”，普通聊天不变。
+- [x] `packages/core/agents/builder-protocol.ts` 新增纯文本配置输出识别；`packages/views/agents/create/builder-conversation.tsx` 在原始task文本流上计算“正在更新智能体配置”；`chat-message-list.tsx`只透传可选标签/耗时口径，`task-status-pill.tsx`不覆盖重试/等待阶段。六语言在agents文案中接入。
+- [x] 从 `server/internal/handler/agent_builder.go` 分离产品规则到可单独Go测试的policy文件，取消every-response规则。`daemon.go`统一claim组装为已识别Builder carrier覆盖最新规则；普通agent/Mika保持原规则，旧载体数据库内容不写回，已派发运行不追溯修改。
+- [x] 协议/Core、Views调用方与翻译、纯Go政策与后端构建、类型/lint验证通过后提交master。使用已有IDE终端更新本机API18256/Web13176，保留原产物，不执行迁移或模型调用；现有会话仅只读验收，真实模型是否遵循新指令不冒称通过。
+
+验收命令：`pnpm --filter @multica/core test agents/builder-protocol.test.ts --maxWorkers=1`；`pnpm --filter @multica/views test chat/components/chat-message-list.test.tsx chat/components/task-status-pill.test.ts agents/create/builder-workspace.test.tsx locales/parity.test.ts --maxWorkers=1`；`go -C server test internal/handler/agent_builder_policy.go internal/handler/agent_builder_policy_test.go`。
+
+最终代码提交 `11e5679ae`：Core191文件2550项、Views544文件6730项全量通过，纯Go产品政策与身份隔离race通过，Core/Views/Web类型及ESLint/ReadLints、go vet/API与Web构建通过。独立审查发现原隐藏配置跨thinking事件会泄漏，补失败回归后按同任务文本区间映射隐藏，非文本事件保留。Web构建GitHub最新release查询403属于下载页降级告警，构建仍退出0，不称外部查询成功。
+
+本机已在空闲队列下更新API/Web，health提交 `11e5679ae`、readyz正常，Web13176返回200，API终端2/Web终端3继续运行。未执行迁移、重建会话、启动Daemon或发模型请求；旧Builder规则在下一次claim覆盖，已执行运行不改。真实原会话只读浏览器核验历史足注为“55s/38s/42s/44s/40s 内结束”、没有“内回复”、无原始配置标签与输入中。配置生成阶段/Stop/重试由组件回归验证，不以历史回读冒充一次新模型生成；不保证任意CLI模型必然遵循按需输出规则。验证证据在 `.superpowers/sdd/2026-12-22-builder-config-progress/`。
