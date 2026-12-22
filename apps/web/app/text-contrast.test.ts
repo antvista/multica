@@ -97,7 +97,16 @@ const decodeSrgb = (c: number) =>
  * Quantises to 8-bit on purpose: contrast is judged on what the display
  * actually paints, not on the unrounded float behind it.
  */
-function oklchToRgb(value: string): Rgb {
+function colorToRgb(value: string): Rgb {
+  const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(value)?.[1];
+  if (hex) {
+    const expanded = hex.length === 3 ? [...hex].map((digit) => digit + digit).join("") : hex;
+    return [
+      Number.parseInt(expanded.slice(0, 2), 16),
+      Number.parseInt(expanded.slice(2, 4), 16),
+      Number.parseInt(expanded.slice(4, 6), 16),
+    ];
+  }
   const match = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\)$/.exec(value);
   if (!match?.[1] || !match[2] || !match[3]) {
     throw new Error(`expected an alpha-free oklch() colour, got "${value}"`);
@@ -143,10 +152,10 @@ function expectTonePasses(
   tone: string,
   floor: number,
 ) {
-  const foreground = oklchToRgb(resolveToken(declarations, tone));
+  const foreground = colorToRgb(resolveToken(declarations, tone));
 
   for (const token of backgroundTokens) {
-    const background = oklchToRgb(resolveToken(declarations, token));
+    const background = colorToRgb(resolveToken(declarations, token));
     const ratio = contrastRatio(foreground, background);
 
     expect(
@@ -391,6 +400,26 @@ function findTransparencyAsHierarchy(source: string): { line: number; found: str
 // ── the contract ───────────────────────────────────────────────────────────
 
 describe("text contrast", () => {
+  describe("colour conversion", () => {
+    it.each([
+      ["#53645d", [83, 100, 93]],
+      ["#ABC", [170, 187, 204]],
+      ["#ffffff", [255, 255, 255]],
+      ["#000", [0, 0, 0]],
+    ])("converts opaque hexadecimal colour %s", (value, expected) => {
+      expect(colorToRgb(value as string)).toEqual(expected);
+    });
+    it("retains the existing oklch conversion", () => {
+      expect(colorToRgb("oklch(1 0 0)")).toEqual([255, 255, 255]);
+      expect(colorToRgb("oklch(0 0 0)")).toEqual([0, 0, 0]);
+    });
+    it.each(["#abcd", "#11223380", "#zzzzzz", "oklch(0.5 0 0 / 50%)"])(
+      "rejects unsupported or transparent colour %s", (value) => {
+        expect(() => colorToRgb(value)).toThrow();
+      },
+    );
+  });
+
   describe("--muted-foreground, the floor for text", () => {
     it("clears WCAG AA on every light surface", () => {
       expectTonePasses(readBlock(tokensCss(), ":root"), "--muted-foreground", WCAG_AA_NORMAL_TEXT);
@@ -415,9 +444,9 @@ describe("text contrast", () => {
       ["dark", ".dark"],
     ])("stays quieter than muted-foreground in %s mode", (_mode, selector) => {
       const declarations = readBlock(tokensCss(), selector);
-      const surface = oklchToRgb(resolveToken(declarations, "--surface"));
-      const faint = oklchToRgb(resolveToken(declarations, "--faint-foreground"));
-      const muted = oklchToRgb(resolveToken(declarations, "--muted-foreground"));
+      const surface = colorToRgb(resolveToken(declarations, "--surface"));
+      const faint = colorToRgb(resolveToken(declarations, "--faint-foreground"));
+      const muted = colorToRgb(resolveToken(declarations, "--muted-foreground"));
 
       expect(
         contrastRatio(faint, surface),
