@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -36,10 +36,9 @@ const EMPTY_CHAT_MESSAGES: ChatMessage[] = [];
  * server. Destroying one is now an explicit act, never a side effect of
  * navigation.
  *
- * There is no polling: the global realtime sync already invalidates
- * `chatKeys.messages` / `chatKeys.pendingTask` per session id on
- * `chat:message`, `chat:done` and the task lifecycle events, exactly as it does
- * for the main chat window — which has never polled.
+ * Realtime is the primary update path. While this foreground conversation
+ * has a pending task, a low-frequency authoritative read repairs missed
+ * lifecycle events. Idle and background conversations do not poll.
  */
 export function useBuilderSession(options: {
   /** The conversation to operate on; empty string before one is started. */
@@ -86,10 +85,31 @@ export function useBuilderSession(options: {
     [restoreDraft, durableRestoreRequest],
   );
 
-  const messagesQuery = useQuery(chatMessagesOptions(sessionId));
-  const pendingQuery = useQuery(pendingChatTaskOptions(sessionId));
+  const messagesQuery = useQuery({ ...chatMessagesOptions(sessionId), staleTime: 0 });
+  const pendingQuery = useQuery({
+    ...pendingChatTaskOptions(sessionId),
+    staleTime: 0,
+    refetchInterval: (query) => appForeground && query.state.data?.task_id ? 5000 : false,
+    refetchIntervalInBackground: false,
+  });
   const messages = messagesQuery.data ?? EMPTY_CHAT_MESSAGES;
-  const pending = !!pendingQuery.data?.task_id;
+  const pendingTaskId = pendingQuery.data?.task_id;
+  const replyPersisted = Boolean(pendingTaskId && messages.some((message) => message.role === "assistant" && message.task_id === pendingTaskId));
+  const pendingTask = replyPersisted ? {} : pendingQuery.data;
+  const pending = Boolean(pendingTask?.task_id);
+  const observedPending = useRef<{ sessionId: string; taskId: string } | null>(null);
+  useEffect(() => {
+    const previous = observedPending.current;
+    observedPending.current = pendingTaskId ? { sessionId, taskId: pendingTaskId } : null;
+    if (previous?.sessionId === sessionId && previous.taskId !== pendingTaskId && pendingQuery.isSuccess) {
+      // A missed terminal event can leave the transcript Infinity-fresh even
+      // after the pending endpoint has confirmed completion. Fetch the reply
+      // rather than requiring Stop (which is an execution action) to do it.
+      void qc.invalidateQueries({ queryKey: chatKeys.messages(sessionId) });
+      void qc.invalidateQueries({ queryKey: chatKeys.messagesPage(sessionId) });
+      void qc.invalidateQueries({ queryKey: agentBuilderSessionKeys.list(wsId) });
+    }
+  }, [sessionId, pendingTaskId, pendingQuery.isSuccess, qc, wsId]);
   // The conversation named by the URL is gone — discarded here, deleted from
   // another tab, or a link that outlived it. Read off the transcript fetch
   // rather than "absent from the drafts list", because a conversation is only
@@ -283,7 +303,7 @@ export function useBuilderSession(options: {
   };
 
   const stop = async () => {
-    const taskId = pendingQuery.data?.task_id;
+    const taskId = pendingTask?.task_id;
     if (!taskId || !sessionId) return;
     qc.setQueryData(chatKeys.pendingTask(sessionId), {});
     try {
@@ -325,7 +345,7 @@ export function useBuilderSession(options: {
     messages,
     missing,
     messagesLoading: messagesQuery.isLoading,
-    pendingTask: pendingQuery.data,
+    pendingTask,
     pending,
     starting,
     closing,
