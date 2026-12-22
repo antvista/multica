@@ -78,6 +78,10 @@ interface ChatMessageListProps {
   onLoadOlderMessages?: () => void;
   /** Transform assistant task text for embedded chat protocols before render/copy. */
   transformContent?: (content: string) => string;
+  transformTextSegments?: (segments: readonly string[]) => string[];
+  elapsedCaptionVariant?: "replied" | "finished";
+  /** Label embedded protocol work from untransformed task text. */
+  getTaskProgressLabel?: (messages: readonly TaskMessagePayload[]) => string | undefined;
   /** Send the full hidden prompt behind an assistant follow-up chip. */
   onQuickAction?: (action: ChatQuickAction) => void | Promise<unknown>;
   quickActionsDisabled?: boolean;
@@ -114,6 +118,7 @@ interface ChatListContext {
   pendingTask: ChatPendingTask | null | undefined;
   liveTaskMessages: readonly TaskMessagePayload[] | undefined;
   availability: AgentAvailability | undefined;
+  progressLabel?: string;
 }
 
 /**
@@ -166,6 +171,7 @@ function ChatListFooter({ context }: { context?: ChatListContext }) {
           pendingTask={context.pendingTask}
           taskMessages={context.liveTaskMessages ?? []}
           availability={context.availability}
+          progressLabel={context.progressLabel}
         />
       ) : null}
     </div>
@@ -187,6 +193,9 @@ export function ChatMessageList({
   isFetchingOlderMessages = false,
   onLoadOlderMessages,
   transformContent,
+  transformTextSegments,
+  elapsedCaptionVariant,
+  getTaskProgressLabel,
   onQuickAction,
   quickActionsDisabled = false,
   onRegenerateQuickActions,
@@ -290,6 +299,7 @@ export function ChatMessageList({
     pendingTask,
     liveTaskMessages,
     availability,
+    progressLabel: getTaskProgressLabel?.(liveTaskMessages ?? []),
   };
 
   // Every previewable file in this session, in message order, so opening one
@@ -385,6 +395,8 @@ export function ChatMessageList({
               item={item}
               isPending={!!pendingTaskId && item.taskId === pendingTaskId}
               transformContent={transformContent}
+              transformTextSegments={transformTextSegments}
+              elapsedCaptionVariant={elapsedCaptionVariant}
               onQuickAction={onQuickAction}
               quickActionsDisabled={quickActionsDisabled}
               onRegenerateQuickActions={onRegenerateQuickActions}
@@ -450,6 +462,8 @@ const MessageBubble = memo(function MessageBubble({
   item,
   isPending,
   transformContent,
+  transformTextSegments,
+  elapsedCaptionVariant,
   onQuickAction,
   quickActionsDisabled,
   onRegenerateQuickActions,
@@ -460,6 +474,8 @@ const MessageBubble = memo(function MessageBubble({
   item: ChatRenderItem;
   isPending: boolean;
   transformContent?: (content: string) => string;
+  transformTextSegments?: (segments: readonly string[]) => string[];
+  elapsedCaptionVariant?: "replied" | "finished";
   onQuickAction?: (action: ChatQuickAction) => void | Promise<unknown>;
   quickActionsDisabled: boolean;
   onRegenerateQuickActions?: (message: ChatMessage) => void | Promise<unknown>;
@@ -476,6 +492,8 @@ const MessageBubble = memo(function MessageBubble({
         taskId={item.taskId}
         isPending={isPending}
         transformContent={transformContent}
+              transformTextSegments={transformTextSegments}
+              elapsedCaptionVariant={elapsedCaptionVariant}
         onQuickAction={onQuickAction}
         quickActionsDisabled={quickActionsDisabled}
       />
@@ -515,6 +533,8 @@ const MessageBubble = memo(function MessageBubble({
       message={message}
       isPending={isPending}
       transformContent={transformContent}
+              transformTextSegments={transformTextSegments}
+              elapsedCaptionVariant={elapsedCaptionVariant}
       onQuickAction={onQuickAction}
       quickActionsDisabled={quickActionsDisabled}
       onRegenerateQuickActions={onRegenerateQuickActions}
@@ -547,6 +567,8 @@ function AssistantMessage({
   message,
   isPending,
   transformContent,
+  transformTextSegments,
+  elapsedCaptionVariant,
   onQuickAction,
   quickActionsDisabled,
   onRegenerateQuickActions,
@@ -558,6 +580,8 @@ function AssistantMessage({
   message?: ChatMessage;
   isPending: boolean;
   transformContent?: (content: string) => string;
+  transformTextSegments?: (segments: readonly string[]) => string[];
+  elapsedCaptionVariant?: "replied" | "finished";
   onQuickAction?: (action: ChatQuickAction) => void | Promise<unknown>;
   quickActionsDisabled: boolean;
   onRegenerateQuickActions?: (message: ChatMessage) => void | Promise<unknown>;
@@ -580,8 +604,8 @@ function AssistantMessage({
   // array reference when a duplicate event arrives, so this recomputes only
   // when a genuinely new message lands.
   const timeline: ChatTimelineItem[] = useMemo(
-    () => transformTimeline(buildTimeline(taskMessages ?? []), transformContent),
-    [taskMessages, transformContent],
+    () => transformTimeline(buildTimeline(taskMessages ?? []), transformContent, transformTextSegments),
+    [taskMessages, transformContent, transformTextSegments],
   );
 
   // Content is settled once the persisted message exists; until then text is
@@ -649,6 +673,7 @@ function AssistantMessage({
             timeline={timeline}
             isPending={isPending}
             transformContent={transformContent}
+            elapsedCaptionVariant={elapsedCaptionVariant}
           />
           {onQuickAction && showStarterCards ? (
             // The opening's starter cards own this turn's suggestion strip
@@ -681,17 +706,16 @@ function AssistantMessage({
 function transformTimeline(
   timeline: ChatTimelineItem[],
   transformContent?: (content: string) => string,
+  transformTextSegments?: (segments: readonly string[]) => string[],
 ): ChatTimelineItem[] {
-  return timeline.map((item) =>
-    item.type === "text" && item.content
-      ? {
-          ...item,
-          content: transformContent
-            ? transformContent(stripChatQuickActionsProtocol(item.content))
-            : stripChatQuickActionsProtocol(item.content),
-        }
-      : item,
-  );
+  const segments = transformTextSegments?.(timeline.filter((item) => item.type === "text").map((item) => item.content ?? ""));
+  let textIndex = 0;
+  return timeline.map((item) => {
+    if (item.type !== "text") return item;
+    const content = segments ? segments[textIndex++] ?? "" : item.content ?? "";
+    const stripped = stripChatQuickActionsProtocol(content);
+    return { ...item, content: transformContent ? transformContent(stripped) : stripped };
+  });
 }
 
 function QuickActions({
@@ -872,11 +896,13 @@ function MessageFooter({
   timeline,
   isPending,
   transformContent,
+  elapsedCaptionVariant,
 }: {
   message: ChatMessage;
   timeline: ChatTimelineItem[];
   isPending: boolean;
   transformContent?: (content: string) => string;
+  elapsedCaptionVariant?: "replied" | "finished";
 }) {
   // A no_response turn has nothing to copy, and its caption uses a neutral
   // "Finished in Xs" instead of "Replied in Xs" (MUL-4351).
@@ -888,7 +914,7 @@ function MessageFooter({
     <div className="flex items-center gap-1.5">
       {message.elapsed_ms != null && (
         <ElapsedCaption
-          variant={isNoResponse ? "finished" : "replied"}
+          variant={isNoResponse ? "finished" : elapsedCaptionVariant ?? "replied"}
           elapsedMs={message.elapsed_ms}
         />
       )}

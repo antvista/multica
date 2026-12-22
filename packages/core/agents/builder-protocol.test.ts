@@ -8,6 +8,8 @@ import {
   parseBuilderDraft,
   pickBuilderRestore,
   stripBuilderDraft,
+  hasBuilderDraftOutput,
+  stripBuilderDraftSegments,
 } from "./builder-protocol";
 import type { AgentDraft } from "./draft";
 
@@ -29,6 +31,34 @@ const draft = (): AgentDraft => ({
 });
 
 describe("agent builder protocol", () => {
+  it("hides configuration across transcript segments while preserving later prose", () => {
+    expect(stripBuilderDraftSegments(['Done. <agent_', 'draft>{"name":', '"Reviewer"}</agent_draft> More.'])).toEqual(["Done.", "", "More."]);
+  });
+  it("hides incomplete protocol text without carrying state between tasks", () => {
+    expect(stripBuilderDraftSegments(["Done. <agent_dr"])).toEqual(["Done."]);
+    expect(stripBuilderDraftSegments(['Done. <agent_draft>{"name":', '"Reviewer"'])).toEqual(["Done.", ""]);
+    expect(stripBuilderDraftSegments(["Plain next reply."])).toEqual(["Plain next reply."]);
+  });
+  it("keeps a plain greeting without a form update", () => {
+    const content = "Hello! What would you like to change?";
+    expect(parseBuilderDraft(content, { completed: true })).toBeNull();
+    expect(stripBuilderDraft(content)).toBe(content);
+    expect(hasBuilderDraftOutput(content)).toBe(false);
+  });
+
+  it.each([
+    'Done. <agent_draft>{"name":',
+    'Done. <agent_draft>{"name":"Reviewer"}</agent_draft>',
+    'Done. <agent_draft>malformed',
+  ])("identifies configuration output without declaring completion: %s", (content) => {
+    expect(hasBuilderDraftOutput(content)).toBe(true);
+  });
+
+  it("recognizes the opening tag after split stream chunks are joined", () => {
+    const chunks = ["Done. <agent_", "draft>", '{"name":"Reviewer"}'];
+    expect(hasBuilderDraftOutput(chunks[0]!)).toBe(false);
+    expect(hasBuilderDraftOutput(chunks.join(""))).toBe(true);
+  });
   it.each([
     "[]",
     '[{"name":"Reviewer"}]',

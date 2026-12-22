@@ -350,7 +350,7 @@
       "prompt_review": "Review frontend pull requests",
       "prompt_research": "Research competitors and summarize findings",
       "prompt_assistant": "Help our team plan and write projects",
-      "thinking": "Updating the draft…",
+      "thinking": "Updating agent configuration…",
       "placeholder": "Describe the agent you need…",
       "send": "Send message"
     },

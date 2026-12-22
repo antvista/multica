@@ -13,9 +13,9 @@ import type { AgentDraft } from "./draft";
  *   - Outbound, the composer's plain text is wrapped in a JSON envelope that
  *     also carries the current draft and the catalogs the builder may pick IDs
  *     from, so every turn re-states the full decision context.
- *   - Inbound, the builder appends one `<agent_draft>` JSON block to its natural
- *     language reply; the block updates the form and is stripped before the
- *     message is rendered.
+ *   - Inbound, configuration proposals append one `<agent_draft>` JSON block
+ *     that updates the form and is stripped before rendering. Plain replies
+ *     omit the block and leave the current form unchanged.
  *
  * Both directions are parsed defensively: a CLI-backed model can emit slightly
  * malformed JSON, and a draft that fails to parse must degrade to "no form
@@ -128,11 +128,39 @@ function escapeJsonStringControlCharacters(value: string): string {
  * The leading `\s*` takes the whitespace the model left between its prose and
  * the block, so removing it does not strand a blank line.
  */
+// Inspect raw, concatenated text before rendering strips the configuration.
+// The marker signals configuration work, not task completion or valid JSON.
+export function hasBuilderDraftOutput(content: string): boolean {
+  return content.includes("<agent_draft>");
+}
+
+export function stripBuilderDraftSegments(segments: readonly string[]): string[] {
+  const content = segments.join("");
+  const hidden = [...content.matchAll(/\s*<agent_draft>[\s\S]*?(?:<\/agent_draft>|$)/g)]
+    .map((match) => ({ start: match.index, end: match.index + match[0].length }));
+  const tagStart = content.lastIndexOf("<");
+  const tail = content.slice(tagStart);
+  if (tagStart >= 0 && tail.length > 1 && "<agent_draft>".startsWith(tail)) {
+    hidden.push({ start: tagStart, end: content.length });
+  }
+  let offset = 0;
+  return segments.map((segment) => {
+    const start = offset;
+    const end = start + segment.length;
+    offset = end;
+    let cursor = start;
+    let visible = "";
+    for (const range of hidden) {
+      if (range.end <= cursor || range.start >= end) continue;
+      visible += content.slice(cursor, Math.max(cursor, range.start));
+      cursor = Math.min(end, Math.max(cursor, range.end));
+    }
+    return (visible + content.slice(cursor, end)).trim();
+  });
+}
+
 export function stripBuilderDraft(content: string): string {
-  return content
-    .replace(/\s*<agent_draft>[\s\S]*?<\/agent_draft>/g, "")
-    .replace(/\s*<agent_draft>[\s\S]*$/, "")
-    .trim();
+  return stripBuilderDraftSegments([content])[0] ?? "";
 }
 
 export function encodeBuilderInput(

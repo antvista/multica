@@ -9,10 +9,6 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// agentBuilderSystemKeyPrefix marks the hidden execution carrier behind an
-// unfinished AI agent-creation flow. The suffix is the flow id.
-const agentBuilderSystemKeyPrefix = "agent_builder:"
-
 // A runtime or profile delete is refused while agents are still bound. Telling
 // the user to "reassign or archive them" is only true for agents they can
 // actually reach: the archive endpoint rejects anything carrying a system_key

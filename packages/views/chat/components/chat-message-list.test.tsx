@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { chatKeys } from "@multica/core/chat/queries";
+import { stripBuilderDraft, stripBuilderDraftSegments } from "@multica/core/agents";
 import type { Attachment, TaskMessagePayload } from "@multica/core/types";
 import type { ReactElement } from "react";
 import enChat from "../../locales/en/chat.json";
@@ -114,6 +115,43 @@ function pushTaskMessage(qc: QueryClient, msg: TaskMessagePayload) {
     );
   });
 }
+
+describe("ChatMessageList embedded configuration progress", () => {
+  it("hides a draft split across non-text events without losing prose or thinking", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(chatKeys.taskMessages(TASK_ID), [taskMsg(1, "text", { content: "Hello! <agent_" }), taskMsg(2, "thinking", { content: "Refining the configuration" }), taskMsg(3, "text", { content: 'draft>{"name":"HiddenConfigurationLeak"}</agent_draft>' })]);
+    const view = render(<I18nProvider locale="en" resources={TEST_RESOURCES}><QueryClientProvider client={qc}>
+      <ChatMessageList messages={[]} pendingTask={{ task_id: TASK_ID, status: "running" }} availability="online" transformContent={stripBuilderDraft} transformTextSegments={stripBuilderDraftSegments} />
+    </QueryClientProvider></I18nProvider>);
+    expect(await screen.findByText("Hello!")).toBeInTheDocument();
+    expect(view.container.textContent).not.toContain("HiddenConfigurationLeak");
+    expect(view.container.textContent).not.toContain("agent_draft");
+  });
+  it("shows configuration work while keeping the task pending, then uses total completion time", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const streamed = [taskMsg(1, "text", { content: "Hello! <agent_" }), taskMsg(2, "text", { content: 'draft>{"name":"Reviewer"}' })];
+    qc.setQueryData(chatKeys.taskMessages(TASK_ID), streamed);
+    const getTaskProgressLabel = (items: readonly TaskMessagePayload[]) => items.map((item) => item.type === "text" ? item.content ?? "" : "").join("").includes("<agent_draft>") ? "Updating agent configuration" : undefined;
+    const renderContent = (completed: boolean, status = "running") => (
+      <I18nProvider locale="en" resources={TEST_RESOURCES}>
+        <QueryClientProvider client={qc}>
+          <ChatMessageList messages={completed ? [{ id: "reply", chat_session_id: "session", role: "assistant", task_id: TASK_ID, content: "Hello!", elapsed_ms: 44000, created_at: "2026-12-22T00:00:00Z" }] : []}
+            pendingTask={completed ? null : { task_id: TASK_ID, status }} availability="online"
+            getTaskProgressLabel={getTaskProgressLabel} elapsedCaptionVariant="finished" />
+        </QueryClientProvider>
+      </I18nProvider>
+    );
+    const view = render(renderContent(false));
+    expect((await screen.findAllByText("Updating agent configuration")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Typing")).not.toBeInTheDocument();
+    view.rerender(renderContent(false, "deferred"));
+    expect(screen.queryByText("Updating agent configuration")).not.toBeInTheDocument();
+    expect((await screen.findAllByText("Retrying")).length).toBeGreaterThan(0);
+    view.rerender(renderContent(true));
+    expect(screen.queryByText("Updating agent configuration")).not.toBeInTheDocument();
+    expect(await screen.findByText(/Finished in 44s/)).toBeInTheDocument();
+  });
+});
 
 describe("ChatMessageList live follow (#6697)", () => {
   it("follows appended output immediately only while Virtuoso is at the live end", () => {

@@ -350,7 +350,7 @@
       "prompt_review": "Relire les pull requests du frontend",
       "prompt_research": "Étudier les concurrents et résumer les constats",
       "prompt_assistant": "Aider notre équipe à planifier et rédiger des projets",
-      "thinking": "Mise à jour du brouillon…",
+      "thinking": "Mise à jour de la configuration de l’agent…",
       "placeholder": "Décrivez l'agent dont vous avez besoin…",
       "send": "Envoyer le message"
     },

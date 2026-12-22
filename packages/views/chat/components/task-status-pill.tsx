@@ -15,6 +15,8 @@ interface Props {
   taskMessages: readonly TaskMessagePayload[];
   /** Resolved presence; pass `undefined` to suppress availability hints. */
   availability: AgentAvailability | undefined;
+  /** Embedded protocol work, used only while this task is running. */
+  progressLabel?: string;
 }
 
 interface Stage {
@@ -170,6 +172,7 @@ export function TaskStatusPill({
   pendingTask,
   taskMessages,
   availability,
+  progressLabel,
 }: Props) {
   const resolveStage = useResolveStage();
   // Anchor: locked on first render. Once set we never reassign — otherwise
@@ -200,12 +203,14 @@ export function TaskStatusPill({
   // Read the reason only when the effective status is still the waiting one:
   // streamed messages can promote a cached waiting task to "running" locally
   // before the next server payload clears the stored text.
-  const stage = resolveStage(
-    status,
-    taskMessages,
-    availability,
-    status === "waiting_local_directory" ? pendingTask.wait_reason : undefined,
-  );
+  const stage = status === "running" && progressLabel
+    ? { label: progressLabel }
+    : resolveStage(
+        status,
+        taskMessages,
+        availability,
+        status === "waiting_local_directory" ? pendingTask.wait_reason : undefined,
+      );
 
   return (
     <div

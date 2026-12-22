@@ -1,11 +1,13 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 import { Loader2, MessageSquare, X } from "@multica/ui/icons";
 import {
   applyDraftModelChange,
   applyDraftRuntimeChange,
   stripBuilderDraft,
+  hasBuilderDraftOutput,
+  stripBuilderDraftSegments,
   type AgentDraft,
   type BuilderRestore,
 } from "@multica/core/agents";
@@ -14,6 +16,7 @@ import type {
   ChatMessage,
   MemberWithUser,
   RuntimeDevice,
+  TaskMessagePayload,
 } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -166,6 +169,10 @@ export function BuilderConversation({
   const { t: tModals } = useT("modals");
   const pending = !!pendingTask?.task_id;
   const draftKey = `agent-builder:${sessionId}`;
+  const getTaskProgressLabel = useCallback((items: readonly TaskMessagePayload[]) => {
+    const content = items.filter((item) => item.type === "text").map((item) => item.content ?? "").join("");
+    return hasBuilderDraftOutput(content) ? t(($) => $.creation_studio.builder.thinking) : undefined;
+  }, [t]);
   const prompts = [
     t(($) => $.creation_studio.builder.prompt_review),
     t(($) => $.creation_studio.builder.prompt_research),
@@ -206,6 +213,9 @@ export function BuilderConversation({
           // Applies to the live stream as well as history, which is what keeps
           // the half-written JSON block off the screen mid-reply.
           transformContent={stripBuilderDraft}
+          transformTextSegments={stripBuilderDraftSegments}
+          getTaskProgressLabel={getTaskProgressLabel}
+          elapsedCaptionVariant="finished"
         />
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-5 py-8">

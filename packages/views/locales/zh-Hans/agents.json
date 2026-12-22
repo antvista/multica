@@ -340,7 +340,7 @@
       "prompt_review": "审查前端 Pull Request",
       "prompt_research": "研究竞品并整理结论",
       "prompt_assistant": "帮助团队规划和撰写项目",
-      "thinking": "正在更新草稿…",
+      "thinking": "正在更新智能体配置…",
       "placeholder": "描述你需要的智能体…",
       "send": "发送消息"
     },
