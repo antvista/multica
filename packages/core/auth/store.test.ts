@@ -33,6 +33,22 @@ function makeApi(): ApiClient {
 }
 
 describe("authStore", () => {
+  it.each([true, false])("OIDC 登录遵循 cookieAuth=%s 的会话存储模式", async (cookieAuth) => {
+    const storage = makeStorage();
+    const api = makeApi();
+    api.oidcLogin = vi.fn().mockResolvedValue({ token: "sso-token", user: fakeUser });
+    const onLogin = vi.fn();
+    const store = createAuthStore({ api, storage, onLogin, cookieAuth });
+    store.setState({ expired: true });
+    await expect(store.getState().loginWithOIDC("code", "state")).resolves.toEqual(fakeUser);
+    expect(api.oidcLogin).toHaveBeenCalledWith("code", "state");
+    expect(storage.getItem("multica_token")).toBe(cookieAuth ? null : "sso-token");
+    expect(store.getState()).toMatchObject({ user: fakeUser, status: "authenticated", expired: false });
+    expect(onLogin).toHaveBeenCalledOnce();
+    if (cookieAuth) expect(api.setToken).not.toHaveBeenCalled();
+    else expect(api.setToken).toHaveBeenCalledWith("sso-token");
+  });
+
   it("publishes a retry request instead of silently ignoring it", () => {
     const storage = makeStorage({ multica_token: "t" });
     const api = makeApi();

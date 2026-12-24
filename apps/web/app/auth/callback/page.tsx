@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { sanitizeNextUrl, useAuthStore } from "@multica/core/auth";
@@ -29,6 +29,8 @@ function CallbackContent() {
   const searchParams = useSearchParams();
   const qc = useQueryClient();
   const loginWithGoogle = useAuthStore((s) => s.loginWithGoogle);
+  const loginWithOIDC = useAuthStore((s) => s.loginWithOIDC);
+  const startedCallback = useRef<string | null>(null);
   const [error, setError] = useState<CallbackError | null>(null);
   const [desktopToken, setDesktopToken] = useState<string | null>(null);
 
@@ -36,7 +38,7 @@ function CallbackContent() {
     const code = searchParams.get("code");
     const errorParam = searchParams.get("error");
     if (errorParam) {
-      authLogger.warn("Google OAuth returned an error parameter", errorParam);
+      authLogger.warn("OAuth 返回错误参数", errorParam);
       setError(
         errorParam === "access_denied"
           ? { kind: "access_denied" }
@@ -51,7 +53,16 @@ function CallbackContent() {
     }
 
     const state = searchParams.get("state") || "";
-    const stateParts = state.split(",");
+    const callbackKey = `${state}:${code}`;
+    if (startedCallback.current === callbackKey) return;
+    startedCallback.current = callbackKey;
+    const isOIDC = state.startsWith("oidc.");
+    let authContext = state;
+    if (isOIDC) {
+      authContext = sessionStorage.getItem(`multica_oidc_${state}`) ?? "";
+      sessionStorage.removeItem(`multica_oidc_${state}`);
+    }
+    const stateParts = authContext.split(",");
     const isDesktop = stateParts.includes("platform:desktop");
     const nextPart = stateParts.find((p) => p.startsWith("next:"));
     // Strip "next:" prefix, then drop anything that isn't a safe relative path
@@ -71,6 +82,8 @@ function CallbackContent() {
       : "";
 
     const redirectUri = `${window.location.origin}/auth/callback`;
+    const exchangeCode = () =>
+      isOIDC ? api.oidcLogin(code, state) : api.googleLogin(code, redirectUri);
 
     // Validate the CLI callback URL before redirecting — the state parameter
     // passes through Google OAuth and must be treated as attacker-controlled.
@@ -82,8 +95,7 @@ function CallbackContent() {
     if (cliCallback) {
       // CLI login flow: exchange the Google code for a JWT, then redirect the
       // token back to the CLI's local HTTP listener (e.g. WSL2 host).
-      api
-        .googleLogin(code, redirectUri)
+      exchangeCode()
         .then(({ token }) => {
           redirectToCliCallback(cliCallback, token, cliState);
         })
@@ -93,8 +105,7 @@ function CallbackContent() {
         });
     } else if (isDesktop) {
       // Desktop flow: exchange code for token, then redirect via deep link
-      api
-        .googleLogin(code, redirectUri)
+      exchangeCode()
         .then(({ token }) => {
           setDesktopToken(token);
           window.location.href = `multica://auth/callback?token=${encodeURIComponent(token)}`;
@@ -105,7 +116,7 @@ function CallbackContent() {
         });
     } else {
       // Normal web flow
-      loginWithGoogle(code, redirectUri)
+      (isOIDC ? loginWithOIDC(code, state) : loginWithGoogle(code, redirectUri))
         .then(async (loggedInUser) => {
           const wsList = await api.listWorkspaces();
           qc.setQueryData(workspaceKeys.list(), wsList);
@@ -155,7 +166,7 @@ function CallbackContent() {
           setError(callbackErrorFrom(err));
         });
     }
-  }, [searchParams, loginWithGoogle, router, qc]);
+  }, [searchParams, loginWithGoogle, loginWithOIDC, router, qc]);
 
   const errorDescription = (() => {
     if (!error) return null;

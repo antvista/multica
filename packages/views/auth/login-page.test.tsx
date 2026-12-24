@@ -34,6 +34,7 @@ const mockApiVerifyCode = vi.hoisted(() => vi.fn());
 const mockApiSetToken = vi.hoisted(() => vi.fn());
 const mockApiGetMe = vi.hoisted(() => vi.fn());
 const mockApiIssueCliToken = vi.hoisted(() => vi.fn());
+const mockStartOIDCLogin = vi.hoisted(() => vi.fn());
 const mockSetQueryData = vi.hoisted(() => vi.fn());
 // Mutable slice of auth state the component subscribes to.
 const mockAuthState = vi.hoisted(() => ({ expired: false }));
@@ -72,6 +73,7 @@ vi.mock("@multica/core/api", () => ({
     setToken: mockApiSetToken,
     getMe: mockApiGetMe,
     issueCliToken: mockApiIssueCliToken,
+    startOIDCLogin: mockStartOIDCLogin,
   },
 }));
 
@@ -106,6 +108,7 @@ describe("LoginPage", () => {
     // Default: no existing session (getMe rejects when no auth)
     mockApiGetMe.mockRejectedValue(new Error("unauthorized"));
     localStorage.clear();
+    sessionStorage.clear();
     // Reset window.location for tests that change it
     Object.defineProperty(window, "location", {
       writable: true,
@@ -115,6 +118,38 @@ describe("LoginPage", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("配置企业 SSO 后显示按钮并保留授权上下文", async () => {
+    const state = `oidc.${"a".repeat(43)}`;
+    mockStartOIDCLogin.mockResolvedValue({ authorization_url: "https://idp.example.com/authorize", state });
+    renderWithI18n(<LoginPage onSuccess={onSuccess} sso={{ context: "next:/invitations" }} />);
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Continue with SSO" }));
+    expect(mockStartOIDCLogin).toHaveBeenCalledOnce();
+    expect(sessionStorage.getItem(`multica_oidc_${state}`)).toBe("next:/invitations");
+    expect(window.location.href).toBe("https://idp.example.com/authorize");
+  });
+
+  it("未配置 SSO 时不显示企业登录按钮", () => {
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+    expect(screen.queryByRole("button", { name: "Continue with SSO" })).not.toBeInTheDocument();
+  });
+
+  it("SSO 启动失败后显示错误并允许重试", async () => {
+    mockStartOIDCLogin.mockRejectedValue(new Error("SSO provider discovery failed"));
+    renderWithI18n(<LoginPage onSuccess={onSuccess} sso={{}} />);
+    const button = screen.getByRole("button", { name: "Continue with SSO" });
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(button);
+    expect(await screen.findByText("SSO provider discovery failed")).toBeInTheDocument();
+    expect(button).toBeEnabled();
+  });
+
+  it("桌面 SSO 使用外部浏览器交接而非直接授权", async () => {
+    const onSSOLogin = vi.fn();
+    renderWithI18n(<LoginPage onSuccess={onSuccess} onSSOLogin={onSSOLogin} />);
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Continue with SSO" }));
+    expect(onSSOLogin).toHaveBeenCalledOnce();
+    expect(mockStartOIDCLogin).not.toHaveBeenCalled();
   });
 
   // -------------------------------------------------------------------------

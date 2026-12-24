@@ -55,6 +55,8 @@ interface LoginPageProps {
   onTokenObtained?: () => void;
   /** Override Google login handler (e.g. desktop opens browser externally). When provided, renders the Google button even if `google` config is omitted. */
   onGoogleLogin?: () => void;
+  sso?: { context?: string };
+  onSSOLogin?: () => void;
   /** Slot rendered at the bottom of the sign-in card, below the
    *  Google button. The web shell uses it for a "Prefer the desktop
    *  app?" prompt; desktop omits it (a download prompt inside the app
@@ -99,6 +101,8 @@ export function LoginPage({
   cliCallback,
   onTokenObtained,
   onGoogleLogin,
+  sso,
+  onSSOLogin,
   extra,
 }: LoginPageProps) {
   const { t } = useT("auth");
@@ -289,6 +293,25 @@ export function LoginPage({
     });
     if (google.state) params.set("state", google.state);
     window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
+  };
+
+  const handleSSOLogin = async () => {
+    if (onSSOLogin) {
+      onSSOLogin();
+      return;
+    }
+    if (!sso) return;
+    setLoading(true);
+    setError("");
+    try {
+      const { authorization_url: authorizationUrl, state } =
+        await api.startOIDCLogin();
+      sessionStorage.setItem(`multica_oidc_${state}`, sso.context ?? "");
+      window.location.href = authorizationUrl;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t(($) => $.web.callback.login_failed));
+      setLoading(false);
+    }
   };
 
   // CLI confirm step
@@ -483,6 +506,19 @@ export function LoginPage({
                 />
               </svg>
               {t(($) => $.signin.google)}
+            </Button>
+          )}
+          {(sso || onSSOLogin) && (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              size="lg"
+              onClick={handleSSOLogin}
+              disabled={loading}
+              aria-busy={loading}
+            >
+              {t(($) => $.signin.sso)}
             </Button>
           )}
           {extra && <div className="w-full pt-1 text-center">{extra}</div>}

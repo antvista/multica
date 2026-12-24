@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { StrictMode } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import type { SupportedLocale } from "@multica/core/i18n";
 import { I18nProvider } from "@multica/core/i18n/react";
@@ -11,6 +12,8 @@ const {
   mockRouter,
   mockSearchParams,
   mockLoginWithGoogle,
+  mockLoginWithOIDC,
+  mockOIDCLogin,
   mockListWorkspaces,
   mockListMyInvitations,
   mockSetQueryData,
@@ -23,6 +26,8 @@ const {
     mockRouter: { push: mockPush },
     mockSearchParams: new URLSearchParams(),
     mockLoginWithGoogle: vi.fn(),
+    mockLoginWithOIDC: vi.fn(),
+    mockOIDCLogin: vi.fn(),
     mockListWorkspaces: vi.fn(),
     mockListMyInvitations: vi.fn(),
     mockSetQueryData,
@@ -82,7 +87,7 @@ vi.mock("@multica/core/auth", async () => {
   return {
     ...actual,
     useAuthStore: (selector: (s: unknown) => unknown) =>
-      selector({ loginWithGoogle: mockLoginWithGoogle }),
+      selector({ loginWithGoogle: mockLoginWithGoogle, loginWithOIDC: mockLoginWithOIDC }),
   };
 });
 
@@ -103,6 +108,7 @@ vi.mock("@multica/core/api", async () => {
       listWorkspaces: mockListWorkspaces,
       listMyInvitations: mockListMyInvitations,
       googleLogin: vi.fn(),
+      oidcLogin: mockOIDCLogin,
     },
   };
 });
@@ -136,8 +142,69 @@ describe("CallbackPage", () => {
     );
     mockSearchParams.set("code", "test-code");
     mockLoginWithGoogle.mockResolvedValue(makeUser());
+    mockLoginWithOIDC.mockResolvedValue(makeUser());
+    mockOIDCLogin.mockResolvedValue({ token: "sso-token", user: makeUser() });
+    sessionStorage.clear();
     mockListWorkspaces.mockResolvedValue([]);
     mockListMyInvitations.mockResolvedValue([]);
+  });
+
+  it("OIDC 使用浏览器事务上下文恢复 next 目的地", async () => {
+    const state = `oidc.${"a".repeat(43)}`;
+    mockSearchParams.set("state", state);
+    sessionStorage.setItem(`multica_oidc_${state}`, "next:/invite/sso");
+    renderCallback();
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/invite/sso"));
+    expect(mockLoginWithOIDC).toHaveBeenCalledWith("test-code", state);
+    expect(mockLoginWithGoogle).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(`multica_oidc_${state}`)).toBeNull();
+  });
+
+  it("OIDC 丢弃不安全的 next 目的地", async () => {
+    const state = `oidc.${"a".repeat(43)}`;
+    mockSearchParams.set("state", state);
+    sessionStorage.setItem(`multica_oidc_${state}`, "next:https://evil.example");
+    renderCallback();
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(paths.onboarding()));
+    expect(mockPush).not.toHaveBeenCalledWith("https://evil.example");
+  });
+
+  it.each([
+    { context: "platform:desktop", target: "multica://auth/callback?token=sso-token" },
+    { context: "platform:desktop,cli_callback:http://127.0.0.1:46233/callback,cli_state:abc123", target: "http://127.0.0.1:46233/callback?token=sso-token&state=abc123" },
+  ])("OIDC 复用桌面及 CLI 交接 $context", async ({ context, target }) => {
+    const state = `oidc.${"a".repeat(43)}`;
+    mockSearchParams.set("state", state);
+    sessionStorage.setItem(`multica_oidc_${state}`, context);
+    const hrefSetter = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", { configurable: true, value: { ...originalLocation, set href(value: string) { hrefSetter(value); } } });
+    try {
+      renderCallback();
+      await waitFor(() => expect(hrefSetter).toHaveBeenCalledWith(target));
+      expect(mockOIDCLogin).toHaveBeenCalledWith("test-code", state);
+      expect(mockLoginWithOIDC).not.toHaveBeenCalled();
+      expect(mockPush).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: originalLocation });
+    }
+  });
+
+  it("React StrictMode 不重复消费 OIDC 授权码", async () => {
+    const state = `oidc.${"a".repeat(43)}`;
+    mockSearchParams.set("state", state);
+    sessionStorage.setItem(`multica_oidc_${state}`, "next:/invitations");
+    render(<StrictMode><I18nProvider locale="en" resources={RESOURCES}><CallbackPage /></I18nProvider></StrictMode>);
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/invitations"));
+    expect(mockLoginWithOIDC).toHaveBeenCalledOnce();
+  });
+
+  it("OIDC 拒绝登录后显示错误且不跳转", async () => {
+    mockSearchParams.set("state", `oidc.${"a".repeat(43)}`);
+    mockLoginWithOIDC.mockRejectedValue(new ApiError("fallback", 403, "Forbidden", { code: "signup_prohibited" }));
+    renderCallback("zh-Hans");
+    expect(await screen.findByText(/注册/)).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it("renders callback errors in the selected locale", async () => {

@@ -360,6 +360,8 @@ import {
   TaskMessageListSchema,
   TimelineEntriesSchema,
   UserSchema,
+  OIDCStartResponseSchema,
+  OIDCLoginResponseSchema,
   WebhookDeliveryResponseSchema,
   BillingBalanceSchema,
   BillingTransactionsPageSchema,
@@ -1012,6 +1014,27 @@ export class ApiClient {
       method: "POST",
       body: JSON.stringify({ code, redirect_uri: redirectUri }),
     });
+  }
+
+  async startOIDCLogin(): Promise<{ authorization_url: string; state: string }> {
+    const raw = await this.fetch<unknown>("/auth/oidc/start", { method: "POST" });
+    const parsed = parseWithFallback<{ authorization_url: string; state: string } | null>(
+      raw, OIDCStartResponseSchema, null, { endpoint: "POST /auth/oidc/start" },
+    );
+    if (!parsed) throw new Error("Invalid SSO authorization response");
+    return parsed;
+  }
+
+  async oidcLogin(code: string, state: string): Promise<LoginResponse> {
+    const raw = await this.fetch<unknown>("/auth/oidc", {
+      method: "POST",
+      body: JSON.stringify({ code, state }),
+    });
+    const parsed = parseWithFallback<LoginResponse | null>(
+      raw, OIDCLoginResponseSchema, null, { endpoint: "POST /auth/oidc" },
+    );
+    if (!parsed) throw new Error("Invalid SSO login response");
+    return parsed;
   }
 
   async logout(): Promise<void> {

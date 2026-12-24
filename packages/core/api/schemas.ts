@@ -937,6 +937,7 @@ export interface AppConfigResponse {
   cdn_signed?: boolean;
   allow_signup: boolean;
   google_client_id?: string;
+  oidc_enabled?: boolean;
   posthog_key?: string;
   posthog_host?: string;
   analytics_environment?: string;
@@ -1215,6 +1216,7 @@ export const AppConfigSchema = z.object({
   cdn_signed: BooleanWithDefaultSchema(false),
   allow_signup: BooleanWithDefaultSchema(true),
   google_client_id: OptionalStringSchema,
+  oidc_enabled: BooleanWithDefaultSchema(false),
   posthog_key: OptionalStringSchema,
   posthog_host: OptionalStringSchema,
   analytics_environment: OptionalStringSchema,
@@ -1237,6 +1239,7 @@ export const EMPTY_APP_CONFIG: AppConfigResponse = {
   cdn_signed: false,
   allow_signup: true,
   google_client_id: "",
+  oidc_enabled: false,
   daemon_server_url: "",
   daemon_app_url: "",
   daemon_setup_target: "unknown",
@@ -2764,6 +2767,22 @@ export const UserSchema = z.object({
   created_at: z.string().default(""),
   updated_at: z.string().default(""),
 }).loose();
+
+export const OIDCStartResponseSchema = z.object({
+  authorization_url: z.url().refine((raw) => {
+    const url = new URL(raw);
+    return !url.username && !url.password && (
+      url.protocol === "https:" ||
+      (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
+    );
+  }),
+  state: z.string().regex(/^oidc\.[A-Za-z0-9_-]{43}$/),
+});
+
+export const OIDCLoginResponseSchema = z.object({
+  token: z.string().min(1),
+  user: UserSchema.extend({ id: z.string().min(1) }),
+});
 
 export const EMPTY_USER: User = {
   id: "",

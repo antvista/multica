@@ -127,6 +127,31 @@ GOOGLE_REDIRECT_URI=https://multica.example.com/auth/callback
 
 Google Console 与 `GOOGLE_REDIRECT_URI` 中的地址必须完全一致，包括协议、端口和结尾斜杠。配置生效后，登录页会出现 Google 登录按钮；前端镜像不需要重新构建。
 
+## 企业 SSO（OIDC）
+
+可以接入一个由管理员配置的 OpenID Connect 提供商，与邮箱和 Google 登录共存。当前不包含 SAML、按工作区配置提供商或强制仅使用 SSO。
+
+1. 在身份提供商中创建 confidential client，启用 Authorization Code 和 PKCE S256。
+2. 登记 Multica 前端的 `/auth/callback` 作为精确回调地址。
+3. 在 API 服务环境中设置以下四项，并重启 API 服务：
+
+```dotenv
+OIDC_ISSUER_URL=https://idp.example.com/realms/company
+OIDC_CLIENT_ID=<client-id>
+OIDC_CLIENT_SECRET=<client-secret>
+OIDC_REDIRECT_URI=https://multica.example.com/auth/callback
+```
+
+`OIDC_ISSUER_URL` 是 issuer，而不是授权端点；服务端通过 Discovery 获取授权、令牌和 JWKS 端点。生产地址必须使用 HTTPS，本地开发仅允许 loopback HTTP。客户端密钥只保存在服务端，前端无需重新构建。
+
+配置完整后，Web 和桌面登录页显示“企业 SSO 登录”。桌面通过系统浏览器完成授权后返回应用；CLI 继续使用现有浏览器授权交接。
+
+服务端验证签名、issuer、audience、有效期、nonce 和 PKCE，并要求 ID token 包含非空的 `sub`、有效 `email` 及布尔值 `email_verified=true`。缺少已验证邮箱时拒绝登录，不会把任意 profile 邮箱当作身份凭据。
+
+<Callout type="warning">
+只接入能可靠验证邮箱归属的身份提供商。Multica 沿用已有按已验证邮箱识别账号的模型；同邮箱会登录已有账号，不维护独立的 issuer/sub 账号绑定。注册白名单和邀请限制仍然生效，SSO 登录不会自动授予工作区成员权限。退出 Multica 清除本地会话，不会结束身份提供商的全局会话。
+</Callout>
+
 ## 注册范围控制
 
 三个变量共同决定新账号能否创建：

@@ -127,6 +127,31 @@ Restart the API service.
 
 The URLs in the Google Console and in `GOOGLE_REDIRECT_URI` must match exactly, including protocol, port, and trailing slash. Once configured, the sign-in page shows a Google sign-in button; the frontend image needs no rebuild.
 
+## Enterprise SSO (OIDC)
+
+Connect one administrator-configured OpenID Connect provider alongside email and Google login. SAML, per-workspace provider configuration, and SSO-only enforcement are not included.
+
+1. Create a confidential client with Authorization Code and PKCE S256 enabled.
+2. Register the frontend's `/auth/callback` as the exact redirect URI.
+3. Set all four variables on the API service and restart it:
+
+```dotenv
+OIDC_ISSUER_URL=https://idp.example.com/realms/company
+OIDC_CLIENT_ID=<client-id>
+OIDC_CLIENT_SECRET=<client-secret>
+OIDC_REDIRECT_URI=https://multica.example.com/auth/callback
+```
+
+The issuer is not the authorization endpoint: the API uses Discovery to find authorization, token, and JWKS endpoints. Use HTTPS; HTTP is accepted only on loopback for local development. Secrets stay on the API service, and the frontend does not need rebuilding.
+
+Configured Web and desktop login pages show **Continue with SSO**. Desktop uses the system browser and returns through the existing deep link; CLI uses the existing browser authorization handoff.
+
+The API validates signatures, issuer, audience, expiry, nonce, and PKCE. ID tokens must provide a non-empty `sub`, valid `email`, and boolean `email_verified=true`. Unverified profile emails are not accepted as identity credentials.
+
+<Callout type="warning">
+Only configure a provider trusted to verify email ownership. Multica keeps its existing verified-email account model: the same email signs into the existing account, without a separate issuer/sub account binding. Signup allowlists and invitations still apply; SSO does not grant workspace membership. Signing out clears the Multica session, not the provider's global session.
+</Callout>
+
 ## Signup restrictions
 
 Three variables together decide whether a new account can be created:

@@ -24,6 +24,31 @@ afterEach(() => {
 // app in past incidents. The contract is: a malformed response degrades to
 // an empty/safe shape, never throws into React.
 describe("ApiClient schema fallback", () => {
+  describe("OIDC", () => {
+    it.each([{}, null, { authorization_url: "javascript:alert(1)", state: "oidc.x" }, { authorization_url: "http://idp.example.com/auth", state: `oidc.${"a".repeat(43)}` }])("拒绝无效授权响应 %j", async (body) => {
+      stubFetchJson(body);
+      await expect(new ApiClient("https://api.example.test").startOIDCLogin()).rejects.toThrow("Invalid SSO authorization response");
+    });
+    it("保留合法授权 URL 和不可预测 state", async () => {
+      const body = { authorization_url: "https://idp.example.com/auth", state: `oidc.${"a".repeat(43)}` };
+      stubFetchJson(body);
+      await expect(new ApiClient("https://api.example.test").startOIDCLogin()).resolves.toEqual(body);
+    });
+    it.each([{}, { token: "", user: { id: "u1" } }, { token: "t", user: null }, { token: "t", user: { id: "" } }])("登录响应不完整时不会建立会话 %j", async (body) => {
+      stubFetchJson(body);
+      await expect(new ApiClient("https://api.example.test").oidcLogin("code", "state")).rejects.toThrow("Invalid SSO login response");
+    });
+    it("登录响应验证后为缺失的可选用户字段补默认值", async () => {
+      stubFetchJson({ token: "t", user: { id: "u1", email: "user@example.com" } });
+      await expect(new ApiClient("https://api.example.test").oidcLogin("code", "state")).resolves.toMatchObject({ token: "t", user: { id: "u1", avatar_url: null } });
+      expect(vi.mocked(fetch).mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ code: "code", state: "state" }));
+    });
+    it.each([undefined, null, "true", 1, false, true])("公共配置仅将明确的 true 识别为 SSO 已启用 %j", async (oidcEnabled) => {
+      stubFetchJson({ oidc_enabled: oidcEnabled });
+      expect((await new ApiClient("https://api.example.test").getConfig()).oidc_enabled).toBe(oidcEnabled === true);
+    });
+  });
+
   describe("GitHub repository import", () => {
     it("falls back safely when installation or repository responses are malformed", async () => {
       stubFetchJson({ installations: "not-an-array", configured: true });

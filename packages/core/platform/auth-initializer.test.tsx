@@ -237,12 +237,14 @@ describe("AuthInitializer recovery", () => {
     await act(async () => resolveConfig({
       cdn_domain: "",
       allow_signup: true,
+      oidc_enabled: true,
       daemon_setup_target: "self_host",
       daemon_server_url: "https://api.example.com",
       daemon_app_url: "https://app.example.com",
     }));
     expect(configStore.getState()).toMatchObject({
       daemonConfigStatus: "ready",
+      oidcEnabled: true,
       daemonSetupTarget: "self_host",
       daemonServerUrl: "https://api.example.com",
       daemonAppUrl: "https://app.example.com",

@@ -1,4 +1,5 @@
 import { LoginPage } from "@multica/views/auth";
+import { useConfigStore } from "@multica/core/config";
 import { DragStrip } from "@multica/views/platform";
 import { MulticaIcon } from "@multica/ui/components/common/multica-icon";
 
@@ -14,6 +15,7 @@ function requireRuntimeAppUrl(): string {
 
 export function DesktopLoginPage() {
   const webUrl = requireRuntimeAppUrl();
+  const oidcEnabled = useConfigStore((state) => state.oidcEnabled);
   const handleGoogleLogin = () => {
     // Open web login page in the default browser with platform=desktop flag.
     // The web callback will redirect back via multica:// deep link with the token.
@@ -32,6 +34,7 @@ export function DesktopLoginPage() {
           // Initial workspace navigation happens in routes.tsx via IndexRedirect.
         }}
         onGoogleLogin={handleGoogleLogin}
+        onSSOLogin={oidcEnabled ? handleGoogleLogin : undefined}
       />
     </div>
   );
