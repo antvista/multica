@@ -99,6 +99,7 @@ describe("HelpLauncher", () => {
     const trigger = screen.getByRole("button", { name: "Help" });
     expect(trigger).toHaveTextContent("Help");
     expect(trigger).toHaveAttribute("data-sidebar", "menu-button");
+    expect(trigger).toHaveAttribute("data-sidebar-control");
   });
 
   it("does not show a version row when the server omits it", () => {

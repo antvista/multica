@@ -52,6 +52,7 @@ export function HelpLauncher({ className }: { className?: string }) {
       <DropdownMenuTrigger
         render={
           <SidebarMenuButton
+            data-sidebar-control
             aria-label={t(($) => $.help.trigger)}
             className={cn(
               className,
