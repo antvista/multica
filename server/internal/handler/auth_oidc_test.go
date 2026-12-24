@@ -96,9 +96,10 @@ func TestOIDCTransaction(t *testing.T) {
 
 type oidcTestDB struct {
 	db.DBTX
-	lookups, creates int
-	newUser, invited bool
-	email            string
+	lookups, creates, updates     int
+	newUser, invited, updateError bool
+	email, name                   string
+	avatar                        pgtype.Text
 }
 
 func (d *oidcTestDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
@@ -111,14 +112,29 @@ func (d *oidcTestDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Ro
 	}
 	if strings.HasPrefix(sql, "-- name: CreateUser") {
 		d.creates++
-		d.email = args[1].(string)
+		d.name, d.email = args[0].(string), args[1].(string)
+		d.avatar = args[2].(pgtype.Text)
+	} else if strings.HasPrefix(sql, "-- name: UpdateUser") {
+		for _, arg := range args[3:] {
+			if arg.(pgtype.Text).Valid {
+				return oidcTestRow{err: errors.New("profile update overwrote preferences")}
+			}
+		}
+		d.updates++
+		if d.updateError {
+			return oidcTestRow{err: errors.New("profile write failed")}
+		}
+		d.name = args[1].(string)
+		if avatar := args[2].(pgtype.Text); avatar.Valid {
+			d.avatar = avatar
+		}
 	} else {
 		d.email = args[0].(string)
 	}
 	return oidcTestRow{values: []any{
-		pgtype.UUID{Bytes: [16]byte{1}, Valid: true}, "SSO User", d.email,
-		pgtype.Text{}, pgtype.Timestamptz{}, pgtype.Timestamptz{}, pgtype.Timestamptz{}, []byte("{}"),
-		pgtype.Text{}, pgtype.Text{}, pgtype.Text{}, pgtype.Text{}, "", pgtype.Text{},
+		pgtype.UUID{Bytes: [16]byte{1}, Valid: true}, d.name, d.email,
+		d.avatar, pgtype.Timestamptz{}, pgtype.Timestamptz{}, pgtype.Timestamptz{}, []byte("{}"),
+		pgtype.Text{}, pgtype.Text{}, pgtype.Text{}, pgtype.Text{String: "zh-Hans", Valid: true}, "Local profile", pgtype.Text{String: "Asia/Shanghai", Valid: true},
 	}}
 }
 
@@ -150,14 +166,30 @@ func TestOIDCLoginFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name                                                                            string
-		mutate                                                                          func(jwt.MapClaims)
-		wrongKey, missingToken, invalidGrant, badState, noCookie, expiredCookie, replay bool
-		newUser, invited                                                                bool
-		cfg                                                                             Config
-		want                                                                            int
+		name                                                                                                                                         string
+		mutate                                                                                                                                       func(jwt.MapClaims)
+		wrongKey, missingToken, invalidGrant, badState, noCookie, expiredCookie, replay                                                              bool
+		newUser, invited                                                                                                                             bool
+		cfg                                                                                                                                          Config
+		want                                                                                                                                         int
+		missingProfile, userinfoEmpty, userinfoError, userinfoWrongSubject, userinfoBadJSON, noUserinfoEndpoint, profileWriteError, unchangedProfile bool
+		wantName, wantAvatar                                                                                                                         string
 	}{
 		{name: "existing user and cookies", want: 200},
+		{name: "profile from matching userinfo", missingProfile: true, want: 200},
+		{name: "userinfo supplements only missing avatar", mutate: func(c jwt.MapClaims) { delete(c, "picture"); c["name"] = "Token Name" }, wantName: "Token Name", want: 200},
+		{name: "userinfo supplements only missing name", mutate: func(c jwt.MapClaims) { delete(c, "name"); c["picture"] = "https://cdn.example.test/token.png" }, wantAvatar: "https://cdn.example.test/token.png", want: 200},
+		{name: "invalid identity skips userinfo", missingProfile: true, wrongKey: true, want: 400},
+		{name: "userinfo subject mismatch prevents signup", missingProfile: true, userinfoWrongSubject: true, newUser: true, cfg: Config{AllowSignup: true}, want: 400},
+		{name: "missing profile preserves local values", missingProfile: true, userinfoEmpty: true, wantName: "Local Name", wantAvatar: "https://cdn.example.test/local.png", want: 200},
+		{name: "missing avatar preserves local avatar", mutate: func(c jwt.MapClaims) { delete(c, "picture") }, noUserinfoEndpoint: true, wantAvatar: "https://cdn.example.test/local.png", want: 200},
+		{name: "missing name preserves local name", mutate: func(c jwt.MapClaims) { delete(c, "name") }, noUserinfoEndpoint: true, wantName: "Local Name", want: 200},
+		{name: "userinfo unavailable", missingProfile: true, userinfoError: true, want: 502},
+		{name: "userinfo belongs to another subject", missingProfile: true, userinfoWrongSubject: true, want: 400},
+		{name: "userinfo malformed", missingProfile: true, userinfoBadJSON: true, want: 502},
+		{name: "unsafe avatar URL", mutate: func(c jwt.MapClaims) { c["picture"] = "javascript:alert(1)" }, want: 502},
+		{name: "profile write failure", profileWriteError: true, want: 500},
+		{name: "unchanged profile avoids write", unchangedProfile: true, want: 200},
 		{name: "new signup", newUser: true, cfg: Config{AllowSignup: true}, want: 200},
 		{name: "signup prohibited", newUser: true, want: 403},
 		{name: "domain rejected", newUser: true, cfg: Config{AllowSignup: true, AllowedEmailDomains: []string{"company.test"}}, want: 403},
@@ -186,12 +218,16 @@ func TestOIDCLoginFlow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var provider *httptest.Server
 			var nonce, challenge string
-			exchanges := 0
+			exchanges, userinfoCalls := 0, 0
 			provider = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				switch r.URL.Path {
 				case "/.well-known/openid-configuration":
-					_ = json.NewEncoder(w).Encode(map[string]any{"issuer": provider.URL, "authorization_endpoint": provider.URL + "/authorize", "token_endpoint": provider.URL + "/token", "jwks_uri": provider.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
+					metadata := map[string]any{"issuer": provider.URL, "authorization_endpoint": provider.URL + "/authorize", "token_endpoint": provider.URL + "/token", "jwks_uri": provider.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}}
+					if !tc.noUserinfoEndpoint {
+						metadata["userinfo_endpoint"] = provider.URL + "/userinfo"
+					}
+					_ = json.NewEncoder(w).Encode(metadata)
 				case "/keys":
 					_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "test-key", Algorithm: "RS256", Use: "sig"}}})
 				case "/token":
@@ -210,7 +246,11 @@ func TestOIDCLoginFlow(t *testing.T) {
 						_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant"})
 						return
 					}
-					claims := jwt.MapClaims{"iss": provider.URL, "aud": "sso-client", "sub": "subject-1", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "nonce": nonce, "email": " SSO@Example.Test ", "email_verified": true}
+					claims := jwt.MapClaims{"iss": provider.URL, "aud": "sso-client", "sub": "subject-1", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "nonce": nonce, "email": " SSO@Example.Test ", "email_verified": true, "name": " Feishu Person ", "picture": "https://cdn.example.test/feishu-avatar.png"}
+					if tc.missingProfile {
+						delete(claims, "name")
+						delete(claims, "picture")
+					}
 					if tc.mutate != nil {
 						tc.mutate(claims)
 					}
@@ -228,6 +268,28 @@ func TestOIDCLoginFlow(t *testing.T) {
 						signed = ""
 					}
 					_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "access-token", "token_type": "Bearer", "id_token": signed})
+				case "/userinfo":
+					userinfoCalls++
+					if r.Header.Get("Authorization") != "Bearer access-token" {
+						t.Error("userinfo missing authorized token")
+					}
+					if tc.userinfoError {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
+					if tc.userinfoBadJSON {
+						_, _ = w.Write([]byte("invalid-json"))
+						return
+					}
+					info := map[string]any{"sub": "subject-1", "name": " Feishu Person ", "picture": "https://cdn.example.test/feishu-avatar.png"}
+					if tc.userinfoEmpty {
+						delete(info, "name")
+						delete(info, "picture")
+					}
+					if tc.userinfoWrongSubject {
+						info["sub"] = "another-subject"
+					}
+					_ = json.NewEncoder(w).Encode(info)
 				default:
 					t.Errorf("unexpected provider request: %s", r.URL.Path)
 					w.WriteHeader(http.StatusNotFound)
@@ -235,7 +297,11 @@ func TestOIDCLoginFlow(t *testing.T) {
 			}))
 			defer provider.Close()
 			configureOIDCTest(t, provider.URL)
-			database := &oidcTestDB{newUser: tc.newUser, invited: tc.invited}
+			database := &oidcTestDB{newUser: tc.newUser, invited: tc.invited, updateError: tc.profileWriteError, name: "Local Name", avatar: pgtype.Text{String: "https://cdn.example.test/local.png", Valid: true}}
+			if tc.unchangedProfile {
+				database.name = "Feishu Person"
+				database.avatar.String = "https://cdn.example.test/feishu-avatar.png"
+			}
 			h := &Handler{cfg: tc.cfg, Queries: db.New(database), Analytics: analytics.NoopClient{}}
 			start := httptest.NewRecorder()
 			h.StartOIDCLogin(start, httptest.NewRequest(http.MethodPost, "/auth/oidc/start", nil))
@@ -306,15 +372,51 @@ func TestOIDCLoginFlow(t *testing.T) {
 				if json.Unmarshal(w.Body.Bytes(), &login) != nil || login.Token == "" || login.User.Email != "sso@example.test" {
 					t.Fatalf("invalid login result: %s", w.Body.String())
 				}
+				wantName, wantAvatar := tc.wantName, tc.wantAvatar
+				if wantName == "" {
+					wantName = "Feishu Person"
+				}
+				if wantAvatar == "" {
+					wantAvatar = "https://cdn.example.test/feishu-avatar.png"
+				}
+				if login.User.Name != wantName || login.User.AvatarURL == nil || *login.User.AvatarURL != wantAvatar || database.name != wantName || database.avatar.String != wantAvatar {
+					t.Fatal("SSO profile was not persisted and returned")
+				}
+				if login.User.Language == nil || *login.User.Language != "zh-Hans" || login.User.Timezone == nil || *login.User.Timezone != "Asia/Shanghai" || login.User.ProfileDescription != "Local profile" {
+					t.Fatal("SSO profile update lost local preferences")
+				}
+				jwtToken, err := jwt.Parse(login.Token, func(_ *jwt.Token) (any, error) { return auth.JWTSecret(), nil }, jwt.WithValidMethods([]string{"HS256"}))
+				if err != nil || !jwtToken.Valid || jwtToken.Claims.(jwt.MapClaims)["name"] != wantName {
+					t.Fatal("JWT does not use the saved real name")
+				}
+				wantUpdates := 1
+				if tc.unchangedProfile || (tc.missingProfile && tc.userinfoEmpty) {
+					wantUpdates = 0
+				}
+				if database.updates != wantUpdates {
+					t.Fatalf("profile writes: got %d want %d", database.updates, wantUpdates)
+				}
 				if tc.newUser && database.creates != 1 {
 					t.Fatal("new SSO user was not created once")
 				}
 			} else {
+				if userinfoCalls != 0 && !(tc.userinfoError || tc.userinfoWrongSubject || tc.userinfoBadJSON) {
+					t.Fatal("invalid identity reached userinfo")
+				}
 				if authCookie || database.creates != 0 {
 					t.Fatal("rejected login established a session or account")
 				}
 				if tc.want == 400 && database.lookups != 0 {
 					t.Fatal("invalid identity reached database")
+				}
+			}
+			if tc.want == 200 || tc.userinfoError || tc.userinfoWrongSubject || tc.userinfoBadJSON {
+				wantCalls := 0
+				if !tc.noUserinfoEndpoint && (tc.missingProfile || strings.HasPrefix(tc.name, "userinfo supplements")) {
+					wantCalls = 1
+				}
+				if userinfoCalls != wantCalls {
+					t.Fatalf("userinfo calls: got %d want %d", userinfoCalls, wantCalls)
 				}
 			}
 			if tc.badState || tc.noCookie || tc.expiredCookie {
@@ -354,7 +456,7 @@ func TestOIDCHTTPRedirects(t *testing.T) {
 }
 
 func TestOIDCDiscoveryFailures(t *testing.T) {
-	for _, field := range []string{"issuer", "authorization_endpoint", "token_endpoint", "jwks_uri"} {
+	for _, field := range []string{"issuer", "authorization_endpoint", "token_endpoint", "jwks_uri", "userinfo_endpoint"} {
 		t.Run(field, func(t *testing.T) {
 			var provider *httptest.Server
 			provider = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

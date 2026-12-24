@@ -17,9 +17,11 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/auth"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"golang.org/x/oauth2"
 )
 
@@ -74,13 +76,18 @@ func (cfg oidcConfig) discover(ctx context.Context) (*oidc.Provider, *oauth2.Con
 	}
 	endpoint := provider.Endpoint()
 	var metadata struct {
-		JWKSURL string `json:"jwks_uri"`
+		JWKSURL     string `json:"jwks_uri"`
+		UserInfoURL string `json:"userinfo_endpoint"`
 	}
 	if err := provider.Claims(&metadata); err != nil {
 		return nil, nil, err
 	}
-	// Discovery 由管理员配置，但不允许降级到不安全的传输。
-	for _, raw := range []string{endpoint.AuthURL, endpoint.TokenURL, metadata.JWKSURL} {
+	// Validate every endpoint that receives credentials or supplies identity data.
+	endpoints := []string{endpoint.AuthURL, endpoint.TokenURL, metadata.JWKSURL}
+	if metadata.UserInfoURL != "" {
+		endpoints = append(endpoints, metadata.UserInfoURL)
+	}
+	for _, raw := range endpoints {
 		u, err := url.Parse(raw)
 		if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" ||
 			(u.Scheme != "https" && !(strings.HasPrefix(cfg.Issuer, "http://") && u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) {
@@ -271,13 +278,78 @@ func (h *Handler) OIDCLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "SSO provider must supply a verified email address")
 		return
 	}
-	// 管理员配置的 issuer 负责验证邮箱归属，沿用现有按已验证邮箱识别账号的模型。
+	var profile struct {
+		Name    string `json:"name"`
+		Picture string `json:"picture"`
+	}
+	if err := idToken.Claims(&profile); err != nil {
+		writeError(w, http.StatusBadGateway, "invalid SSO profile")
+		return
+	}
+	profile.Name = strings.TrimSpace(profile.Name)
+	profile.Picture = strings.TrimSpace(profile.Picture)
+	if profile.Name == "" || profile.Picture == "" {
+		var metadata struct {
+			UserInfoURL string `json:"userinfo_endpoint"`
+		}
+		if err := provider.Claims(&metadata); err != nil {
+			writeError(w, http.StatusBadGateway, "invalid SSO provider metadata")
+			return
+		}
+		if metadata.UserInfoURL != "" {
+			info, err := provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
+			if err != nil {
+				writeError(w, http.StatusBadGateway, "failed to read SSO profile")
+				return
+			}
+			if info.Subject != idToken.Subject {
+				writeError(w, http.StatusBadRequest, "SSO profile subject does not match identity token")
+				return
+			}
+			var extra struct {
+				Name    string `json:"name"`
+				Picture string `json:"picture"`
+			}
+			if err := info.Claims(&extra); err != nil {
+				writeError(w, http.StatusBadGateway, "invalid SSO profile")
+				return
+			}
+			if profile.Name == "" {
+				profile.Name = strings.TrimSpace(extra.Name)
+			}
+			if profile.Picture == "" {
+				profile.Picture = strings.TrimSpace(extra.Picture)
+			}
+		}
+	}
+	if profile.Picture != "" {
+		picture, err := url.Parse(profile.Picture)
+		if err != nil || picture.Host == "" || picture.User != nil || picture.Scheme != "https" {
+			writeError(w, http.StatusBadGateway, "invalid SSO avatar URL")
+			return
+		}
+	}
+	// The configured issuer verifies email ownership; preserve existing signup gates.
 	user, isNew, err := h.findOrCreateUser(ctx, email)
 	if err != nil {
 		if !writeGoogleLoginActionableError(w, err) {
 			writeError(w, http.StatusInternalServerError, "failed to create user")
 		}
 		return
+	}
+	name, avatar := user.Name, user.AvatarUrl
+	if profile.Name != "" {
+		name = profile.Name
+	}
+	if profile.Picture != "" {
+		avatar = pgtype.Text{String: profile.Picture, Valid: true}
+	}
+	if name != user.Name || avatar != user.AvatarUrl {
+		user, err = h.Queries.UpdateUser(ctx, db.UpdateUserParams{ID: user.ID, Name: name, AvatarUrl: avatar})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save SSO profile")
+			return
+		}
 	}
 	if isNew {
 		evt := analytics.Signup(uuidToString(user.ID), user.Email, signupSourceFromRequest(r))
