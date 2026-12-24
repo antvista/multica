@@ -83,3 +83,9 @@ perf-report/
 !apps/mobile/.env.production.example
 
 .codebuddy
+.agents
+.multica
+.playwright-cli
+.superpowers
+.turbo
+node_modules
