@@ -90,11 +90,8 @@ describe("proxy legacy workspace route redirects", () => {
   });
 
   it("sends logged-in legacy URLs without a last workspace cookie to login", () => {
-    // Not root: the root-path rule below leaves "/" on the public site for the
-    // official marketing hosts even with a session, so bouncing there would
-    // dead-end on the landing page. /login resolves against the workspace list
-    // instead. The deep-link query is dropped because feeding a legacy path
-    // back through `next` would return here and loop.
+    // Drop legacy deep-link queries instead of returning them through `next`
+    // and looping back into the legacy route rule.
     expect(
       redirectLocation("/squads?view=members", { multica_logged_in: "1" }),
     ).toBe("https://app.multica.test/login");
@@ -113,18 +110,25 @@ describe("proxy legacy workspace route redirects", () => {
     expect(redirectLocation("/acme/squads", sessionCookies)).toBeNull();
   });
 
-  it("redirects app-host root URLs to the last workspace", () => {
-    expect(redirectLocation("/", sessionCookies)).toBe(
-      "https://app.multica.test/acme/issues",
+  it.each(["app.multica.test", "multica.ai", "www.multica.ai"])(
+    "sends root visitors on %s to login regardless of session cookies",
+    (host) => {
+      const cookieCases: Record<string, string>[] = [{}, { multica_logged_in: "1" }, sessionCookies];
+      for (const cookies of cookieCases) {
+        expect(redirectLocation("/", cookies, host)).toBe(`https://${host}/login`);
+      }
+    },
+  );
+
+  it("preserves root query parameters for the login page", () => {
+    expect(redirectLocation("/?next=%2Finvitations", sessionCookies)).toBe(
+      "https://app.multica.test/login?next=%2Finvitations",
     );
   });
 
-  it.each(["multica.ai", "www.multica.ai"])(
-    "does not redirect public marketing root on %s",
-    (host) => {
-      expect(redirectLocation("/", sessionCookies, host)).toBeNull();
-    },
-  );
+  it("does not redirect the login page back to itself", () => {
+    expect(redirectLocation("/login", sessionCookies)).toBeNull();
+  });
 
   it("still redirects explicit legacy app routes on the public marketing host", () => {
     expect(redirectLocation("/issues/ABC-123", sessionCookies, "multica.ai")).toBe(
@@ -264,7 +268,7 @@ describe("proxy runtime upstream rewrites", () => {
 });
 
 describe("proxy root and locale handling", () => {
-  it("redirects logged-in root visits to the last workspace", () => {
+  it("redirects logged-in root visits to login for session resolution", () => {
     const res = proxy(
       makeRequest("/", {
         multica_logged_in: "1",
@@ -274,7 +278,7 @@ describe("proxy root and locale handling", () => {
 
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe(
-      "https://app.multica.test/acme/issues",
+      "https://app.multica.test/login",
     );
   });
 
