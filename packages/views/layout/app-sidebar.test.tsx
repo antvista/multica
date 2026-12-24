@@ -106,7 +106,12 @@ vi.mock("@multica/ui/components/ui/tooltip", () => ({
 vi.mock("../common/use-app-foreground", () => ({
   useAppForeground: () => appForeground.current,
 }));
-vi.mock("./help-launcher", () => ({ HelpLauncher: () => null }));
+vi.mock("./help-launcher", () => ({
+  HelpLauncher: ({ className }: { className?: string }) => <button className={className}>Help</button>,
+}));
+vi.mock("./join-discord-card", () => ({
+  JoinDiscordCard: () => <a href="https://discord.gg/W8gYBn226t">Join Discord</a>,
+}));
 vi.mock("../auth", () => ({ useLogout: () => vi.fn() }));
 vi.mock("../issues/components/status-icon", () => ({ StatusIcon: () => <span /> }));
 vi.mock("../navigation", () => ({
@@ -395,6 +400,15 @@ describe("workspace-switcher dropdown per-workspace dot", () => {
 });
 
 describe("navigation item presentation", () => {
+  it("removes the Discord promotion and styles Help like the navigation items", () => {
+    const { container } = render(<AppSidebar />);
+
+    expect(screen.queryByRole("link", { name: "Join Discord" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Help" }).className).toBe(
+      container.querySelector('button[data-href="/acme/settings"]')?.className,
+    );
+  });
+
   it("keeps Analytics and Settings styled like the other nav items", () => {
     const { container } = render(<AppSidebar />);
     const referenceClassName = container.querySelector(

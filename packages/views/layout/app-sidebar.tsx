@@ -9,7 +9,6 @@ import { AppLink, useNavigation } from "../navigation";
 import { HelpLauncher } from "./help-launcher";
 import { ThemeSwitcher } from "./theme-switcher";
 import { PaletteSwitcher } from "./palette-switcher";
-import { JoinDiscordCard } from "./join-discord-card";
 import {
   DndContext,
   PointerSensor,
@@ -933,12 +932,11 @@ export function AppSidebar({ topSlot, searchSlot, headerClassName, headerStyle }
           </SidebarMenu>
           <ThemeSwitcher />
           <PaletteSwitcher sidebar />
-          {/* Discord fills the strip while visible; once dismissed, help
-              aligns with the navigation icons above. */}
-          <div className="flex items-center gap-1">
-            <JoinDiscordCard />
-            <HelpLauncher />
-          </div>
+          <SidebarMenu className="gap-0.5">
+            <SidebarMenuItem>
+              <HelpLauncher className={NAV_ITEM_CLASS_NAME} />
+            </SidebarMenuItem>
+          </SidebarMenu>
         </SidebarFooter>
         <SidebarRail />
       </Sidebar>

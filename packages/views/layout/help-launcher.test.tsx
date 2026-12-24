@@ -73,9 +73,15 @@ vi.mock("@multica/ui/components/ui/dropdown-menu", async () => {
       return <div>{children}</div>;
     },
     DropdownMenuSeparator: () => null,
-    DropdownMenuTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
+    DropdownMenuTrigger: ({ children, render, ...props }: { children: ReactNode; render?: ReactElement }) =>
+      render ? cloneElement(render, props, children) : <button {...props}>{children}</button>,
   };
 });
+
+vi.mock("@multica/ui/components/ui/sidebar", () => ({
+  SidebarMenuButton: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) =>
+    <button data-sidebar="menu-button" {...props}>{children}</button>,
+}));
 
 beforeEach(() => {
   vi.mocked(isDesktopShell).mockReturnValue(false);
@@ -87,6 +93,14 @@ afterEach(() => {
 });
 
 describe("HelpLauncher", () => {
+  it("shows a labeled sidebar menu button instead of an icon-only trigger", () => {
+    render(<HelpLauncher />);
+
+    const trigger = screen.getByRole("button", { name: "Help" });
+    expect(trigger).toHaveTextContent("Help");
+    expect(trigger).toHaveAttribute("data-sidebar", "menu-button");
+  });
+
   it("does not show a version row when the server omits it", () => {
     render(<HelpLauncher />);
     expect(screen.queryByText(/Server version/)).not.toBeInTheDocument();

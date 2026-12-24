@@ -17,7 +17,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
-import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
+import { SidebarMenuButton } from "@multica/ui/components/ui/sidebar";
+import { cn } from "@multica/ui/lib/utils";
 import { useModalStore } from "@multica/core/modals";
 import { useConfigStore } from "@multica/core/config";
 import { isDesktopShell } from "../platform/local-directory";
@@ -33,7 +34,7 @@ const CHANGELOG_URL = "https://multica.ai/changelog";
 // only serve a copy of this page that still has to reach our release assets.
 const DOWNLOAD_URL = "https://multica.ai/download";
 
-export function HelpLauncher() {
+export function HelpLauncher({ className }: { className?: string }) {
   const { t, i18n } = useT("layout");
   const serverVersion = useConfigStore((state) => state.serverVersion);
   // Web-only: offering "download the desktop app" inside the desktop app is
@@ -48,14 +49,20 @@ export function HelpLauncher() {
   const desktop = isDesktopShell();
   return (
     <DropdownMenu>
-      <TooltipHint label={t(($) => $.help.trigger)}>
-        <DropdownMenuTrigger
-          aria-label={t(($) => $.help.trigger)}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors cursor-pointer hover:bg-accent hover:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground"
-        >
-          <CircleHelp className="size-4" />
-        </DropdownMenuTrigger>
-      </TooltipHint>
+      <DropdownMenuTrigger
+        render={
+          <SidebarMenuButton
+            aria-label={t(($) => $.help.trigger)}
+            className={cn(
+              className,
+              "cursor-pointer data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground",
+            )}
+          />
+        }
+      >
+        <CircleHelp />
+        <span>{t(($) => $.help.trigger)}</span>
+      </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
         side="top"
