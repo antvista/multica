@@ -485,10 +485,11 @@ const scrollToIndexSpy = vi.hoisted(() => vi.fn());
 
 vi.mock("react-virtuoso", () => ({
   Virtuoso: forwardRef(function MockVirtuoso(
-    { data, itemContent, computeItemKey }: {
+    { data, itemContent, computeItemKey, skipAnimationFrameInResizeObserver }: {
       data: unknown[];
       itemContent: (i: number, item: unknown) => unknown;
       computeItemKey: (i: number, item: unknown) => React.Key;
+      skipAnimationFrameInResizeObserver?: boolean;
     },
     ref: any,
   ) {
@@ -500,7 +501,10 @@ vi.mock("react-virtuoso", () => ({
       scrollToIndex: scrollToIndexSpy,
     }));
     return (
-      <div data-testid="virtuoso-mock">
+      <div
+        data-testid="virtuoso-mock"
+        data-sync-resize={skipAnimationFrameInResizeObserver === true}
+      >
         {data.map((item, i) => (
           <div key={computeItemKey(i, item)}>{itemContent(i, item) as React.ReactElement}</div>
         ))}
@@ -749,6 +753,14 @@ describe("IssueDetail (shared)", () => {
     // Reset project mock — individual tests override per case. Default fixture
     // has project_id: null so getProject is not invoked.
     mockApiObj.getProject.mockReset();
+  });
+
+  it("keeps timeline resize measurements deferred to avoid ResizeObserver loops", async () => {
+    renderIssueDetail();
+
+    await screen.findByText("Started working on this");
+
+    expect(screen.getByTestId("virtuoso-mock")).toHaveAttribute("data-sync-resize", "false");
   });
 
   it("passes the issue's agent assignment to the local-directory hint", async () => {
