@@ -89,3 +89,5 @@ perf-report/
 .superpowers
 .turbo
 node_modules
+output
+test-results
