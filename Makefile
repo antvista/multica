@@ -1,4 +1,4 @@
-.PHONY: help makehelp dev server daemon cli multica build test migrate-up migrate-down sqlc seed clean setup start stop check worktree-env setup-main start-main stop-main check-main setup-worktree start-worktree stop-worktree check-worktree remove-worktree db-up db-down db-drop db-reset selfhost selfhost-build selfhost-stop up down status list destroy gc env-exec api-dev web-dev desktop-dev
+.PHONY: help makehelp dev server daemon cli multica build test migrate-up migrate-down sqlc seed clean setup start stop check worktree-env setup-main start-main stop-main check-main setup-worktree start-worktree stop-worktree check-worktree remove-worktree db-up db-down db-drop db-reset selfhost selfhost-build selfhost-stop up down status list destroy gc env-exec api-dev web-dev desktop-dev deploy api-production web-production
 
 MAIN_ENV_FILE ?= .env
 WORKTREE_ENV_FILE ?= .env.worktree
@@ -163,6 +163,9 @@ selfhost-stop: ## Stop the self-hosted Docker Compose stack
 up: ## Start this checkout's environment (C=api,web,daemon,desktop; default api,web)
 	@bash scripts/dev-env.sh up $(if $(C),--components $(C)) $(ARGS)
 
+deploy: ## Build and deploy production API/Web into this checkout's existing environment
+	@bash scripts/deploy-production.sh $(if $(filter command line,$(origin ENV_FILE)),--env-file "$(ENV_FILE)") $(ARGS)
+
 down: ## Stop this environment's processes, keeping its database and profile
 	@bash scripts/dev-env.sh down $(ARGS)
 
@@ -191,6 +194,13 @@ api-dev: ## Run only the Go backend for the current env file
 
 web-dev: ## Run only the Next.js dev server for the current env file
 	pnpm dev:web
+
+api-production: ## Run the prebuilt production backend selected by the managed deployment
+	@test -n "$$MULTICA_PRODUCTION_API_BINARY" || { printf '%s\n' "Run make deploy first."; exit 1; }
+	cd server && exec "$$MULTICA_PRODUCTION_API_BINARY"
+
+web-production: ## Run the prebuilt Next.js app selected by the managed deployment
+	NODE_ENV=production pnpm --filter @multica/web exec next start --port "$(FRONTEND_PORT)"
 
 desktop-dev: ## Run only the Electron desktop app for the current env file
 	pnpm dev:desktop

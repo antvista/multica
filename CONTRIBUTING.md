@@ -151,6 +151,59 @@ Three properties are worth knowing because the old flow lacked them:
   collects expired and directory-less environments; `make gc` runs the same
   collection explicitly.
 
+### Native production deployment
+
+For daily use without on-demand compilation, deploy Go binaries and a prebuilt
+Next.js app into an existing, non-expiring managed environment. This is a local
+native deployment, not a remote release or a substitute for TLS/ingress setup.
+Configure the existing env file first: a non-default `JWT_SECRET`,
+`ALLOW_SIGNUP=false` or a controlled allowlist, an email provider (SMTP or Resend),
+and `REDIS_URL` are required by the static production check. Fixed development
+verification codes are disabled; verify your actual login provider before switching.
+
+```bash
+make deploy ARGS=--check      # static config checks; no service switches or migrations
+make deploy                  # build, migrate the existing DB, switch owned API/Web
+make status
+make down                    # keep database, uploads and built releases
+```
+
+Use `make deploy ENV_FILE=.env.production` if configuration lives in another file;
+its `DATABASE_URL` and API/Web ports must match the registered environment. The
+same option works with `ARGS=--check`. Direct script usage is
+`bash scripts/deploy-production.sh --env-file .env.production`.
+
+For temporary controlled use without SMTP/Resend, explicitly waive only the email
+prerequisite for each invocation:
+
+```bash
+make deploy ENV_FILE=.env ARGS="--check --skip-email-check"
+make deploy ENV_FILE=.env ARGS=--skip-email-check
+```
+
+This option prints a warning and does not waive JWT, signup or Redis blockers,
+checker errors, or incomplete reports. The backend's normal `--check-config`
+remains unchanged. Without a mail provider, the existing backend fallback prints
+random one-time login codes to API logs; fixed development codes are still
+disabled. Restrict access to those logs, and do not treat this temporary mode as
+verified production email delivery. The waiver is not saved in the configuration
+or registry; omit the option once a working mail provider is configured.
+
+Builds use separate release directories, leaving the running build untouched.
+Build/config/database-check failures do not stop the old services. Migrations run
+before the service switch; inspect a failed migration log before retrying, and
+back up the database before deployment. There is no automatic database or release
+rollback. API/Web startup failures remain errors and require operator inspection.
+Do not run deployments concurrently.
+
+Uploads are neither moved nor deleted. Relative `LOCAL_UPLOAD_DIR` values resolve
+from `server/`, matching the backend working directory; use an absolute path to
+select a different existing upload directory. The script retains the database,
+ports and process-ownership checks, does not start PostgreSQL/Redis, and does not
+start an Agent/Daemon. `make up` refuses an environment marked production; use
+`make deploy` to redeploy it. `make destroy` still deletes environment data, so it
+is not a deployment or rollback command.
+
 Run any command inside an environment's variables without repeating them:
 
 ```bash

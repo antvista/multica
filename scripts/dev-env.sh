@@ -150,6 +150,10 @@ load_manifest() {
   require_env_name "$1"
   file="$(manifest_of "$1")"
   [ -f "$file" ] || return 1
+  RUNTIME_MODE=development
+  PRODUCTION_API_BINARY=""
+  PRODUCTION_WEB_DIST_DIR=""
+  PRODUCTION_UPLOAD_DIR=""
   # shellcheck disable=SC1090
   . "$file"
   [ "$NAME" = "$1" ] || die "Manifest $file declares NAME=$NAME; expected $1."
@@ -306,10 +310,11 @@ detect_env_file() {
 }
 
 load_env_file() {
-  local root="${2:-$REPO_ROOT}"
+  local root="${2:-$REPO_ROOT}" file="$1"
+  case "$file" in /*) ;; *) file="$root/$file" ;; esac
   set -a
   # shellcheck disable=SC1090
-  . "$root/$1"
+  . "$file"
   set +a
   # shellcheck disable=SC1091
   . "$root/scripts/local-env.sh"
@@ -577,7 +582,15 @@ Run 'make down' here first — a leftover instance answers /health with 200 and 
   fi
 
   launched_at="$(now_epoch)"
-  launch_detached api make -C "$REPO_ROOT" -s api-dev ENV_FILE="$ENV_FILE"
+  if [ "${RUNTIME_MODE:-development}" = production ]; then
+    [ -x "$PRODUCTION_API_BINARY" ] || die "Production API binary is missing. Run 'make deploy'."
+    launch_detached api make -e -C "$REPO_ROOT" -s api-production ENV_FILE="$ENV_FILE" \
+      APP_ENV=production MULTICA_DEV_VERIFICATION_CODE= \
+      LOCAL_UPLOAD_DIR="$PRODUCTION_UPLOAD_DIR" \
+      MULTICA_PRODUCTION_API_BINARY="$PRODUCTION_API_BINARY"
+  else
+    launch_detached api make -C "$REPO_ROOT" -s api-dev ENV_FILE="$ENV_FILE"
+  fi
   info "api launching (pid $(cat "$(pid_file api)")), log: $(log_file api)"
 
   while [ "$waited" -lt 300 ]; do
@@ -639,8 +652,15 @@ start_web() {
   # Next tracks its development lock in the dist directory. A managed server
   # must use an environment-specific directory so it does not collide with a
   # manually started server from this checkout on a different port.
-  launch_detached web env NEXT_DIST_DIR=".next/${NAME}" \
-    make -C "$REPO_ROOT" -s web-dev ENV_FILE="$ENV_FILE"
+  if [ "${RUNTIME_MODE:-development}" = production ]; then
+    [ -f "$REPO_ROOT/apps/web/$PRODUCTION_WEB_DIST_DIR/BUILD_ID" ] \
+      || die "Production Web build is missing. Run 'make deploy'."
+    launch_detached web make -e -C "$REPO_ROOT" -s web-production ENV_FILE="$ENV_FILE" \
+      NODE_ENV=production NEXT_DIST_DIR="$PRODUCTION_WEB_DIST_DIR"
+  else
+    launch_detached web env NEXT_DIST_DIR=".next/${NAME}" \
+      make -C "$REPO_ROOT" -s web-dev ENV_FILE="$ENV_FILE"
+  fi
   info "web launching (pid $(cat "$(pid_file web)")), log: $(log_file web)"
 
   while [ "$waited" -lt 300 ]; do
@@ -651,7 +671,7 @@ start_web() {
         die "Web on :$FRONTEND_PORT is not descended from the process this environment launched."
       fi
       ok "web serving http://localhost:$FRONTEND_PORT (pid ${listener:-?})"
-      start_web_prewarming
+      if [ "${RUNTIME_MODE:-development}" != production ]; then start_web_prewarming; fi
       return 0
     fi
     component_pid web >/dev/null || { tail -20 "$(log_file web)" | sed 's/^/    /' >&2; die "web exited during startup. Log: $(log_file web)"; }
@@ -1018,6 +1038,7 @@ print_status_human() {
   done
   printf '  %-9s %-9s %-32s %s\n' database "$(database_state)" "$DB_NAME" "${DATABASE_URL%%\?*}"
   printf '\n  owner %s · created %s%s\n' "$OWNER" "$CREATED_AT" "$( [ "${TTL_HOURS:-0}" != 0 ] && printf ' · expires %s' "$EXPIRES_AT" )"
+  printf '  mode  %s\n' "${RUNTIME_MODE:-development}"
   printf '  logs  %s\n' "$LOG_DIR"
 }
 
@@ -1040,6 +1061,7 @@ print_status_json() {
   printf '{"name":"%s","dir":"%s","owner":"%s","created_at":"%s","ttl_hours":%s,"expires_at":"%s",' \
     "$(json_escape "$NAME")" "$(json_escape "$DIR")" "$(json_escape "$OWNER")" \
     "$(json_escape "$CREATED_AT")" "${TTL_HOURS:-0}" "$(json_escape "$EXPIRES_AT")"
+  printf '"runtime_mode":"%s",' "$(json_escape "${RUNTIME_MODE:-development}")"
   printf '"backend_port":%s,"frontend_port":%s,"desktop_renderer_port":%s,"database":"%s","profile":"%s","env_file":"%s","logs":"%s","components":{' \
     "$BACKEND_PORT" "$FRONTEND_PORT" "$DESKTOP_RENDERER_PORT" "$(json_escape "$DB_NAME")" "$(json_escape "$PROFILE")" \
     "$(json_escape "$ENV_FILE")" "$(json_escape "$LOG_DIR")"
@@ -1119,6 +1141,10 @@ save_manifest() {
     write_manifest_value TTL_HOURS "$TTL_HOURS"
     write_manifest_value EXPIRES_AT "$EXPIRES_AT"
     write_manifest_value ENV_FILE "$ENV_FILE"
+    write_manifest_value RUNTIME_MODE "${RUNTIME_MODE:-development}"
+    write_manifest_value PRODUCTION_API_BINARY "${PRODUCTION_API_BINARY:-}"
+    write_manifest_value PRODUCTION_WEB_DIST_DIR "${PRODUCTION_WEB_DIST_DIR:-}"
+    write_manifest_value PRODUCTION_UPLOAD_DIR "${PRODUCTION_UPLOAD_DIR:-}"
     write_manifest_value OFFSET "$OFFSET"
     write_manifest_value BACKEND_PORT "$BACKEND_PORT"
     write_manifest_value FRONTEND_PORT "$FRONTEND_PORT"
@@ -1157,6 +1183,14 @@ cmd_up() {
   # without api would produce an environment that cannot serve a single request.
   case " $requested " in *" api "*) ;; *) requested="api $requested" ;; esac
   COMPONENTS="$requested"
+
+  local registered registered_mode
+  registered="$(env_name_for_dir "$REPO_ROOT" || true)"
+  if [ -n "$registered" ]; then
+    registered_mode="$(load_manifest "$registered"; printf '%s' "$RUNTIME_MODE")"
+    [ "$registered_mode" != production ] \
+      || die "This environment is deployed in production mode. Use 'make deploy', not 'make up'; 'make down' keeps its data."
+  fi
 
   # No resident cleanup service is required: every future environment start is
   # a safe opportunity to collect expired or directory-less environments.
