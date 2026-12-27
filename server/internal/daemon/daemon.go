@@ -591,7 +591,9 @@ type Daemon struct {
 	// (watchTaskCancellation, workspaceSyncLoop) so the WS connect/reconnect
 	// path can shrink coarse fallback reconciliation gaps to sub-second. See
 	// reconcile.go and runTaskWakeupConnection.
-	reconcile *reconcileBroadcaster
+	reconcile        *reconcileBroadcaster
+	gcWakeups        chan struct{}
+	gcRetryAfterTask atomic.Bool
 	// workspaceChanges is the account-scoped server hint for membership-set
 	// changes. It stays separate from reconcile because a membership hint only
 	// needs the minimal workspace list, while a WS reconnect also reconciles
@@ -802,6 +804,7 @@ func New(cfg Config, logger *slog.Logger) *Daemon {
 		taskPrepareTimeout:          defaultTaskPrepareTimeout,
 		prepareLeaseRefresh:         taskPrepareLeaseRefresh,
 		reconcile:                   newReconcileBroadcaster(),
+		gcWakeups:                   make(chan struct{}, 1),
 		workspaceChanges:            newWorkspaceChangeSignal(),
 		wsRPC:                       newWSRPCClient(wsRPCResponseGrace),
 	}
@@ -5799,6 +5802,20 @@ func (d *Daemon) handleTask(ctx context.Context, task Task, slot int) {
 		taskLog.Info("discarding rejected start claim", "error", err)
 		return
 	}
+	// Failed and cancelled runs also need parent identity for deletion-driven GC,
+	// without acquiring a completion timestamp or changing resume retention.
+	if meta, ok := gcMetaForTask(task); ok {
+		envRoot := result.EnvRoot
+		if envRoot == "" {
+			envRoot = resolvedEnvRoot
+		}
+		if assignment, _ := localDirectoryAssignmentForTask(task, d.cfg.DaemonID); assignment != nil && !assignment.UsesWorktree() {
+			meta.LocalDirectory = true
+		}
+		if identityErr := execenv.WriteGCIdentity(envRoot, meta); identityErr != nil && !os.IsNotExist(identityErr) {
+			taskLog.Warn("write gc identity failed (non-fatal)", "error", identityErr)
+		}
+	}
 	if result.FailureReason == taskfailure.ReasonProcessCleanupUnconfirmed.String() && err != nil {
 		result.Comment += "; " + err.Error()
 		err = nil // Cleanup uncertainty must outrank worktree-finalization errors.
@@ -5892,10 +5909,8 @@ func (d *Daemon) handleTask(ctx context.Context, task Task, slot int) {
 
 	d.reportTaskResult(ctx, task.ID, result, taskLog)
 
-	// Write GC metadata after the task finishes so the periodic GC loop
-	// can look up the parent record (issue / chat session / autopilot run /
-	// task itself for quick-create) later. Written last so that a mid-task
-	// crash leaves the directory as an orphan (cleaned up by GCOrphanTTL).
+	// Successful completion adds the retention timestamp to parent identity.
+	// Failed and cancelled runs keep identity without advancing that clock.
 	if result.EnvRoot != "" {
 		if meta, ok := gcMetaForTask(task); ok {
 			// A local_directory project_resource matched this daemon
@@ -10372,6 +10387,9 @@ func (d *Daemon) unmarkActiveEnvRoot(envRoot string) {
 	d.ensureActiveEnvRootStateLocked()
 	if d.activeEnvRoots[envRoot] <= 1 {
 		delete(d.activeEnvRoots, envRoot)
+		if d.gcRetryAfterTask.Swap(false) {
+			d.signalGC()
+		}
 		return
 	}
 	d.activeEnvRoots[envRoot]--

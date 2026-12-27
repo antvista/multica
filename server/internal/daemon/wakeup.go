@@ -148,6 +148,7 @@ func (d *Daemon) runTaskWakeupConnection(ctx context.Context, runtimeIDs []strin
 	// stranded during an outage may now succeed. The buffered wakeup also
 	// preserves a connect that races replay-loop startup.
 	d.signalTerminalReportReplay()
+	d.signalGC()
 	// signalTaskWakeup only wakes idle ClaimTask pollers. In-flight tasks and
 	// the workspace sync loop park on coarse tickers (5s and 30s) that do not
 	// observe the wakeup channel, so anything the server changed during the
@@ -395,6 +396,15 @@ func (d *Daemon) readTaskWakeupMessagesForConnection(conn *websocket.Conn, taskW
 			continue
 		}
 		switch msg.Type {
+		case protocol.EventDaemonIssueDeleted:
+			var payload protocol.IssueDeletedPayload
+			if err := json.Unmarshal(msg.Payload, &payload); err != nil || payload.WorkspaceID == "" || payload.IssueID == "" {
+				d.logger.Debug("issue deletion websocket invalid payload", "error", err)
+				continue
+			}
+			// A hint only wakes reconciliation; workspace-scoped GC checks must
+			// independently confirm deletion before any local files are removed.
+			d.signalGC()
 		case protocol.EventDaemonTaskAvailable:
 			var payload protocol.TaskAvailablePayload
 			if len(msg.Payload) > 0 {

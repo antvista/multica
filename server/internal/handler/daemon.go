@@ -6551,8 +6551,10 @@ type batchIssueGCCheckRequest struct {
 }
 
 type batchIssueGCCheckItem struct {
-	ID        string     `json:"id"`
-	Found     bool       `json:"found"`
+	ID    string `json:"id"`
+	Found bool   `json:"found"`
+	// Deleted means absent within the authorized workspace, not globally absent.
+	Deleted   bool       `json:"deleted,omitempty"`
 	Status    string     `json:"status,omitempty"`
 	Category  string     `json:"category,omitempty"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
@@ -6649,7 +6651,7 @@ func (h *Handler) BatchIssueGCCheck(w http.ResponseWriter, r *http.Request) {
 	items := make([]batchIssueGCCheckItem, 0, len(req.IssueIDs))
 	for i, issueID := range req.IssueIDs {
 		row, found := rows[canonicalIDs[i]]
-		item := batchIssueGCCheckItem{ID: issueID, Found: found}
+		item := batchIssueGCCheckItem{ID: issueID, Found: found, Deleted: !found}
 		if found {
 			// The daemon consumes this purely as a machine signal ("is this
 			// issue terminal, so its workdir can be reclaimed?") and has no

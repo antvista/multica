@@ -4428,6 +4428,7 @@ func (h *Handler) DeleteIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.notifyDaemonIssueDeleted(issue)
 	h.deleteS3Objects(r.Context(), deleteResult.AttachmentURLs)
 	userID := requestUserID(r)
 	actorType, actorID := h.resolveActor(r, userID, uuidToString(issue.WorkspaceID))
@@ -4440,6 +4441,19 @@ func (h *Handler) DeleteIssue(w http.ResponseWriter, r *http.Request) {
 	h.publishClearedDuplicates(r.Context(), deleteResult.ClearedDuplicates, actorType, actorID)
 	slog.Info("issue deleted", append(logger.RequestAttrs(r), "issue_id", resolvedID, "workspace_id", uuidToString(issue.WorkspaceID))...)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type daemonIssueDeletedNotifier interface {
+	NotifyIssueDeleted(workspaceID, issueID string)
+}
+
+func (h *Handler) notifyDaemonIssueDeleted(issue db.Issue) {
+	if h.TaskService == nil {
+		return
+	}
+	if notifier, ok := h.TaskService.Wakeup.(daemonIssueDeletedNotifier); ok {
+		notifier.NotifyIssueDeleted(uuidToString(issue.WorkspaceID), uuidToString(issue.ID))
+	}
 }
 
 // deleteIssueAndCollectAttachmentURLs serializes issue deletion with channel
@@ -5037,6 +5051,7 @@ func (h *Handler) BatchDeleteIssues(w http.ResponseWriter, r *http.Request) {
 	h.deleteS3Objects(r.Context(), deleteResult.AttachmentURLs)
 	actorType, actorID := h.resolveActor(r, userID, workspaceID)
 	for _, issue := range issues {
+		h.notifyDaemonIssueDeleted(issue)
 		h.publish(protocol.EventIssueDeleted, workspaceID, actorType, actorID, map[string]any{"issue_id": uuidToString(issue.ID)})
 	}
 	h.publishIssueSnapshots(r.Context(), deleteResult.DetachedChildren, actorType, actorID)

@@ -81,6 +81,30 @@ func (n *RelayNotifier) NotifyRuntimeProfilesChanged(workspaceID, profileID stri
 	M.WakeupPublishedTotal.Add(1)
 }
 
+func (n *RelayNotifier) NotifyIssueDeleted(workspaceID, issueID string) {
+	if workspaceID == "" || issueID == "" {
+		return
+	}
+	eventID := ulid.Make().String()
+	if n.local != nil {
+		n.local.notifyIssueDeleted(workspaceID, issueID, eventID)
+	}
+	if n.relay == nil {
+		return
+	}
+	frame, err := issueDeletedFrame(workspaceID, issueID)
+	if err != nil {
+		M.WakeupPublishErrors.Add(1)
+		return
+	}
+	if err := n.relay.PublishWithID(realtime.ScopeDaemonRuntime, workspaceID, "", frame, eventID); err != nil {
+		M.WakeupPublishErrors.Add(1)
+		slog.Warn("daemon websocket issue deletion publish failed", "error", err, "workspace_id", workspaceID, "issue_id", issueID)
+		return
+	}
+	M.WakeupPublishedTotal.Add(1)
+}
+
 func (n *RelayNotifier) NotifyWorkspacesChanged(userID string) {
 	if userID == "" {
 		return

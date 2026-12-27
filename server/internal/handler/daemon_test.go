@@ -1230,8 +1230,10 @@ func TestBatchIssueGCCheck_WithDaemonToken(t *testing.T) {
 	defer testPool.Exec(context.Background(), `DELETE FROM issue WHERE id = $1`, issueID)
 
 	missingID := "00000000-0000-0000-0000-000000000099"
+	foreignWorkspaceID := dbfx.Workspace(t, "batch-gc-foreign", "batch-gc-foreign")
+	foreignIssueID := dbfx.Issue(t, "batch-gc-foreign-issue", testutil.Cols{"workspace_id": foreignWorkspaceID})
 	req := newDaemonTokenRequest("POST", "/api/daemon/workspaces/"+testWorkspaceID+"/issues/gc-check", map[string]any{
-		"issue_ids": []string{issueID, missingID},
+		"issue_ids": []string{issueID, missingID, foreignIssueID},
 	}, testWorkspaceID, "legit-daemon")
 	req = withURLParam(req, "workspaceId", testWorkspaceID)
 	w := testutil.Call(t, testHandler.BatchIssueGCCheck, req).Want(http.StatusOK)
@@ -1239,19 +1241,23 @@ func TestBatchIssueGCCheck_WithDaemonToken(t *testing.T) {
 		Issues []struct {
 			ID        string `json:"id"`
 			Found     bool   `json:"found"`
+			Deleted   bool   `json:"deleted"`
 			Status    string `json:"status"`
 			UpdatedAt string `json:"updated_at"`
 		} `json:"issues"`
 	}
 	w.JSON(&resp)
-	if len(resp.Issues) != 2 {
-		t.Fatalf("issues length = %d, want 2", len(resp.Issues))
+	if len(resp.Issues) != 3 {
+		t.Fatalf("issues length = %d, want 3", len(resp.Issues))
 	}
-	if got := resp.Issues[0]; got.ID != issueID || !got.Found || got.Status != "done" || got.UpdatedAt == "" {
+	if got := resp.Issues[0]; got.ID != issueID || !got.Found || got.Deleted || got.Status != "done" || got.UpdatedAt == "" {
 		t.Fatalf("found issue result = %+v", got)
 	}
-	if got := resp.Issues[1]; got.ID != missingID || got.Found || got.Status != "" || got.UpdatedAt != "" {
+	if got := resp.Issues[1]; got.ID != missingID || got.Found || !got.Deleted || got.Status != "" || got.UpdatedAt != "" {
 		t.Fatalf("missing issue result = %+v", got)
+	}
+	if got := resp.Issues[2]; got.ID != foreignIssueID || got.Found || !got.Deleted || got.Status != "" || got.UpdatedAt != "" {
+		t.Fatalf("foreign workspace issue must be indistinguishable from missing: %+v", got)
 	}
 
 	// A token for another workspace is rejected before any issue lookup.

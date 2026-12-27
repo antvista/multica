@@ -43,9 +43,14 @@ func (d *Daemon) gcLoop(ctx context.Context) {
 		"managed_artifact_subpaths", execenv.ManagedReclaimableArtifactSubpaths(),
 	)
 
-	// Run once at startup after a short delay (let the daemon finish initializing).
-	if err := sleepWithContext(ctx, 30*time.Second); err != nil {
+	// Deletion and reconnect hints can wake the initial scan without waiting.
+	startup := time.NewTimer(30 * time.Second)
+	defer startup.Stop()
+	select {
+	case <-ctx.Done():
 		return
+	case <-startup.C:
+	case <-d.gcWakeups:
 	}
 	d.runGC(ctx)
 
@@ -58,7 +63,19 @@ func (d *Daemon) gcLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			d.runGC(ctx)
+		case <-d.gcWakeups:
+			d.runGC(ctx)
 		}
+	}
+}
+
+func (d *Daemon) signalGC() {
+	if !d.cfg.GCEnabled {
+		return
+	}
+	select {
+	case d.gcWakeups <- struct{}{}:
+	default:
 	}
 }
 
@@ -213,6 +230,7 @@ func (d *Daemon) gcWorkspace(ctx context.Context, wsDir string, stats *gcStats) 
 		}
 		taskDir := filepath.Join(wsDir, entry.Name())
 		if d.isActiveEnvRoot(taskDir) {
+			d.gcRetryAfterTask.Store(true)
 			stats.skipped++
 			continue
 		}
@@ -330,6 +348,7 @@ func (d *Daemon) applyGCAction(ctx context.Context, taskDir string, action gcAct
 		}
 		release, ok := d.reserveEnvRootForGC(taskDir)
 		if !ok {
+			d.gcRetryAfterTask.Store(true)
 			stats.skipped++
 			return 0
 		}
@@ -343,7 +362,7 @@ func (d *Daemon) applyGCAction(ctx context.Context, taskDir string, action gcAct
 		}
 	}
 	switch action {
-	case gcActionClean:
+	case gcActionClean, gcActionDeleted:
 		bytes, removed := d.cleanTaskDir(taskDir)
 		if !removed {
 			stats.skipped++
@@ -395,6 +414,7 @@ type gcAction int
 const (
 	gcActionSkip                  gcAction = iota
 	gcActionClean                          // a parent-lifecycle or completed-task policy selected full cleanup
+	gcActionDeleted                        // workspace-scoped reconciliation confirmed the parent is gone
 	gcActionOrphan                         // no meta or unknown issue and dir is old
 	gcActionCleanArtifacts                 // task completed long enough ago; drop regenerable artifacts only
 	gcActionCleanManagedArtifacts          // preserve the task and drop exact daemon-managed artifacts only
@@ -477,7 +497,9 @@ func (d *Daemon) applyManagedArtifactFallback(taskDir string, meta *execenv.GCMe
 }
 
 func (d *Daemon) applyLocalDirectoryGCOverride(meta *execenv.GCMeta, action gcAction) gcAction {
-	if !meta.LocalDirectory {
+	// A confirmed deletion removes only the owned env root, never the external
+	// user workdir. Retention of the env logbook ends when its issue is deleted.
+	if !meta.LocalDirectory || action == gcActionDeleted {
 		return action
 	}
 	// local_directory tasks keep their envRoot indefinitely so the user
@@ -581,6 +603,9 @@ func (d *Daemon) gcDecisionIssue(ctx context.Context, taskDir string, meta *exec
 
 func (d *Daemon) gcDecisionIssueResult(taskDir string, meta *execenv.GCMeta, result IssueGCCheckResult) gcAction {
 	if !result.Found {
+		if result.Deleted {
+			return gcActionDeleted
+		}
 		return d.orphanByMTime(taskDir, "issue not accessible")
 	}
 
@@ -888,6 +913,9 @@ func (d *Daemon) gcTaskDirOwner(taskDir string) (*execenv.EnvRootOwner, error) {
 	if err := execenv.ValidateEnvRootOwnerPath(d.cfg.WorkspacesRoot, taskDir, validated); err != nil {
 		return nil, err
 	}
+	if meta, metaErr := execenv.ReadGCMeta(taskDir); metaErr == nil && strings.TrimSpace(meta.WorkspaceID) != "" && strings.TrimSpace(meta.WorkspaceID) != validated.WorkspaceID {
+		return nil, errors.New("gc metadata workspace does not match task ownership")
+	}
 	return &validated, nil
 }
 
@@ -906,16 +934,71 @@ func (d *Daemon) cleanTaskDir(taskDir string) (bytes int64, removed bool) {
 		d.logger.Warn("gc: refusing to remove unowned task directory", "dir", taskDir, "error", ownerErr)
 		return 0, false
 	}
-	if err := os.RemoveAll(taskDir); err != nil {
+	if err := removeTaskDirPreservingIdentity(taskDir); err != nil {
 		d.logger.Warn("gc: remove task dir failed", "dir", taskDir, "error", err)
 		return 0, false
-	} else {
-		d.logger.Info("gc: removed", "dir", taskDir, "bytes_reclaimed", bytes)
 	}
+	d.logger.Info("gc: removed", "dir", taskDir, "bytes_reclaimed", bytes)
 	if err := execenv.RemoveRootDirRecord(d.cfg.WorkspacesRoot, taskDir, *owner); err != nil {
 		d.logger.Warn("gc: remove stable task root record failed", "dir", taskDir, "error", err)
 	}
 	return bytes, true
+}
+
+// removeTaskDirPreservingIdentity keeps provenance until all contents are gone.
+// RemoveAll on the root could delete markers before encountering a blocked file,
+// leaving a partial environment that subsequent GC cycles must refuse to touch.
+func removeTaskDirPreservingIdentity(taskDir string) (err error) {
+	entries, err := os.ReadDir(taskDir)
+	if err != nil {
+		return err
+	}
+	identity := make(map[string][]byte, 2)
+	for _, name := range []string{".task_owner", ".gc_meta.json"} {
+		data, readErr := os.ReadFile(filepath.Join(taskDir, name))
+		if os.IsNotExist(readErr) && name == ".gc_meta.json" {
+			continue
+		}
+		if readErr != nil {
+			return readErr
+		}
+		identity[name] = data
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		// Final root removal may fail even after both markers were removed.
+		// Restore missing markers only while the existing root remains on disk.
+		if _, statErr := os.Stat(taskDir); statErr != nil {
+			return
+		}
+		for name, data := range identity {
+			path := filepath.Join(taskDir, name)
+			if _, statErr := os.Stat(path); os.IsNotExist(statErr) {
+				if restoreErr := os.WriteFile(path, data, 0o644); restoreErr != nil {
+					err = errors.Join(err, fmt.Errorf("restore gc identity: %w", restoreErr))
+				}
+			}
+		}
+	}()
+	for _, entry := range entries {
+		if _, marker := identity[entry.Name()]; marker {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(taskDir, entry.Name())); err != nil {
+			return err
+		}
+	}
+	for name := range identity {
+		if err := os.Remove(filepath.Join(taskDir, name)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	if err := os.Remove(taskDir); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 // linkedDirModes are the mode bits that mark a directory entry as a link to

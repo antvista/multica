@@ -1142,6 +1142,33 @@ func WriteGCMeta(envRoot string, meta GCMeta, logger *slog.Logger) error {
 	return os.WriteFile(filepath.Join(envRoot, gcMetaFile), data, 0o644)
 }
 
+// WriteGCIdentity records parent identity without a completion timestamp so a
+// cancelled or failed run remains reclaimable when its issue is deleted.
+// It never replaces existing metadata or marks the task completed.
+func WriteGCIdentity(envRoot string, meta GCMeta) error {
+	if envRoot == "" || meta.Kind == "" {
+		return nil
+	}
+	meta.CompletedAt = time.Time{}
+	data, err := json.Marshal(meta)
+	if err != nil {
+		return fmt.Errorf("marshal gc identity: %w", err)
+	}
+	file, err := os.OpenFile(filepath.Join(envRoot, gcMetaFile), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if os.IsExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, writeErr := file.Write(data)
+	closeErr := file.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	return closeErr
+}
+
 // ReadGCMeta reads GC metadata from a task directory root. Pre-v2 meta files
 // (no kind field) are normalized to GCKindIssue so the legacy issue path
 // keeps working without a migration.

@@ -477,6 +477,21 @@ make daemon
 The daemon authenticates using the CLI's stored token (`multica login`).
 It registers runtimes for all watched workspaces from the CLI config.
 
+With daemon GC enabled, deleting an issue (including batch deletion) wakes local
+cleanup after the server transaction commits. The daemon independently verifies
+that the issue is absent in the authorized workspace, then removes its owned task
+environments, including `workdir`, output and logs. Task completion, failure and
+cancellation still retain directories for continuation under existing retention
+settings; they do not immediately delete the issue or its environment.
+
+Active or reused environments stay protected until their last execution releases
+them. User-owned `local_directory` repositories and linked external directories
+are never removed; only the daemon's owned environment is reclaimed. A failed
+removal is logged and retried on later GC cycles. Reconnects wake reconciliation
+for deletion events missed while offline. Old servers and ambiguous permission
+404s retain the conservative orphan policy rather than authorizing immediate
+deletion. Both the API and daemon must be updated for deletion-driven cleanup.
+
 ## Full-Stack Isolated Testing
 
 Running the complete stack — backend, frontend and daemon — from source, with

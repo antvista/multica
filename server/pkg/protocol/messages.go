@@ -170,6 +170,15 @@ type RuntimeProfilesChangedPayload struct {
 	RuntimeProfileID string `json:"runtime_profile_id,omitempty"`
 }
 
+// EventDaemonIssueDeleted notifies workspace daemons after an issue is deleted.
+const EventDaemonIssueDeleted = "daemon:issue_deleted"
+
+// IssueDeletedPayload identifies a committed issue deletion within a workspace.
+type IssueDeletedPayload struct {
+	WorkspaceID string `json:"workspace_id"`
+	IssueID     string `json:"issue_id"`
+}
+
 // WorkspacesChangedPayload is an account-scoped hint that asks a daemon to
 // reconcile its workspace membership set. The server remains authoritative;
 // no workspace data is embedded in the event.

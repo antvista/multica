@@ -899,6 +899,7 @@ type IssueGCStatus struct {
 type IssueGCCheckResult struct {
 	ID        string    `json:"id"`
 	Found     bool      `json:"found"`
+	Deleted   bool      `json:"deleted,omitempty"`
 	Status    string    `json:"status,omitempty"`
 	Category  string    `json:"category,omitempty"`
 	UpdatedAt time.Time `json:"updated_at,omitempty"`

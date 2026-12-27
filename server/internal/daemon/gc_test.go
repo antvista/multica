@@ -56,7 +56,11 @@ func createTaskDir(t *testing.T, root, wsID, dirName string, meta *execenv.GCMet
 	if i := strings.LastIndex(dirName, "-"); i >= 0 && i+1 < len(dirName) {
 		taskID = dirName[i+1:]
 	}
-	owner, err := json.Marshal(execenv.EnvRootOwner{WorkspaceID: wsID, TaskID: taskID})
+	ownerWorkspaceID := wsID
+	if meta != nil && meta.WorkspaceID != "" {
+		ownerWorkspaceID = meta.WorkspaceID
+	}
+	owner, err := json.Marshal(execenv.EnvRootOwner{WorkspaceID: ownerWorkspaceID, TaskID: taskID})
 	if err != nil {
 		t.Fatal(err)
 	}

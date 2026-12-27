@@ -472,6 +472,22 @@ func (h *Hub) NotifyRuntimeProfilesChanged(workspaceID, profileID string) {
 	h.notifyRuntimeProfilesChanged(workspaceID, profileID, "")
 }
 
+// NotifyIssueDeleted tells workspace daemons that an issue deletion committed.
+func (h *Hub) NotifyIssueDeleted(workspaceID, issueID string) {
+	h.notifyIssueDeleted(workspaceID, issueID, "")
+}
+
+func (h *Hub) notifyIssueDeleted(workspaceID, issueID, eventID string) {
+	if h == nil || workspaceID == "" || issueID == "" {
+		return
+	}
+	data, err := issueDeletedFrame(workspaceID, issueID)
+	if err != nil {
+		return
+	}
+	h.notifyWorkspaceFrame(workspaceID, data, eventID)
+}
+
 // NotifyWorkspacesChanged asks every connected daemon authenticated as userID
 // to reconcile its workspace membership set.
 func (h *Hub) NotifyWorkspacesChanged(userID string) {
@@ -640,6 +656,19 @@ func (h *Hub) DeliverDaemonRuntime(scopeID string, frame []byte, eventID string)
 		} else if !deduped {
 			M.WakeupDeliveredMiss.Add(1)
 		}
+	case protocol.EventDaemonIssueDeleted:
+		var payload protocol.IssueDeletedPayload
+		if err := json.Unmarshal(msg.Payload, &payload); err != nil || payload.WorkspaceID == "" || payload.IssueID == "" || payload.WorkspaceID != scopeID {
+			slog.Debug("daemon websocket relay: invalid issue_deleted payload", "error", err, "scope_id", scopeID, "event_id", eventID)
+			M.WakeupDeliveredMiss.Add(1)
+			return
+		}
+		delivered, deduped := h.notifyWorkspaceFrame(scopeID, frame, eventID)
+		if delivered {
+			M.WakeupDeliveredHit.Add(1)
+		} else if !deduped {
+			M.WakeupDeliveredMiss.Add(1)
+		}
 	case protocol.EventDaemonRuntimeProfilesChanged:
 		var payload protocol.RuntimeProfilesChangedPayload
 		if err := json.Unmarshal(msg.Payload, &payload); err != nil || payload.WorkspaceID == "" {
@@ -792,6 +821,16 @@ func runtimeProfilesChangedFrame(workspaceID, profileID string) ([]byte, error) 
 		Payload: mustMarshalRaw(protocol.RuntimeProfilesChangedPayload{
 			WorkspaceID:      workspaceID,
 			RuntimeProfileID: profileID,
+		}),
+	})
+}
+
+func issueDeletedFrame(workspaceID, issueID string) ([]byte, error) {
+	return json.Marshal(protocol.Message{
+		Type: protocol.EventDaemonIssueDeleted,
+		Payload: mustMarshalRaw(protocol.IssueDeletedPayload{
+			WorkspaceID: workspaceID,
+			IssueID:     issueID,
 		}),
 	})
 }
