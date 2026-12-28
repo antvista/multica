@@ -14,7 +14,6 @@ import {
   completeOnboarding,
   ONBOARDING_STEP_ORDER,
   saveQuestionnaire,
-  useBootstrapMika,
   type OnboardingStep,
   type QuestionnaireAnswers,
 } from "@multica/core/onboarding";
@@ -28,7 +27,6 @@ import { StepRuntimeConnect } from "./steps/step-runtime-connect";
 import { StepPlatformFork } from "./steps/step-platform-fork";
 import { OnboardingLogoutButton } from "./components/onboarding-logout-button";
 import {
-  getMikaOnboarding,
   INSTALL_RUNTIME_ISSUE_BODY,
   INSTALL_RUNTIME_ISSUE_TITLE,
   pickContentLang,
@@ -91,25 +89,9 @@ function mergeQuestionnaire(
 }
 
 /**
- * Shell's onComplete contract carries the workspace plus an optional
- * destination. Runtime-connected onboarding opens the real Mika conversation
- * started by the final step; runtime-skipped onboarding opens the guide issue
- * it created; the Welcome skip lands on the workspace issue list.
- *
- * Three exit shapes feed onComplete:
- *   - Skip-existing (Welcome): completeOnboarding marks onboarded; navigate
- *     to the existing workspace's issue list.
- *   - Runtime-skipped (no runtime on Step 3): create one install-runtime guide
- *     issue assigned to the member, mark onboarding complete, and open that
- *     issue. Once a runtime appears, the Runtimes page offers the same Mika
- *     bootstrap used by the connected path.
- *   - Runtime-connected: create or repair the workspace's Mika on the selected
- *     runtime, start one hidden onboarding kickoff, mark onboarding complete,
- *     and open Mika's real chat. No fixed specialist team is created.
- *
- * Both workspace-provisioning exits finish their writes BEFORE
- * completeOnboarding: it refreshes the user, and the web shell unmounts this
- * flow and redirects as soon as `onboarded_at` is set.
+ * Connected runtimes complete onboarding without creating agents or chats.
+ * Skipping runtime setup creates a self-serve guide issue before completion,
+ * because refreshing the user may unmount the flow immediately.
  */
 interface OnboardingFlowProps {
   onComplete: (
@@ -166,7 +148,6 @@ export function OnboardingFlow({
   // Raised by whichever step has a request in flight; locks Back and the
   // rail. Only the workspace step sets it today.
   const [stepBusy, setStepBusy] = useState(false);
-  const bootstrapMika = useBootstrapMika(workspace?.id ?? "");
   // Keyed by workspace so retrying Skip after completeOnboarding failed reuses
   // the guide issue instead of creating a second one.
   const guideIssueRef = useRef<{ workspaceId: string; issueId: string } | null>(
@@ -256,45 +237,24 @@ export function OnboardingFlow({
     (ws: Workspace) => {
       setWorkspace(ws);
       // Deliberately NOT setCurrentWorkspace: that singleton is also written by
-      // the desktop tab system, which reclaims it whenever the new workspace
-      // has no tab group yet. Racing it sent the rest of this flow — Mika, the
-      // session, the kickoff — into the previously-active workspace. Every call
-      // from here on names its target workspace instead, and the switch happens
-      // once, on the navigation in onComplete.
+      // the desktop tab system. Requests name their target workspace explicitly;
+      // the workspace switch happens once, on navigation in onComplete.
       advanceFrom("workspace");
     },
     [advanceFrom],
   );
 
   const handleRuntimeNext = useCallback(
-    async (rt: AgentRuntime | null, model?: string) => {
+    async (rt: AgentRuntime | null) => {
       if (!workspace) return;
-      // A connected runtime provisions only Mika and immediately opens the
-      // real interactive onboarding conversation. Specialists are created
-      // later, only when the member's actual workflow justifies them.
       if (rt) {
-        const contentLang = pickContentLang(i18n.language);
         try {
-          // The earlier questionnaire saves are deliberately optimistic. Flush
-          // the latest snapshot here so the server-authored kickoff can read
-          // reliable role/use-case context instead of racing the last PATCH.
           await saveQuestionnaire(answers);
-          const result = await bootstrapMika.mutateAsync({
-            workspaceSlug: workspace.slug,
-            runtimeId: rt.id,
-            model,
-            ...getMikaOnboarding(contentLang),
-          });
           await completeOnboarding("full", workspace.id);
-          onComplete(workspace, {
-            kind: "chat",
-            sessionId: result.chatSession.id,
-          });
+          onComplete(workspace);
         } catch (err) {
           toast.error(
-            err instanceof Error
-              ? err.message
-              : t(($) => $.errors.mika_setup_failed),
+            err instanceof Error ? err.message : t(($) => $.errors.skip_failed),
           );
           throw err;
         }
@@ -350,7 +310,7 @@ export function OnboardingFlow({
       }
       onComplete(workspace, { kind: "issue", issueId });
     },
-    [answers, bootstrapMika, i18n.language, workspace, onComplete, t, user.id],
+    [answers, i18n.language, workspace, onComplete, t, user.id],
   );
 
   const handleBack = useCallback((from: OnboardingStep) => {
@@ -373,13 +333,8 @@ export function OnboardingFlow({
     setStep(prev);
   }, [isNewWorkspace, onCancel]);
 
-  // Once a workspace exists there is nothing left to cancel, so new-workspace
-  // mode drops the back affordance on the runtime step. Walking back would
-  // reach the workspace step, whose own back button means "leave" — and
-  // leaving there would strand a workspace with no runtime, no Mika, and no
-  // guidance. The remaining exits both end somewhere coherent: Skip runs the
-  // runtime-skipped path (create the guide issue and open it), and
-  // continuing provisions Mika.
+  // Once a workspace exists, new-workspace mode drops the back affordance:
+  // Skip opens the setup guide, and Continue opens the prepared workspace.
   // Log out lives at the foot of the progress rail rather than pinned to the
   // window corner: pinned put it outside the measure and above Back, which
   // read as a second header row.

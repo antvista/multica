@@ -34,7 +34,7 @@ vi.mock("@multica/core/paths", () => ({
 }));
 vi.mock("@multica/core/realtime", () => ({ useWSEvent: () => {} }));
 vi.mock("@multica/core/onboarding", () => ({
-  memberNeedsMikaSetup: () => false,
+  memberNeedsMikaSetup: () => true,
   useBootstrapMika: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }));
 vi.mock("../../navigation", () => ({
@@ -129,6 +129,13 @@ function renderPage({
 }
 
 describe("RuntimesPage", () => {
+  it.each([false, true])("does not offer a built-in Mika setup (desktop: %s)", (desktop) => {
+    renderPage({ desktop });
+
+    expect(screen.queryByRole("button", { name: /Mika/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mika/i)).not.toBeInTheDocument();
+  });
+
   it("aligns the main list to the full-width header gutter",()=>{
     renderPage();
     const header=screen.getByRole("banner");expect(header).toHaveClass("h-12","px-4");

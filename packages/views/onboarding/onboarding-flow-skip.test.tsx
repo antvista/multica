@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { ApiError } from "@multica/core/api";
 import { I18nProvider } from "@multica/core/i18n/react";
+import type { AgentRuntime } from "@multica/core/types";
 import enCommon from "../locales/en/common.json";
 import enOnboarding from "../locales/en/onboarding.json";
 import enWorkspace from "../locales/en/workspace.json";
@@ -16,13 +17,19 @@ const TEST_RESOURCES = {
   en: { common: enCommon, onboarding: enOnboarding, workspace: enWorkspace },
 };
 
-const { mockCreateIssue, mockCompleteOnboarding, mockToastError } = vi.hoisted(
-  () => ({
-    mockCreateIssue: vi.fn(),
-    mockCompleteOnboarding: vi.fn(),
-    mockToastError: vi.fn(),
-  }),
-);
+const {
+  mockCreateIssue,
+  mockCompleteOnboarding,
+  mockSaveQuestionnaire,
+  mockBootstrapMika,
+  mockToastError,
+} = vi.hoisted(() => ({
+  mockCreateIssue: vi.fn(),
+  mockCompleteOnboarding: vi.fn(),
+  mockSaveQuestionnaire: vi.fn(),
+  mockBootstrapMika: vi.fn(),
+  mockToastError: vi.fn(),
+}));
 
 vi.mock("sonner", () => ({ toast: { error: mockToastError } }));
 
@@ -60,7 +67,8 @@ vi.mock("@multica/core/onboarding", async () => {
   return {
     ...actual,
     completeOnboarding: (...args: unknown[]) => mockCompleteOnboarding(...args),
-    useBootstrapMika: () => ({ mutateAsync: vi.fn() }),
+    saveQuestionnaire: (...args: unknown[]) => mockSaveQuestionnaire(...args),
+    useBootstrapMika: () => ({ mutateAsync: mockBootstrapMika }),
   };
 });
 
@@ -78,11 +86,16 @@ vi.mock("./steps/step-runtime-connect", () => ({
   StepRuntimeConnect: ({
     onNext,
   }: {
-    onNext: (rt: null) => Promise<void>;
+    onNext: (rt: AgentRuntime | null) => Promise<void>;
   }) => (
-    <button type="button" onClick={() => void onNext(null)}>
-      skip runtime
-    </button>
+    <>
+      <button type="button" onClick={() => void onNext(null)}>
+        skip runtime
+      </button>
+      <button type="button" onClick={() => void onNext({ id: "rt-connected" } as AgentRuntime).catch(() => {})}>
+        continue with runtime
+      </button>
+    </>
   ),
 }));
 
@@ -114,7 +127,7 @@ function duplicateGuideConflict(body?: unknown) {
       issue: {
         id: "issue-existing",
         identifier: "NEW-1",
-        title: "Connect a runtime to start with Mika",
+        title: "Connect a runtime to run your agents",
       },
     },
   );
@@ -123,7 +136,47 @@ function duplicateGuideConflict(body?: unknown) {
 beforeEach(() => {
   mockCreateIssue.mockReset();
   mockCompleteOnboarding.mockReset();
+  mockSaveQuestionnaire.mockReset().mockResolvedValue(undefined);
+  mockBootstrapMika.mockReset();
   mockToastError.mockReset();
+});
+
+describe("OnboardingFlow — connected runtime", () => {
+  it("completes onboarding without creating Mika or an opening chat", async () => {
+    mockCompleteOnboarding.mockResolvedValue(undefined);
+    const { onComplete } = renderAtRuntimeStep();
+
+    fireEvent.click(screen.getByRole("button", { name: "continue with runtime" }));
+
+    await waitFor(() => expect(onComplete).toHaveBeenCalledWith(NEW_WORKSPACE));
+    expect(mockCompleteOnboarding).toHaveBeenCalledWith("full", "ws-new");
+    expect(mockSaveQuestionnaire).toHaveBeenCalledOnce();
+    expect(mockSaveQuestionnaire.mock.invocationCallOrder[0]).toBeLessThan(
+      mockCompleteOnboarding.mock.invocationCallOrder[0]!,
+    );
+    expect(mockBootstrapMika).not.toHaveBeenCalled();
+    expect(mockCreateIssue).not.toHaveBeenCalled();
+  });
+
+  it.each(["questionnaire", "completion"])("stays on the step and retries a failed %s write", async (stage) => {
+    mockCompleteOnboarding.mockResolvedValue(undefined);
+    const failingWrite = stage === "questionnaire"
+      ? mockSaveQuestionnaire
+      : mockCompleteOnboarding;
+    failingWrite.mockRejectedValueOnce(new Error("network down"));
+    const { onComplete } = renderAtRuntimeStep();
+    const next = screen.getByRole("button", { name: "continue with runtime" });
+
+    fireEvent.click(next);
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("network down"));
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(mockBootstrapMika).not.toHaveBeenCalled();
+    if (stage === "questionnaire") expect(mockCompleteOnboarding).not.toHaveBeenCalled();
+
+    fireEvent.click(next);
+    await waitFor(() => expect(onComplete).toHaveBeenCalledWith(NEW_WORKSPACE));
+    expect(mockBootstrapMika).not.toHaveBeenCalled();
+  });
 });
 
 describe("OnboardingFlow — skipping runtime setup", () => {
@@ -142,8 +195,11 @@ describe("OnboardingFlow — skipping runtime setup", () => {
     });
     const [body, workspaceSlug] = mockCreateIssue.mock.calls[0]!;
     expect(workspaceSlug).toBe("new-ws");
+    expect(body.description).not.toMatch(/Mika/i);
+    expect(body.description).toContain("New agent");
+    expect(mockBootstrapMika).not.toHaveBeenCalled();
     expect(body).toMatchObject({
-      title: "Connect a runtime to start with Mika",
+      title: "Connect a runtime to run your agents",
       status: "in_progress",
       assignee_type: "member",
       assignee_id: "u-1",

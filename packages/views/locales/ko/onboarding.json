@@ -9,7 +9,7 @@
       "label": "워크스페이스"
     },
     "runtime": {
-      "label": "Mika 소개"
+      "label": "런타임"
     }
   },
   "welcome": {
@@ -171,7 +171,7 @@
     "scanning_headline": "이 컴퓨터 연결 중...",
     "scanning_lede_prefix": "에이전트는 이미 사용하는 AI 코딩 도구를 통해 작업합니다. 예: ",
     "scanning_lede_suffix": " 등. 이 컴퓨터에 설치된 도구를 확인하는 중입니다.",
-    "found_headline": "Mika를 어디서 실행할까요?",
+    "found_headline": "런타임을 선택하세요.",
     "runtime_count_other": "에이전트 런타임 {{count}}개",
     "status_all_online": "모두 온라인",
     "status_none_online": "온라인 없음",
@@ -189,13 +189,13 @@
     "refresh": "새로고침",
     "refreshing": "새로고침 중...",
     "hint_selected": "선택됨: {{name}}",
-    "hint_pick": "Mika와 시작하려면 위에서 에이전트 런타임을 선택하세요.",
+    "hint_pick": "계속하려면 위에서 런타임을 선택하세요.",
     "hint_waiting": "첫 결과를 기다리는 중...",
-    "continue": "Mika와 시작"
+    "continue": "계속"
   },
   "step_platform": {
     "headline": "에이전트를 실행할 컴퓨터를 연결하세요.",
-    "lede": "컴퓨터를 연결해 Mika가 작업을 시작하게 하세요.",
+    "lede": "에이전트가 작업을 실행하려면 런타임에 연결해야 합니다.",
     "hint_default": "나중에 연결할 수 있습니다.",
     "download_title": "이 컴퓨터 사용",
     "download_subtitle": "데스크톱 앱을 설치해 이 컴퓨터를 연결하세요.",

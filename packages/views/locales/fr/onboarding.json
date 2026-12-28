@@ -9,7 +9,7 @@
       "label": "Espace de travail"
     },
     "runtime": {
-      "label": "Rencontrez Mika"
+      "label": "Runtime"
     }
   },
   "welcome": {
@@ -171,7 +171,7 @@
     "scanning_headline": "Connexion de cet ordinateur…",
     "scanning_lede_prefix": "Votre agent passe par un outil de codage IA que vous possédez déjà — comme ",
     "scanning_lede_suffix": ", et d'autres. Nous vérifions lesquels sont installés sur cet ordinateur.",
-    "found_headline": "Où Mika doit-il s'exécuter ?",
+    "found_headline": "Choisissez un runtime.",
     "runtime_count_one": "{{count}} runtime d'agent",
     "runtime_count_other": "{{count}} runtimes d'agent",
     "status_all_online": "tous en ligne",
@@ -190,13 +190,13 @@
     "refresh": "Actualiser",
     "refreshing": "Actualisation…",
     "hint_selected": "Sélectionné : {{name}}",
-    "hint_pick": "Choisissez un runtime d'agent ci-dessus pour commencer avec Mika.",
+    "hint_pick": "Choisissez un runtime ci-dessus pour continuer.",
     "hint_waiting": "En attente du premier résultat…",
-    "continue": "Commencer avec Mika"
+    "continue": "Continuer"
   },
   "step_platform": {
     "headline": "Connectez un ordinateur pour exécuter votre agent.",
-    "lede": "Connectez un ordinateur pour que Mika puisse travailler.",
+    "lede": "Les agents ont besoin d'un runtime connecté pour exécuter du travail.",
     "hint_default": "Vous pouvez vous connecter plus tard.",
     "download_title": "Utiliser cet ordinateur",
     "download_subtitle": "Installez Multica Desktop pour connecter cet ordinateur.",

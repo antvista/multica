@@ -20,10 +20,7 @@ import {
   StepFooter,
   StepHeading,
 } from "../components/step-shell";
-import {
-  MikaRuntimeChoice,
-  type MikaRuntimeSelection,
-} from "../../runtimes/components/mika-runtime-choice";
+import { CompactRuntimeRow } from "../../runtimes/components/compact-runtime-row";
 import { useRuntimePicker } from "../components/use-runtime-picker";
 import { useT } from "../../i18n";
 
@@ -67,7 +64,7 @@ export function StepPlatformFork({
    *  the workspace being set up rather than whichever one the app is currently
    *  showing. */
   wsSlug?: string;
-  onNext: (runtime: AgentRuntime | null, model?: string) => void | Promise<void>;
+  onNext: (runtime: AgentRuntime | null) => void | Promise<void>;
   /** Platform-specific CLI install card, rendered inside the CLI dialog. */
   cliInstructions?: ReactNode;
 }) {
@@ -76,7 +73,6 @@ export function StepPlatformFork({
   const [dialog, setDialog] = useState<DialogState>(null);
   const [connecting, setConnecting] = useState(false);
   const [skipping, setSkipping] = useState(false);
-  const [model, setModel] = useState("");
 
   const picker = useRuntimePicker(wsId, wsSlug);
 
@@ -97,7 +93,7 @@ export function StepPlatformFork({
     if (!picker.selected || connecting) return;
     setConnecting(true);
     try {
-      await onNext(picker.selected, model || undefined);
+      await onNext(picker.selected);
       setDialog(null);
     } finally {
       setConnecting(false);
@@ -164,17 +160,11 @@ export function StepPlatformFork({
 
     <CliInstallDialog
       open={dialog === "cli"}
-      workspaceSlug={wsSlug}
       onClose={() => setDialog(null)}
       onConnect={handleCliConnect}
       runtimes={picker.runtimes}
-      choice={{ runtimeId: picker.selectedId ?? "", model }}
-      onChoiceChange={(next) => {
-        if (next.runtimeId !== picker.selectedId) {
-          picker.setSelectedId(next.runtimeId);
-        }
-        setModel(next.model);
-      }}
+      selectedRuntimeId={picker.selectedId}
+      onSelectRuntime={picker.setSelectedId}
       hasRuntimes={picker.hasRuntimes}
       canConnect={picker.selected !== null}
       selectedName={
@@ -281,12 +271,11 @@ function ForkAlt({
  */
 function CliInstallDialog({
   open,
-  workspaceSlug,
   onClose,
   onConnect,
   runtimes,
-  choice,
-  onChoiceChange,
+  selectedRuntimeId,
+  onSelectRuntime,
   hasRuntimes,
   canConnect,
   selectedName,
@@ -294,12 +283,11 @@ function CliInstallDialog({
   cliInstructions,
 }: {
   open: boolean;
-  workspaceSlug?: string;
   onClose: () => void;
   onConnect: () => void | Promise<void>;
   runtimes: AgentRuntime[];
-  choice: MikaRuntimeSelection;
-  onChoiceChange: (next: MikaRuntimeSelection) => void;
+  selectedRuntimeId: string | null;
+  onSelectRuntime: (id: string) => void;
   hasRuntimes: boolean;
   canConnect: boolean;
   selectedName: string | null;
@@ -328,14 +316,17 @@ function CliInstallDialog({
               {/* Cap the runtime list at ~4 rows visible, scroll the rest.
                   Keeps the commands above always reachable even when
                   a user has many machines registered. */}
-              <MikaRuntimeChoice
-                layout="list"
-                runtimes={runtimes}
-                workspaceSlug={workspaceSlug}
-                value={choice}
-                onChange={onChoiceChange}
-                disabled={connecting}
-              />
+              <div className="flex max-h-[240px] flex-col gap-2 overflow-y-auto">
+                {runtimes.map((runtime) => (
+                  <CompactRuntimeRow
+                    key={runtime.id}
+                    runtime={runtime}
+                    selected={runtime.id === selectedRuntimeId}
+                    onSelect={() => onSelectRuntime(runtime.id)}
+                    disabled={connecting}
+                  />
+                ))}
+              </div>
             </>
           ) : (
             <CliWaitingStatus dialogOpen={open} />

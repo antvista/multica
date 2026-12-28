@@ -1,17 +1,20 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AgentRuntime } from "@multica/core/types";
 import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../../locales/en/common.json";
 import enOnboarding from "../../locales/en/onboarding.json";
+import enAgents from "../../locales/en/agents.json";
 
-const TEST_RESOURCES = { en: { common: enCommon, onboarding: enOnboarding } };
+const TEST_RESOURCES = { en: { common: enCommon, onboarding: enOnboarding, agents: enAgents } };
 
 // Drive the runtime picker via a hoisted mock so the step renders without a
 // live daemon. (The onboarding_runtime_detected PostHog event this file used
 // to cover was removed in MUL-4127.)
 const mocks = vi.hoisted(() => ({
+  initiateListModels: vi.fn(),
+  useRuntimePicker: vi.fn(),
   pickerState: {
     runtimes: [] as AgentRuntime[],
     selected: null as AgentRuntime | null,
@@ -21,8 +24,12 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("@multica/core/api", () => ({
+  api: { initiateListModels: mocks.initiateListModels },
+}));
+
 vi.mock("../components/use-runtime-picker", () => ({
-  useRuntimePicker: () => mocks.pickerState,
+  useRuntimePicker: mocks.useRuntimePicker,
 }));
 
 import { StepRuntimeConnect } from "./step-runtime-connect";
@@ -37,7 +44,9 @@ function makeRuntime(overrides: Partial<AgentRuntime> = {}): AgentRuntime {
   } as AgentRuntime;
 }
 
-function renderStep(props: { runtimesPending?: boolean } = {}) {
+function renderStep(
+  props: Partial<React.ComponentProps<typeof StepRuntimeConnect>> = {},
+) {
   const onNext = vi.fn();
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -48,7 +57,7 @@ function renderStep(props: { runtimesPending?: boolean } = {}) {
         <StepRuntimeConnect
           wsId="ws_test"
           onNext={onNext}
-          runtimesPending={props.runtimesPending}
+          {...props}
         />
       </I18nProvider>
     </QueryClientProvider>,
@@ -58,6 +67,9 @@ function renderStep(props: { runtimesPending?: boolean } = {}) {
 
 describe("StepRuntimeConnect", () => {
   beforeEach(() => {
+    mocks.useRuntimePicker.mockReset().mockReturnValue(mocks.pickerState);
+    mocks.initiateListModels.mockClear();
+    mocks.pickerState.setSelectedId.mockClear();
     mocks.pickerState.runtimes = [];
     mocks.pickerState.selected = null;
     mocks.pickerState.selectedId = null;
@@ -69,11 +81,12 @@ describe("StepRuntimeConnect", () => {
     vi.useRealTimers();
   });
 
-  it("does not render a permanently-disabled Mika action while scanning", () => {
+  it("does not render a permanently-disabled Continue action while scanning", () => {
     renderStep();
     expect(
-      screen.queryByRole("button", { name: /start with mika/i }),
+      screen.queryByRole("button", { name: /^continue$/i }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mika/i)).not.toBeInTheDocument();
   });
 
   it("flips to the empty state after the idle timeout when no pending signal is given", () => {
@@ -121,10 +134,36 @@ describe("StepRuntimeConnect", () => {
     expect(
       screen.queryByText(/no agent runtime found/i),
     ).not.toBeInTheDocument();
-    // Starting with Mika is actionable in the found phase.
     expect(
-      screen.getByRole("button", { name: /start with mika/i }),
-    ).toBeInTheDocument();
+      screen.getByRole("button", { name: /^continue$/i }),
+    ).toBeEnabled();
+    expect(screen.queryByText(/Mika/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^model$/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(mocks.initiateListModels).not.toHaveBeenCalled();
+  });
+
+  it("continues with only the selected runtime in the target workspace", async () => {
+    const runtime = makeRuntime();
+    mocks.pickerState.runtimes = [runtime];
+    mocks.pickerState.selected = runtime;
+    mocks.pickerState.selectedId = runtime.id;
+    mocks.pickerState.hasRuntimes = true;
+    const { onNext } = renderStep({ wsSlug: "setup-workspace" });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+    });
+
+    expect(mocks.useRuntimePicker).toHaveBeenCalledWith("ws_test", "setup-workspace");
+    expect(onNext).toHaveBeenCalledExactlyOnceWith(runtime);
+    expect(mocks.initiateListModels).not.toHaveBeenCalled();
+  });
+
+  it("disables Continue until a runtime is selected", () => {
+    mocks.pickerState.runtimes = [makeRuntime()];
+    renderStep();
+    expect(screen.getByRole("button", { name: /^continue$/i })).toBeDisabled();
   });
 
   it("shows a single Skip affordance in the empty state (no duplicate footer button)", () => {

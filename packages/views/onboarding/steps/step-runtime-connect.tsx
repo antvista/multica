@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState  } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
@@ -14,12 +14,9 @@ import {
   runtimeDisplayLabel,
 } from "@multica/core/runtimes";
 import type { AgentRuntime } from "@multica/core/types";
-import { MikaIntro } from "../components/mika-intro";
-import {
-  StepFooter,
-} from "../components/step-shell";
+import { StepFooter } from "../components/step-shell";
 import { useRuntimePicker } from "../components/use-runtime-picker";
-import { MikaRuntimeChoice } from "../../runtimes/components/mika-runtime-choice";
+import { RuntimePicker } from "../../agents/components/runtime-picker";
 import { useT } from "../../i18n";
 
 /**
@@ -50,7 +47,7 @@ export function StepRuntimeConnect({
    *  the workspace being set up rather than whichever one the app is currently
    *  showing. */
   wsSlug?: string;
-  onNext: (runtime: AgentRuntime | null, model?: string) => void | Promise<void>;
+  onNext: (runtime: AgentRuntime | null) => void | Promise<void>;
   /** Runtime picker labels rows by owner; injected for the same reason. */
   currentUserId?: string | null;
   /** Platform-level rescan hook. Desktop wires this to restart the
@@ -71,7 +68,6 @@ export function StepRuntimeConnect({
   return (
     <FancyView
       wsId={wsId}
-      workspaceSlug={wsSlug}
       runtimes={runtimes}
       selected={selected}
       selectedId={selectedId}
@@ -99,7 +95,6 @@ const EMPTY_HARD_TIMEOUT_MS = 20000;
 
 function FancyView({
   wsId,
-  workspaceSlug,
   runtimes,
   selected,
   selectedId,
@@ -110,12 +105,11 @@ function FancyView({
   currentUserId,
 }: {
   wsId: string;
-  workspaceSlug?: string;
   runtimes: AgentRuntime[];
   selected: AgentRuntime | null;
   selectedId: string | null;
   setSelectedId: (id: string) => void;
-  onNext: (runtime: AgentRuntime | null, model?: string) => void | Promise<void>;
+  onNext: (runtime: AgentRuntime | null) => void | Promise<void>;
   onRefresh?: () => void | Promise<void>;
   runtimesPending?: boolean;
   /** Runtime picker labels rows by owner; injected so this step does not read
@@ -169,7 +163,6 @@ function FancyView({
 
   const [submitting, setSubmitting] = useState(false);
   const [skipping, setSkipping] = useState(false);
-  const [model, setModel] = useState("");
   const [refreshing, setRefreshing] = useState(false);
 
   // Refresh triggers a re-scan: restart the daemon (if the platform
@@ -203,13 +196,12 @@ function FancyView({
       setSkipping(false);
     }
   };
-  // Starting with Mika only makes sense when a runtime is selected.
   const canContinue = phase === "found" && selected !== null;
   const handleContinue = async () => {
     if (!canContinue || submitting) return;
     setSubmitting(true);
     try {
-      await onNext(selected, model);
+      await onNext(selected);
     } finally {
       setSubmitting(false);
     }
@@ -236,20 +228,16 @@ function FancyView({
         key={phase}
         className="animate-onboarding-enter flex flex-col gap-8 pt-2 sm:pt-6"
       >
-        <MikaIntro />
-
         {phase === "scanning" && <ScanningView />}
         {phase === "found" && (
           <FoundView
             runtimes={runtimes}
-            workspaceSlug={workspaceSlug}
             selectedId={selectedId}
             onSelect={setSelectedId}
             onlineCount={onlineCount}
             onRefresh={handleRefresh}
             refreshing={refreshing}
-            model={model}
-            onModelChange={setModel}
+            disabled={submitting}
             currentUserId={currentUserId ?? null}
           />
         )}
@@ -329,25 +317,21 @@ function ScanningView() {
 
 function FoundView({
   runtimes,
-  workspaceSlug,
   selectedId,
   onSelect,
   onlineCount,
   onRefresh,
   refreshing,
-  model,
-  onModelChange,
+  disabled,
   currentUserId,
 }: {
   runtimes: AgentRuntime[];
-  workspaceSlug?: string;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onlineCount: number;
   onRefresh: () => void;
   refreshing: boolean;
-  model: string;
-  onModelChange: (value: string) => void;
+  disabled: boolean;
   currentUserId: string | null;
 }) {
   const { t } = useT("onboarding");
@@ -390,15 +374,14 @@ function FoundView({
       </div>
 
       <div className="mt-6 flex flex-col gap-4">
-        <MikaRuntimeChoice
+        <RuntimePicker
           runtimes={runtimes}
-          workspaceSlug={workspaceSlug}
+          members={[]}
           currentUserId={currentUserId}
-          value={{ runtimeId: selectedId ?? "", model }}
-          onChange={(next) => {
-            if (next.runtimeId !== selectedId) onSelect(next.runtimeId);
-            if (next.model !== model) onModelChange(next.model);
-          }}
+          selectedRuntimeId={selectedId ?? ""}
+          onSelect={onSelect}
+          disabled={disabled}
+          autoSelect={false}
         />
       </div>
     </div>

@@ -9,7 +9,7 @@
       "label": "Workspace"
     },
     "runtime": {
-      "label": "Meet Mika"
+      "label": "Runtime"
     }
   },
   "welcome": {
@@ -171,7 +171,7 @@
     "scanning_headline": "Connecting this computer…",
     "scanning_lede_prefix": "Your agent works through an AI coding tool you already have — like ",
     "scanning_lede_suffix": ", and others. We're checking this computer for ones you've installed.",
-    "found_headline": "Where should Mika run?",
+    "found_headline": "Choose a runtime.",
     "runtime_count_one": "{{count}} agent runtime",
     "runtime_count_other": "{{count}} agent runtimes",
     "status_all_online": "all online",
@@ -190,13 +190,13 @@
     "refresh": "Refresh",
     "refreshing": "Refreshing…",
     "hint_selected": "Selected: {{name}}",
-    "hint_pick": "Pick an agent runtime above to start with Mika.",
+    "hint_pick": "Choose a runtime above to continue.",
     "hint_waiting": "Waiting for the first result…",
-    "continue": "Start with Mika"
+    "continue": "Continue"
   },
   "step_platform": {
     "headline": "Connect a computer to run your agent.",
-    "lede": "Connect a computer so Mika can start working.",
+    "lede": "Agents need a connected runtime before they can execute work.",
     "hint_default": "You can connect later.",
     "download_title": "Use this computer",
     "download_subtitle": "Install Desktop to connect this computer.",

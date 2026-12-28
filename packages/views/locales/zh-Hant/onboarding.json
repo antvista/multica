@@ -9,7 +9,7 @@
       "label": "工作區"
     },
     "runtime": {
-      "label": "認識 Mika"
+      "label": "執行時"
     }
   },
   "welcome": {
@@ -171,7 +171,7 @@
     "scanning_headline": "正在連線這臺電腦...",
     "scanning_lede_prefix": "你的智慧體藉助本機已安裝的 AI 程式設計工具執行，例如 ",
     "scanning_lede_suffix": " 等。我們正在檢測這臺電腦上裝了哪些。",
-    "found_headline": "讓 Mika 在哪臺電腦上執行？",
+    "found_headline": "選擇執行時。",
     "runtime_count_other": "{{count}} 個智慧體執行時",
     "status_all_online": "全部線上",
     "status_none_online": "全部離線",
@@ -189,13 +189,13 @@
     "refresh": "重新整理",
     "refreshing": "正在重新整理...",
     "hint_selected": "已選擇：{{name}}",
-    "hint_pick": "在上方選擇一個智慧體執行時，就可以開始使用 Mika。",
+    "hint_pick": "在上方選擇執行時以繼續。",
     "hint_waiting": "等待第一個結果...",
-    "continue": "開始使用 Mika"
+    "continue": "繼續"
   },
   "step_platform": {
     "headline": "連線一臺電腦來執行你的智慧體。",
-    "lede": "連線一臺電腦，讓 Mika 開始工作。",
+    "lede": "智慧體需要連線執行時才能執行工作。",
     "hint_default": "可稍後連線。",
     "download_title": "使用這臺電腦",
     "download_subtitle": "安裝桌面端，連線這臺電腦。",

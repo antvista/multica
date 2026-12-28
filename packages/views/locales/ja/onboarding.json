@@ -9,7 +9,7 @@
       "label": "ワークスペース"
     },
     "runtime": {
-      "label": "Mika を知る"
+      "label": "ランタイム"
     }
   },
   "welcome": {
@@ -171,7 +171,7 @@
     "scanning_headline": "このコンピュータを接続中…",
     "scanning_lede_prefix": "エージェントは、あなたがすでに持っている AI コーディングツールを通じて作業します — たとえば ",
     "scanning_lede_suffix": " など。このコンピュータにインストール済みのものを確認しています。",
-    "found_headline": "Mika はどこで動かしますか？",
+    "found_headline": "ランタイムを選びましょう。",
     "runtime_count_other": "エージェントランタイム {{count}} 個",
     "status_all_online": "すべてオンライン",
     "status_none_online": "オンラインなし",
@@ -189,13 +189,13 @@
     "refresh": "更新",
     "refreshing": "更新中…",
     "hint_selected": "選択中: {{name}}",
-    "hint_pick": "Mika と始めるには、上でエージェントランタイムを選んでください。",
+    "hint_pick": "続けるには、上でランタイムを選んでください。",
     "hint_waiting": "最初の結果を待っています…",
-    "continue": "Mika と始める"
+    "continue": "続ける"
   },
   "step_platform": {
     "headline": "エージェントを実行するコンピュータを接続しましょう。",
-    "lede": "コンピュータに接続して Mika を使い始めましょう。",
+    "lede": "エージェントが作業を実行するには、ランタイムへの接続が必要です。",
     "hint_default": "後から接続できます。",
     "download_title": "このコンピュータを使う",
     "download_subtitle": "デスクトップ版をインストールして、このコンピュータを接続します。",

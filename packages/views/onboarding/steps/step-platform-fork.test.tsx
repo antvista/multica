@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AgentRuntime } from "@multica/core/types";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -7,11 +7,13 @@ import { I18nProvider } from "@multica/core/i18n/react";
 import { configStore } from "@multica/core/config";
 import enCommon from "../../locales/en/common.json";
 import enOnboarding from "../../locales/en/onboarding.json";
+import enAgents from "../../locales/en/agents.json";
 
-const TEST_RESOURCES = { en: { common: enCommon, onboarding: enOnboarding } };
+const TEST_RESOURCES = { en: { common: enCommon, onboarding: enOnboarding, agents: enAgents } };
 
 const mocks = vi.hoisted(() => ({
-  initiateListModels: vi.fn().mockRejectedValue(new Error("Discovery unavailable")),
+  initiateListModels: vi.fn(),
+  useRuntimePicker: vi.fn(),
   pickerState: {
     runtimes: [] as AgentRuntime[],
     selected: null as AgentRuntime | null,
@@ -28,7 +30,7 @@ vi.mock("@multica/core/api", () => ({
 // Swap out the runtime picker so tests can drive runtimes / selection
 // without a real TanStack Query + WS stack.
 vi.mock("../components/use-runtime-picker", () => ({
-  useRuntimePicker: () => mocks.pickerState,
+  useRuntimePicker: mocks.useRuntimePicker,
 }));
 
 import { StepPlatformFork } from "./step-platform-fork";
@@ -56,8 +58,6 @@ function renderFork(
   overrides: Partial<React.ComponentProps<typeof StepPlatformFork>> = {},
 ) {
   const onNext = vi.fn();
-  // The CLI dialog now renders the shared runtime+model chooser, and the model
-  // dropdown queries the runtime's model list.
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -90,6 +90,7 @@ describe("StepPlatformFork", () => {
     resetPicker();
     vi.restoreAllMocks();
     mocks.initiateListModels.mockClear();
+    mocks.useRuntimePicker.mockReset().mockReturnValue(mocks.pickerState);
   });
 
   afterEach(() => {
@@ -206,9 +207,8 @@ describe("StepPlatformFork", () => {
     expect(
       within(dialog).getByText(/waiting for your computer/i),
     ).toBeInTheDocument();
-    // Starting with Mika stays disabled while no runtime is selected.
     expect(
-      within(dialog).getByRole("button", { name: /start with mika/i }),
+      within(dialog).getByRole("button", { name: /^continue$/i }),
     ).toBeDisabled();
   });
 
@@ -232,25 +232,28 @@ describe("StepPlatformFork", () => {
     ).toBeInTheDocument();
 
     const connect = within(dialog).getByRole("button", {
-      name: /start with mika/i,
+      name: /^continue$/i,
     });
     expect(connect).toBeEnabled();
     await user.click(connect);
     expect(onNext).toHaveBeenCalledTimes(1);
-    // The web CLI path now carries a model alongside the runtime, like the
-    // desktop step does. Nothing was picked here, so it stays undefined and
-    // the runtime's own default applies.
-    expect(onNext).toHaveBeenCalledWith(rt, undefined);
+    expect(onNext).toHaveBeenCalledWith(rt);
   });
 
-  it("discovers models in the workspace being set up", async () => {
+  it("queries the target workspace without showing Mika or discovering models", async () => {
     const runtime = makeRuntime();
     resetPicker({ runtimes: [runtime], selected: runtime, selectedId: runtime.id, hasRuntimes: true });
     renderFork({ wsSlug: "setup-workspace" });
 
     await userEvent.click(screen.getByRole("button", { name: /show steps/i }));
 
-    await waitFor(() => expect(mocks.initiateListModels).toHaveBeenCalledWith(runtime.id, { workspaceSlug: "setup-workspace" }));
+    const dialog = screen.getByRole("dialog");
+    expect(mocks.useRuntimePicker).toHaveBeenCalledWith("ws_test", "setup-workspace");
+    expect(within(dialog).queryByText(/Mika/i)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/^model$/i)).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(mocks.initiateListModels).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole("button", { name: /claude code.*claude.*online/i })).toHaveAttribute("aria-pressed", "true");
   });
 
 });
