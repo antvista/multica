@@ -1849,5 +1849,36 @@
   },
   "hover_card": {
     "created_updated": "created {{created}} · updated {{updated}}"
+  },
+  "gitlab_merge": {
+    "agent_permission": "This merge is covered by the agent’s persistent permission. GitLab rules still apply.",
+    "title": "GitLab merge request",
+    "description": "Review the current revision before merging or authorizing an agent.",
+    "view_merge": "View / merge",
+    "loading": "Fetching current GitLab status…",
+    "refresh": "Refresh",
+    "branches": "Branches",
+    "sha": "MR SHA",
+    "status": "Merge status",
+    "pipeline": "Pipeline",
+    "no_pipeline": "No pipeline",
+    "unavailable": "Merge unavailable: check the status above and your GitLab permissions.",
+    "draft": "This merge request is a draft.",
+    "conflicts": "Resolve merge conflicts first.",
+    "discussions": "Resolve blocking discussions first.",
+    "squash": "Squash commits",
+    "remove_source_branch": "Delete source branch",
+    "authorized": "Authorized: {{agent}} · expires {{expires}}",
+    "authorization_options": "Squash: {{squash}} · Delete source branch: {{remove}}",
+    "revoke": "Revoke authorization",
+    "agent": "Agent",
+    "select_agent": "Select an agent",
+    "authorization_hint": "Authorization lasts one hour and applies only to this MR, SHA, target branch, agent and options. It does not merge immediately.",
+    "authorize": "Authorize agent",
+    "cancel": "Cancel",
+    "merge": "Merge",
+    "confirm": "Confirm SHA {{sha}} · squash: {{squash}} · delete source branch: {{remove}}.",
+    "confirm_action": "Confirm",
+    "link_action": "Link GitLab merge request"
   }
 }

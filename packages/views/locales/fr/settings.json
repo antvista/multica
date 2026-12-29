@@ -159,7 +159,13 @@
     "toast_saved": "Modifications enregistrées"
   },
   "preferences": {
-    "palette": {"title":"Palette","aurora":"Bleu obsidienne","nebula":"Violet brume","jade":"Jade océan","hint":"Enregistrée sur cet appareil, indépendamment du mode clair ou sombre."},
+    "palette": {
+      "title": "Palette",
+      "aurora": "Bleu obsidienne",
+      "nebula": "Violet brume",
+      "jade": "Jade océan",
+      "hint": "Enregistrée sur cet appareil, indépendamment du mode clair ou sombre."
+    },
     "theme": {
       "title": "Thème",
       "light": "Clair",
@@ -872,7 +878,15 @@
     "hosts_hint": "GitLab, Gitea ou Forgejo.",
     "connect_another": "Connecter une autre instance",
     "connection_actions": "Actions pour {{url}}",
-    "webhook_done": "C'est enregistré"
+    "webhook_done": "C'est enregistré",
+    "test_connection": "Tester la connexion",
+    "test_success": "Connexion vérifiée",
+    "test_failed": "Échec du test de connexion",
+    "update_token": "Mettre à jour le jeton",
+    "update_token_hint": "La mise à jour du jeton ne change pas le secret webhook.",
+    "token_updated": "Jeton mis à jour",
+    "token_update_failed": "Impossible de mettre à jour le jeton",
+    "gitlab_token_hint": "Utilisez un jeton avec la portée api. Les actions API GitLab ne nécessitent pas de webhook."
   },
   "lark": {
     "section_title": "Lark",

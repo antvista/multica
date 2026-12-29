@@ -157,7 +157,13 @@
     "toast_saved": "変更を保存しました"
   },
   "preferences": {
-    "palette": {"title":"カラーパレット","aurora":"オブシディアンブルー","nebula":"ミストバイオレット","jade":"オーシャンジェイド","hint":"ライト・ダークモードとは独立して、この端末に保存されます。"},
+    "palette": {
+      "title": "カラーパレット",
+      "aurora": "オブシディアンブルー",
+      "nebula": "ミストバイオレット",
+      "jade": "オーシャンジェイド",
+      "hint": "ライト・ダークモードとは独立して、この端末に保存されます。"
+    },
     "theme": {
       "title": "テーマ",
       "light": "ライト",
@@ -867,7 +873,15 @@
     "hosts_hint": "GitLab、Gitea、Forgejo に対応しています。",
     "connect_another": "さらに接続",
     "connection_actions": "{{url}} の操作",
-    "webhook_done": "保存しました"
+    "webhook_done": "保存しました",
+    "test_connection": "接続をテスト",
+    "test_success": "接続を確認しました",
+    "test_failed": "接続テストに失敗しました",
+    "update_token": "アクセストークンを更新",
+    "update_token_hint": "アクセストークンを更新しても webhook シークレットは変わりません。",
+    "token_updated": "アクセストークンを更新しました",
+    "token_update_failed": "アクセストークンを更新できませんでした",
+    "gitlab_token_hint": "api スコープのトークンが必要です。GitLab API の操作に webhook は不要です。"
   },
   "lark": {
     "section_title": "Lark",

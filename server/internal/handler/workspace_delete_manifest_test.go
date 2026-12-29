@@ -22,6 +22,8 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"cloud_agent_connection":             workspaceDelete,
 	"activity_log":                       workspaceDelete,
 	"agent":                              workspaceDelete,
+	"agent_gitlab_merge_permission":      workspaceDelete,
+	"vcs_merge_authorization":            workspaceDelete,
 	"agent_builder_draft":                workspaceDelete,
 	"squad_construction_receipt":         workspaceDelete,
 	"agent_invocation_target":            workspaceDelete,

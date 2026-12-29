@@ -4,9 +4,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -203,35 +200,18 @@ func normalizeGitLabPipelineState(s string) string {
 }
 
 func (gitlabProvider) ValidateToken(ctx context.Context, instanceURL, token string) (Account, error) {
-	endpoint := NormalizeInstanceURL(instanceURL) + "/api/v4/user"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return Account{}, fmt.Errorf("gitlab: build request: %w", err)
-	}
-	req.Header.Set("PRIVATE-TOKEN", token)
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return Account{}, fmt.Errorf("gitlab: request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return Account{}, ErrUnauthorized
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return Account{}, fmt.Errorf("gitlab: GET /user: status %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
-	}
 	var u struct {
 		Username string `json:"username"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&u); err != nil {
-		return Account{}, fmt.Errorf("gitlab: decode user: %w", err)
+	if err := gitLabAPIRequest(ctx, http.MethodGet, instanceURL, token, "/user", nil, &u); err != nil {
+		if apiErr, ok := err.(*GitLabAPIError); ok &&
+			(apiErr.StatusCode == http.StatusUnauthorized || apiErr.StatusCode == http.StatusForbidden) {
+			return Account{}, ErrUnauthorized
+		}
+		return Account{}, err
 	}
 	if u.Username == "" {
-		return Account{}, errors.New("gitlab: user response missing username")
+		return Account{}, &GitLabAPIError{Code: "invalid_response"}
 	}
 	return Account{Login: u.Username}, nil
 }

@@ -7,6 +7,8 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CircleSlash, MoreHorizontal, Plus, RotateCcw, Settings } from "@multica/ui/icons";
 import { ApiError } from "@multica/core/api";
+import { useWorkspaceId } from "@multica/core/hooks";
+import { useLinkGitLabMergeRequest, vcsConnectionsOptions } from "@multica/core/vcs";
 import {
   issuePullRequestsOptions,
   useGitHubSettings,
@@ -48,20 +50,24 @@ export function PullRequestsSection({
 }) {
   const { t } = useT("issues");
   const { data, isLoading, isError } = useQuery(issuePullRequestsOptions(issueId));
+  const wsId = useWorkspaceId();
+  const vcs = useQuery(vcsConnectionsOptions(wsId));
+  const gitlabSupported = vcs.data?.configured === true && vcs.data?.available !== false && vcs.data.connections.some((c) => c.provider === "gitlab");
   // Older backends have no link / auto-complete endpoints; keep the header
   // actions hidden until the server says it supports them.
   const supported = !!data?.auto_complete;
   const count = data?.pull_requests.length ?? 0;
 
-  if (!isLoading && !isError && count === 0 && !supported) return null;
+  if (!isLoading && !isError && count === 0 && !supported && !gitlabSupported) return null;
 
   return (
     <div>
       <IssueSidebarSectionHeader
         title={t(($) => $.detail.section_pull_requests)} open={open} onOpenChange={onOpenChange} count={count} collapsible={count > 0 || isLoading || isError}
-        actions={supported ? <>
-          <LinkPullRequestPopover issueId={issueId} identifier={identifier} onLinked={() => onOpenChange(true)} />
-          <AutoCompleteMenu issueId={issueId} disabled={data?.auto_complete?.issue_disabled ?? false} workspaceEnabled={data?.auto_complete?.workspace_enabled ?? true} />
+        actions={supported || gitlabSupported ? <>
+          {supported ? <LinkPullRequestPopover issueId={issueId} identifier={identifier} onLinked={() => onOpenChange(true)} /> : null}
+          {gitlabSupported ? <LinkPullRequestPopover gitlab issueId={issueId} identifier={identifier} onLinked={() => onOpenChange(true)} /> : null}
+          {supported ? <AutoCompleteMenu issueId={issueId} disabled={data?.auto_complete?.issue_disabled ?? false} workspaceEnabled={data?.auto_complete?.workspace_enabled ?? true} /> : null}
         </> : undefined}
       />
       {open && (count > 0 || isLoading || isError) && (
@@ -77,7 +83,9 @@ function LinkPullRequestPopover({
   issueId,
   identifier,
   onLinked,
+  gitlab = false,
 }: {
+  gitlab?: boolean;
   issueId: string;
   identifier: string;
   onLinked: () => void;
@@ -86,8 +94,11 @@ function LinkPullRequestPopover({
   const { autoLinkPRs } = useGitHubSettings();
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
-  const link = useLinkIssuePullRequest(issueId);
-  const error = link.error
+  const genericLink = useLinkIssuePullRequest(issueId);
+  const gitlabLink = useLinkGitLabMergeRequest(useWorkspaceId(), issueId);
+  const link = gitlab ? gitlabLink : genericLink;
+  const label = gitlab ? t(($) => $.gitlab_merge.link_action) : t(($) => $.pr_automation.link_action);
+  const error = gitlab && link.error ? link.error.message : link.error
     ? link.error instanceof ApiError && link.error.status === 404
       ? t(($) => $.pr_automation.link_not_found)
       : t(($) => $.pr_automation.link_failed)
@@ -106,7 +117,7 @@ function LinkPullRequestPopover({
     >
       <PopoverTrigger
         render={
-          <IconButton variant="ghost" size="icon-xs" label={t(($) => $.pr_automation.link_action)}>
+          <IconButton variant="ghost" size="icon-xs" label={label}>
             <Plus />
           </IconButton>
         }
@@ -118,23 +129,16 @@ function LinkPullRequestPopover({
             e.preventDefault();
             const value = url.trim();
             if (!value || link.isPending) return;
-            link.mutate(
-              { url: value },
-              {
-                onSuccess: () => {
-                  setOpen(false);
-                  setUrl("");
-                  onLinked();
-                },
-              },
-            );
+            const onSuccess = () => { setOpen(false); setUrl(""); onLinked(); };
+            if (gitlab) gitlabLink.mutate(value, { onSuccess });
+            else genericLink.mutate({ url: value }, { onSuccess });
           }}
         >
-          <label htmlFor={`link-pr-${issueId}`} className="text-caption font-medium">
-            {t(($) => $.pr_automation.link_action)}
+          <label htmlFor={`link-pr-${gitlab ? "gitlab-" : ""}${issueId}`} className="text-caption font-medium">
+            {label}
           </label>
           <Input
-            id={`link-pr-${issueId}`}
+            id={`link-pr-${gitlab ? "gitlab-" : ""}${issueId}`}
             // Not type="url": the browser would block "github.com/…" without a
             // scheme, which the server accepts.
             type="text"
@@ -143,9 +147,9 @@ function LinkPullRequestPopover({
             spellCheck={false}
             autoFocus
             value={url}
-            placeholder={t(($) => $.pr_automation.link_placeholder)}
+            placeholder={gitlab ? "https://gitlab.com/group/project/-/merge_requests/1" : t(($) => $.pr_automation.link_placeholder)}
             aria-invalid={error ? true : undefined}
-            aria-describedby={error || !autoLinkPRs ? undefined : `link-pr-${issueId}-hint`}
+            aria-describedby={gitlab || error || !autoLinkPRs ? undefined : `link-pr-${gitlab ? "gitlab-" : ""}${issueId}-hint`}
             onChange={(e) => {
               setUrl(e.target.value);
               if (link.error) link.reset();
@@ -155,9 +159,9 @@ function LinkPullRequestPopover({
             <p role="alert" className="text-caption text-destructive">
               {error}
             </p>
-          ) : autoLinkPRs ? (
+          ) : !gitlab && autoLinkPRs ? (
             // Only true while the workspace auto-links PRs.
-            <p id={`link-pr-${issueId}-hint`} className="text-caption text-muted-foreground">
+            <p id={`link-pr-${gitlab ? "gitlab-" : ""}${issueId}-hint`} className="text-caption text-muted-foreground">
               {t(($) => $.pr_automation.link_hint, { identifier })}
             </p>
           ) : null}

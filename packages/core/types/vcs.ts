@@ -36,6 +36,55 @@ export interface ListVCSConnectionsResponse {
   configured?: boolean;
   /** Whether the caller can connect / disconnect. Non-admins get false. */
   can_manage?: boolean;
+  agent_merge_permissions_supported?: boolean;
+}
+
+export interface AgentGitLabMergePermission {
+  connection_id: string;
+  project_path: string;
+  target_branches: string[];
+  allow_squash: boolean;
+  allow_remove_source_branch: boolean;
+}
+
+export interface AgentGitLabMergePermissionsResponse {
+  permissions: AgentGitLabMergePermission[];
+  can_manage: boolean;
+  available: boolean;
+}
+
+export interface GitLabMergeOptions {
+  sha: string;
+  squash: boolean;
+  remove_source_branch: boolean;
+}
+
+export interface GitLabMergeAuthorization extends GitLabMergeOptions {
+  agent_id: string;
+  expires_at: string;
+}
+
+export interface GitLabMergeRequestSnapshot {
+  pull_request_id: string;
+  connection_id: string;
+  project_path: string;
+  number: number;
+  title: string;
+  url: string;
+  state: string;
+  source_branch: string;
+  target_branch: string;
+  sha: string;
+  detailed_merge_status: string;
+  has_conflicts: boolean;
+  draft: boolean;
+  blocking_discussions_resolved: boolean;
+  pipeline_status: string | null;
+  merge_commit_sha: string | null;
+  can_merge: boolean;
+  can_authorize: boolean;
+  authorization: GitLabMergeAuthorization | null;
+  authorization_source?: "agent" | "mr" | null;
 }
 
 export interface ConnectVCSRequest {

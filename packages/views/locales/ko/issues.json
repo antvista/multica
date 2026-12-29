@@ -1762,5 +1762,36 @@
   },
   "hover_card": {
     "created_updated": "{{created}} 생성 · {{updated}} 수정됨"
+  },
+  "gitlab_merge": {
+    "agent_permission": "이 병합은 에이전트의 지속적인 권한 범위에 포함됩니다. GitLab 규칙은 계속 적용됩니다.",
+    "title": "GitLab 병합 요청",
+    "description": "병합하거나 에이전트를 승인하기 전에 현재 리비전을 확인하세요.",
+    "view_merge": "보기 / 병합",
+    "loading": "GitLab 최신 상태를 가져오는 중…",
+    "refresh": "새로 고침",
+    "branches": "브랜치",
+    "sha": "MR SHA",
+    "status": "병합 상태",
+    "pipeline": "파이프라인",
+    "no_pipeline": "파이프라인 없음",
+    "unavailable": "병합할 수 없습니다. 위 상태와 GitLab 권한을 확인하세요.",
+    "draft": "이 병합 요청은 초안입니다.",
+    "conflicts": "먼저 병합 충돌을 해결하세요.",
+    "discussions": "먼저 차단 토론을 해결하세요.",
+    "squash": "커밋 스쿼시",
+    "remove_source_branch": "소스 브랜치 삭제",
+    "authorized": "승인됨: {{agent}} · 만료 {{expires}}",
+    "authorization_options": "스쿼시: {{squash}} · 소스 브랜치 삭제: {{remove}}",
+    "revoke": "승인 취소",
+    "agent": "에이전트",
+    "select_agent": "에이전트 선택",
+    "authorization_hint": "승인은 한 시간 동안 이 MR, SHA, 대상 브랜치, 에이전트 및 옵션에만 적용됩니다. 즉시 병합하지 않습니다.",
+    "authorize": "에이전트 승인",
+    "cancel": "취소",
+    "merge": "병합",
+    "confirm": "SHA {{sha}} · 스쿼시: {{squash}} · 소스 브랜치 삭제: {{remove}} 확인.",
+    "confirm_action": "확인",
+    "link_action": "GitLab 병합 요청 연결"
   }
 }

@@ -1,4 +1,20 @@
 {
+  "gitlab_permissions": {
+    "project_placeholder": "group/project",
+    "branches_placeholder": "main, release",
+    "title": "GitLab merge permissions",
+    "hint": "Persistent permission for these exact projects and target branches. Revoke by removing a scope and saving. GitLab approvals, CI and protected-branch rules still apply.",
+    "connection": "Connection",
+    "project": "Project path",
+    "branches": "Target branches (comma or newline separated, no wildcards)",
+    "squash": "Allow squash",
+    "remove_source_branch": "Allow source branch deletion",
+    "add": "Add scope",
+    "remove": "Remove scope",
+    "save": "Save permissions",
+    "readonly": "Only workspace owners and admins can change these permissions.",
+    "invalid": "Select a connection, project and at least one exact target branch. Wildcards are not allowed."
+  },
   "page": {
     "title": "Agents",
     "learn_more": "Learn more →",

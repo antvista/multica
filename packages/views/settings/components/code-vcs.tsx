@@ -41,7 +41,7 @@ import {
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
 import { useWorkspaceId } from "@multica/core/hooks";
-import { vcsConnectionsOptions } from "@multica/core/vcs";
+import { vcsConnectionsOptions, useCheckVCSConnection, useUpdateVCSConnectionToken } from "@multica/core/vcs";
 import { api } from "@multica/core/api";
 import type { ConnectVCSResponse, VCSProvider } from "@multica/core/types";
 import { useT } from "../../i18n";
@@ -85,9 +85,35 @@ export function VCSConnectionRows() {
   const [rotating, setRotating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [tokenTarget, setTokenTarget] = useState<string | null>(null);
+  const [replacementToken, setReplacementToken] = useState("");
+  const checkConnection = useCheckVCSConnection(wsId);
+  const updateToken = useUpdateVCSConnectionToken(wsId);
+
+  async function handleCheck(connectionId: string) {
+    if (!canManage || !configured || checkConnection.isPending) return;
+    try {
+      await checkConnection.mutateAsync(connectionId);
+      toast.success(t(($) => $.vcs.test_success));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t(($) => $.vcs.test_failed));
+    }
+  }
+
+  async function handleUpdateToken() {
+    if (!canManage || !configured || !tokenTarget || !replacementToken.trim() || updateToken.isPending) return;
+    try {
+      await updateToken.mutateAsync({ connectionId: tokenTarget, token: replacementToken.trim() });
+      setReplacementToken("");
+      setTokenTarget(null);
+      toast.success(t(($) => $.vcs.token_updated));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t(($) => $.vcs.token_update_failed));
+    }
+  }
 
   async function handleConnect() {
-    if (connecting || !instanceUrl.trim() || !token.trim()) return;
+    if (!canManage || !configured || connecting || !instanceUrl.trim() || !token.trim()) return;
     setConnecting(true);
     try {
       const resp = await api.connectVCS(wsId, {
@@ -199,7 +225,13 @@ export function VCSConnectionRows() {
                 <MoreHorizontal />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-auto">
-                <DropdownMenuItem onClick={() => setRotateTarget(c.id)}>
+                <DropdownMenuItem disabled={!configured || checkConnection.isPending} onClick={() => void handleCheck(c.id)}>
+                  {t(($) => $.vcs.test_connection)}
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={!configured} onClick={() => { setReplacementToken(""); updateToken.reset(); setTokenTarget(c.id); }}>
+                  {t(($) => $.vcs.update_token)}
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={!configured} onClick={() => setRotateTarget(c.id)}>
                   <RefreshCw />
                   {t(($) => $.vcs.regenerate_webhook)}
                 </DropdownMenuItem>
@@ -293,7 +325,7 @@ export function VCSConnectionRows() {
               <Label htmlFor="vcs-url">{t(($) => $.vcs.form_instance_url_label)}</Label>
               <Input
                 id="vcs-url"
-                placeholder="https://forgejo.example.com"
+                placeholder={provider === "gitlab" ? "https://gitlab.com" : `https://${provider}.example.com`}
                 value={instanceUrl}
                 onChange={(e) => setInstanceUrl(e.target.value)}
                 disabled={connecting}
@@ -310,7 +342,7 @@ export function VCSConnectionRows() {
                 onChange={(e) => setToken(e.target.value)}
                 disabled={connecting}
               />
-              <p className="text-caption text-muted-foreground">{t(($) => $.vcs.form_token_hint)}</p>
+              <p className="text-caption text-muted-foreground">{provider === "gitlab" ? t(($) => $.vcs.gitlab_token_hint) : t(($) => $.vcs.form_token_hint)}</p>
             </div>
             <DialogFooter>
               <Button
@@ -327,6 +359,35 @@ export function VCSConnectionRows() {
                 aria-busy={connecting || undefined}
               >
                 {connecting ? t(($) => $.vcs.connecting) : t(($) => $.vcs.connect)}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!tokenTarget} onOpenChange={(open) => {
+        if (!open && !updateToken.isPending) { setTokenTarget(null); setReplacementToken(""); updateToken.reset(); }
+      }}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{t(($) => $.vcs.update_token)}</DialogTitle>
+            <DialogDescription>{t(($) => $.vcs.update_token_hint)}</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void handleUpdateToken(); }}>
+            <div className="space-y-1.5">
+              <Label htmlFor="vcs-replacement-token">{t(($) => $.vcs.form_token_label)}</Label>
+              <Input id="vcs-replacement-token" type="password" autoComplete="off" value={replacementToken}
+                onChange={(event) => setReplacementToken(event.target.value)} disabled={updateToken.isPending} />
+              {connections.find((c) => c.id === tokenTarget)?.provider === "gitlab" ?
+                <p className="text-caption text-muted-foreground">{t(($) => $.vcs.gitlab_token_hint)}</p> : null}
+              {updateToken.error ? <p role="alert" className="text-caption text-destructive">{updateToken.error.message}</p> : null}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={updateToken.isPending} onClick={() => { setTokenTarget(null); setReplacementToken(""); updateToken.reset(); }}>
+                {t(($) => $.vcs.disconnect_confirm_cancel)}
+              </Button>
+              <Button type="submit" disabled={!canManage || !configured || !replacementToken.trim() || updateToken.isPending} aria-busy={updateToken.isPending || undefined}>
+                {t(($) => $.vcs.update_token)}
               </Button>
             </DialogFooter>
           </form>

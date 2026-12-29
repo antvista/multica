@@ -1782,5 +1782,36 @@
   },
   "hover_card": {
     "created_updated": "建立於 {{created}} · 更新於 {{updated}}"
+  },
+  "gitlab_merge": {
+    "agent_permission": "本次合併已在智慧體的持續授權範圍內，仍須遵守 GitLab 規則。",
+    "title": "GitLab 合併請求",
+    "description": "合併或授權智慧體前，請確認目前提交。",
+    "view_merge": "檢視 / 合併",
+    "loading": "正在取得 GitLab 最新狀態…",
+    "refresh": "重新整理",
+    "branches": "分支",
+    "sha": "合併請求 SHA",
+    "status": "合併狀態",
+    "pipeline": "流水線",
+    "no_pipeline": "無流水線",
+    "unavailable": "暫時無法合併：請檢查上方狀態及你的 GitLab 權限。",
+    "draft": "此合併請求仍為草稿。",
+    "conflicts": "請先解決合併衝突。",
+    "discussions": "請先解決阻塞討論。",
+    "squash": "壓縮提交",
+    "remove_source_branch": "刪除來源分支",
+    "authorized": "已授權：{{agent}} · 到期時間 {{expires}}",
+    "authorization_options": "壓縮提交：{{squash}} · 刪除來源分支：{{remove}}",
+    "revoke": "撤銷授權",
+    "agent": "智慧體",
+    "select_agent": "選擇智慧體",
+    "authorization_hint": "授權有效期為一小時，僅適用於此合併請求、SHA、目標分支、智慧體及選項，不會立即合併。",
+    "authorize": "授權智慧體",
+    "cancel": "取消",
+    "merge": "合併",
+    "confirm": "確認 SHA {{sha}} · 壓縮提交：{{squash}} · 刪除來源分支：{{remove}}。",
+    "confirm_action": "確認",
+    "link_action": "關聯 GitLab 合併請求"
   }
 }

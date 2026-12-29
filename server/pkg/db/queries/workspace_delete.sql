@@ -609,7 +609,9 @@ WHERE autopilot_rule_version.workspace_id = $1;
 DELETE FROM autopilot WHERE autopilot.workspace_id = $1;
 
 -- name: DeleteWorkspacePullRequests :exec
-WITH deleted_github_prs AS (
+WITH deleted_merge_authorizations AS (
+    DELETE FROM vcs_merge_authorization WHERE workspace_id = $1
+), deleted_github_prs AS (
     DELETE FROM github_pull_request
     WHERE github_pull_request.workspace_id = $1
 )
@@ -679,6 +681,9 @@ deleted_packages AS (
 DELETE FROM plugin_installation WHERE id IN (SELECT id FROM installations);
 
 -- name: DeleteWorkspaceAgents :exec
+WITH deleted_gitlab_merge_permissions AS (
+    DELETE FROM agent_gitlab_merge_permission WHERE workspace_id = $1
+)
 DELETE FROM agent WHERE agent.workspace_id = $1;
 
 -- name: DeleteWorkspaceRuntimesAndProjects :exec

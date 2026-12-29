@@ -16,7 +16,13 @@ mkdir -p "$fake_bin"
 cat > "$fake_bin/go" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-if [ "$1" = build ]; then
+if [ "$1" = build ] && [ "${!#}" = ./cmd/multica ]; then
+  printf 'cli-build\n' >> "$TEST_EVENTS"
+  [ "${FAKE_FAILURE:-}" != cli ] || exit 1
+  while [ "$1" != -o ]; do shift; done
+  printf '#!/usr/bin/env bash\nprintf "candidate-cli\\n"\n' > "$2"
+  chmod +x "$2"
+elif [ "$1" = build ]; then
   printf 'api-build\n' >> "$TEST_EVENTS"
   [ "${FAKE_FAILURE:-}" != api ] || exit 1
   while [ "$1" != -o ]; do shift; done
@@ -67,6 +73,7 @@ printf 'database-check\n' >> "$TEST_EVENTS"
 EOF
 chmod +x "$fake_bin/go" "$fake_bin/pnpm" "$fake_bin/psql"
 export PATH="$fake_bin:$PATH"
+unset MULTICA_VCS_INTEGRATION_ENABLED MULTICA_VCS_SECRET_KEY
 
 prepare_fixture() {
   local case_name="$1"
@@ -109,6 +116,8 @@ prepare_fixture() {
     "$REPO_ROOT/node_modules" "$ENVS_DIR/$NAME/logs"
   cp "$root_dir/scripts/local-env.sh" "$REPO_ROOT/scripts/local-env.sh"
   printf 'original-avatar\n' > "$REPO_ROOT/server/data/uploads/keep.webp"
+  mkdir -p "$REPO_ROOT/server/bin"
+  printf 'original-cli\n' > "$REPO_ROOT/server/bin/multica"
   cat > "$REPO_ROOT/.env" <<EOF
 PORT=$BACKEND_PORT
 BACKEND_PORT=$BACKEND_PORT
@@ -117,6 +126,8 @@ DATABASE_URL='$DATABASE_URL'
 LOCAL_UPLOAD_DIR=./data/uploads
 APP_ENV=development
 MULTICA_DEV_VERIFICATION_CODE=888888
+MULTICA_VCS_INTEGRATION_ENABLED=true
+MULTICA_VCS_SECRET_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 EOF
   bind_paths
   save_manifest
@@ -129,6 +140,11 @@ EOF
       || fail "API did not receive production configuration"
     [ "$PRODUCTION_UPLOAD_DIR" = "$REPO_ROOT/server/data/uploads" ] \
       || fail "Upload directory was resolved against the wrong working directory"
+    local saved_enabled saved_key
+    saved_enabled="$(. "$ENV_FILE"; printf '%s' "${MULTICA_VCS_INTEGRATION_ENABLED:-}")"
+    saved_key="$(. "$ENV_FILE"; printf '%s' "${MULTICA_VCS_SECRET_KEY:-}")"
+    [ "$saved_enabled" = "$MULTICA_VCS_INTEGRATION_ENABLED" ] && [ "$saved_key" = "$MULTICA_VCS_SECRET_KEY" ] \
+      || fail "API did not receive the selected env VCS configuration"
     printf 'start-api\n' >> "$TEST_EVENTS"
   }
   start_web() {
@@ -145,7 +161,7 @@ output="$tmp_dir/output"
   node -e '
     const fs = require("fs");
     const actual = fs.readFileSync(process.argv[1], "utf8").trim().split("\n");
-    const expected = ["api-build", "config-check", "web-build", "database-check", "migrate", "stop-web", "stop-api", "start-api", "start-web"];
+    const expected = ["api-build", "config-check", "cli-build", "web-build", "database-check", "migrate", "stop-web", "stop-api", "start-api", "start-web"];
     if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(JSON.stringify(actual));
   ' "$TEST_EVENTS"
   load_manifest "$NAME"
@@ -153,6 +169,7 @@ output="$tmp_dir/output"
   [ "$ENV_FILE" = "$REPO_ROOT/.env" ] || fail "Selected configuration was not persisted"
   [ "$(cat "$REPO_ROOT/server/data/uploads/keep.webp")" = original-avatar ] || fail "Upload was changed"
   require_contains "$REPO_ROOT/.env" 'MULTICA_DEV_VERIFICATION_CODE=888888'
+  require_contains "$REPO_ROOT/server/bin/multica" 'candidate-cli'
 ) > "$output" 2>&1 || { cat "$output" >&2; fail "Successful deployment failed"; }
 require_contains "$output" 'Production deployment ready'
 
@@ -165,7 +182,7 @@ require_contains "$output" 'Production deployment ready'
 ) > "$output" 2>&1 || { cat "$output" >&2; fail "Static check failed"; }
 require_contains "$output" 'No services were stopped or started'
 
-for failure in api config web missing-build database migrate; do
+for failure in api cli config web missing-build database migrate; do
   status=0
   (
     FAKE_FAILURE="$failure"
@@ -176,6 +193,7 @@ for failure in api config web missing-build database migrate; do
   events="$tmp_dir/failure-$failure.events"
   if grep -Eq '^(stop|start)-' "$events"; then fail "$failure stopped or started services"; fi
   require_contains "$tmp_dir/dev-failure-$failure/envs/production-fixture/manifest.env" 'RUNTIME_MODE=development'
+  require_contains "$tmp_dir/checkout failure-$failure/server/bin/multica" 'original-cli'
 done
 
 status=0
@@ -279,6 +297,148 @@ for failure in email-redis email-jwt email-signup email-no-summary email-mismatc
   if grep -Eq '^(web-build|database-check|migrate|stop-|start-)' "$tmp_dir/skip-$failure.events"; then
     fail "Email skip $failure performed deployment work"
   fi
+done
+
+set_fixture_vcs() {
+  VCS_TEST_FLAG="$1" VCS_TEST_KEY="$2" node -e '
+    const fs = require("fs");
+    const file = process.argv[1];
+    let text = fs.readFileSync(file, "utf8").replace(/^MULTICA_VCS_(?:INTEGRATION_ENABLED|SECRET_KEY)=.*\n/gm, "");
+    if (process.env.VCS_TEST_FLAG !== "missing") text += "MULTICA_VCS_INTEGRATION_ENABLED=" + process.env.VCS_TEST_FLAG + "\n";
+    if (process.env.VCS_TEST_KEY !== "missing") text += "MULTICA_VCS_SECRET_KEY=" + process.env.VCS_TEST_KEY + "\n";
+    fs.writeFileSync(file, text);
+  ' "$REPO_ROOT/.env"
+}
+
+fixture_vcs_key() {
+  (set -a; . "$1"; printf '%s' "${MULTICA_VCS_SECRET_KEY:-}")
+}
+
+(
+  FAKE_FAILURE=email
+  prepare_fixture vcs-initialize
+  set_fixture_vcs missing missing
+  printf "CUSTOM_SETTING='keep value'\n" >> "$REPO_ROOT/.env"
+  deploy_production --env-file .env --skip-email-check
+  require_contains "$REPO_ROOT/.env" 'MULTICA_VCS_INTEGRATION_ENABLED=true'
+  require_contains "$REPO_ROOT/.env" "CUSTOM_SETTING='keep value'"
+  key="$(fixture_vcs_key "$REPO_ROOT/.env")"
+  [ -n "$key" ] && [ "$key" = "$MULTICA_VCS_SECRET_KEY" ] || fail "Generated key was not persisted or exported"
+  node -e '
+    const fs = require("fs");
+    const key = process.env.MULTICA_VCS_SECRET_KEY;
+    if (Buffer.from(key, "base64").length !== 32 || (fs.statSync(process.argv[1]).mode & 0o777) !== 0o600) process.exit(1);
+  ' "$REPO_ROOT/.env" || fail "Generated key or file permissions are invalid"
+  if grep -Fq "$key" "$output"; then fail "Encryption key leaked into deployment output"; fi
+  cp "$REPO_ROOT/.env" "$tmp_dir/vcs-initialized.env"
+  deploy_production --env-file .env --skip-email-check
+  cmp -s "$REPO_ROOT/.env" "$tmp_dir/vcs-initialized.env" || fail "Redeploy rotated or rewrote existing key"
+  require_contains "$REPO_ROOT/server/bin/multica" 'candidate-cli'
+) > "$output" 2>&1 || { cat "$output" >&2; fail "VCS initialization or reuse failed"; }
+
+(
+  prepare_fixture vcs-empty-switch
+  set_fixture_vcs '' "'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='"
+  deploy_production
+  require_contains "$REPO_ROOT/.env" 'MULTICA_VCS_INTEGRATION_ENABLED=true'
+  require_contains "$REPO_ROOT/.env" "MULTICA_VCS_SECRET_KEY='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='"
+) > "$output" 2>&1 || { cat "$output" >&2; fail "Default VCS enablement changed existing key"; }
+
+(
+  prepare_fixture vcs-disabled
+  set_fixture_vcs false ''
+  cp "$REPO_ROOT/.env" "$tmp_dir/vcs-disabled.env"
+  deploy_production
+  [ "$MULTICA_VCS_INTEGRATION_ENABLED" = false ] && [ -z "$MULTICA_VCS_SECRET_KEY" ] || fail "Explicit VCS disablement was ignored"
+  cmp -s "$REPO_ROOT/.env" "$tmp_dir/vcs-disabled.env" || fail "Disabled VCS wrote configuration"
+) > "$output" 2>&1 || { cat "$output" >&2; fail "Disabled VCS deployment failed"; }
+
+status=0
+(
+  prepare_fixture vcs-check-missing
+  set_fixture_vcs missing missing
+  cp "$REPO_ROOT/.env" "$tmp_dir/vcs-check-missing.env"
+  deploy_production --check --skip-email-check
+) > "$output" 2>&1 || status=$?
+[ "$status" -ne 0 ] || fail "--check accepted a missing required VCS key"
+require_contains "$output" '--check does not write configuration'
+cmp -s "$tmp_dir/checkout vcs-check-missing/.env" "$tmp_dir/vcs-check-missing.env" || fail "--check initialized configuration"
+[ ! -s "$tmp_dir/vcs-check-missing.events" ] || fail "Missing key --check performed build/deployment work"
+
+(
+  prepare_fixture vcs-check-default
+  set_fixture_vcs missing AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  cp "$REPO_ROOT/.env" "$tmp_dir/vcs-check-default.env"
+  deploy_production --check
+  cmp -s "$REPO_ROOT/.env" "$tmp_dir/vcs-check-default.env" || fail "--check persisted the default VCS switch"
+  [ "$(wc -l < "$TEST_EVENTS" | tr -d ' ')" = 2 ] || fail "--check built or installed the CLI"
+  require_contains "$REPO_ROOT/server/bin/multica" 'original-cli'
+) > "$output" 2>&1 || { cat "$output" >&2; fail "Read-only VCS check failed"; }
+
+for invalid_key in invalid-key YQ==; do
+  status=0
+  (
+    prepare_fixture "vcs-invalid-$invalid_key"
+    set_fixture_vcs true "$invalid_key"
+    cp "$REPO_ROOT/.env" "$tmp_dir/vcs-invalid.env"
+    deploy_production --skip-email-check
+  ) > "$output" 2>&1 || status=$?
+  [ "$status" -ne 0 ] || fail "Invalid VCS key was accepted"
+  require_contains "$output" 'existing key was not changed'
+  cmp -s "$tmp_dir/checkout vcs-invalid-$invalid_key/.env" "$tmp_dir/vcs-invalid.env" || fail "Invalid key was overwritten"
+  [ ! -s "$tmp_dir/vcs-invalid-$invalid_key.events" ] || fail "Invalid key performed deployment work"
+done
+
+status=0
+(
+  prepare_fixture vcs-invalid-switch
+  set_fixture_vcs enabled AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  deploy_production --skip-email-check
+) > "$output" 2>&1 || status=$?
+[ "$status" -ne 0 ] || fail "Invalid VCS switch was accepted"
+require_contains "$output" 'must be true or false'
+[ ! -s "$tmp_dir/vcs-invalid-switch.events" ] || fail "Invalid switch performed deployment work"
+
+(
+  prepare_fixture vcs-selected-env
+  cp "$REPO_ROOT/.env" "$REPO_ROOT/production config.env"
+  set_fixture_vcs false ''
+  deploy_production --env-file "$REPO_ROOT/production config.env"
+  [ "$MULTICA_VCS_INTEGRATION_ENABLED" = true ] || fail "Registered env settings leaked into selected configuration"
+  require_contains "$REPO_ROOT/.env" 'MULTICA_VCS_INTEGRATION_ENABLED=false'
+) > "$output" 2>&1 || { cat "$output" >&2; fail "Selected VCS env configuration was not isolated"; }
+
+(
+  prepare_fixture make-forwarding
+  make -n -f "$root_dir/Makefile" deploy ENV_FILE="$REPO_ROOT/.env" ARGS=--skip-email-check > "$tmp_dir/make-forwarding"
+  require_contains "$tmp_dir/make-forwarding" "--env-file \"$REPO_ROOT/.env\""
+  require_contains "$tmp_dir/make-forwarding" '--skip-email-check'
+  [ ! -s "$TEST_EVENTS" ] || fail "Make dry run performed deployment work"
+) > "$output" 2>&1 || { cat "$output" >&2; fail "Make deployment argument forwarding failed"; }
+
+status=0
+(
+  prepare_fixture vcs-duplicate
+  printf 'MULTICA_VCS_SECRET_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n' >> "$REPO_ROOT/.env"
+  deploy_production
+) > "$output" 2>&1 || status=$?
+[ "$status" -ne 0 ] || fail "Duplicate VCS key assignments were accepted"
+require_contains "$output" 'Duplicate MULTICA_VCS_SECRET_KEY assignments'
+[ ! -s "$tmp_dir/vcs-duplicate.events" ] || fail "Duplicate configuration performed deployment work"
+
+for failure in api cli config web database; do
+  status=0
+  (
+    FAKE_FAILURE="$failure"
+    prepare_fixture "vcs-preflight-$failure"
+    set_fixture_vcs missing missing
+    cp "$REPO_ROOT/.env" "$tmp_dir/vcs-preflight.env"
+    deploy_production --skip-email-check
+  ) > "$output" 2>&1 || status=$?
+  [ "$status" -ne 0 ] || fail "Failed VCS preflight was reported as success"
+  cmp -s "$tmp_dir/checkout vcs-preflight-$failure/.env" "$tmp_dir/vcs-preflight.env" || fail "$failure persisted a key before successful preflight"
+  require_contains "$tmp_dir/checkout vcs-preflight-$failure/server/bin/multica" 'original-cli'
+  if grep -Eq '^(stop|start)-' "$tmp_dir/vcs-preflight-$failure.events"; then fail "$failure switched services"; fi
 done
 
 printf 'PASS: production deployment checks (no real services or databases)\n'

@@ -1,4 +1,20 @@
 {
+  "gitlab_permissions": {
+    "project_placeholder": "group/project",
+    "branches_placeholder": "main, release",
+    "title": "GitLab マージ権限",
+    "hint": "指定したプロジェクトとターゲットブランチへの継続的な許可です。範囲を削除して保存すると取り消せます。GitLab の承認、CI、保護ブランチのルールは引き続き適用されます。",
+    "connection": "接続",
+    "project": "プロジェクトパス",
+    "branches": "ターゲットブランチ（カンマまたは改行区切り、ワイルドカード不可）",
+    "squash": "スカッシュを許可",
+    "remove_source_branch": "ソースブランチの削除を許可",
+    "add": "範囲を追加",
+    "remove": "範囲を削除",
+    "save": "権限を保存",
+    "readonly": "ワークスペースのオーナーと管理者のみが権限を変更できます。",
+    "invalid": "接続、プロジェクト、1つ以上の正確なターゲットブランチを選択してください。ワイルドカードは使用できません。"
+  },
   "page": {
     "title": "エージェント",
     "learn_more": "詳細はこちら →",

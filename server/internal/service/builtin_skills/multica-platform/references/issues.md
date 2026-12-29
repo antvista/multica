@@ -3,7 +3,7 @@
 Product contracts the runtime brief does not fully encode.
 
 - [PR linking](#pr-linking)
-- [Reading a linked PR's real state](#reading-a-linked-prs-real-state)
+- [Reading a linked PR's real state](#reading-a-linked-prs-real-state); [GitLab API access and authorized merge](runtimes.md#gitlab-api-access-and-authorized-merge)
 - [Custom properties: typed workflow state](#custom-properties-typed-workflow-state)
 - [Status changes have server side effects](#status-changes-have-server-side-effects)
 - [Who else is running right now](#who-else-is-running-right-now)

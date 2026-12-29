@@ -159,7 +159,13 @@
     "toast_saved": "Changes saved"
   },
   "preferences": {
-    "palette": {"title":"Color scheme","aurora":"Obsidian Ice Blue","nebula":"Misty Violet","jade":"Ocean Jade","hint":"Saved on this device, independently of light and dark mode."},
+    "palette": {
+      "title": "Color scheme",
+      "aurora": "Obsidian Ice Blue",
+      "nebula": "Misty Violet",
+      "jade": "Ocean Jade",
+      "hint": "Saved on this device, independently of light and dark mode."
+    },
     "theme": {
       "title": "Theme",
       "light": "Light",
@@ -872,7 +878,15 @@
     "hosts_hint": "GitLab, Gitea, or Forgejo.",
     "connect_another": "Connect another",
     "connection_actions": "Actions for {{url}}",
-    "webhook_done": "I've saved it"
+    "webhook_done": "I've saved it",
+    "test_connection": "Test connection",
+    "test_success": "Connection verified",
+    "test_failed": "Connection test failed",
+    "update_token": "Update access token",
+    "update_token_hint": "Updating the access token does not change the webhook secret.",
+    "token_updated": "Access token updated",
+    "token_update_failed": "Could not update access token",
+    "gitlab_token_hint": "Use a token with api scope. GitLab API actions do not require a webhook."
   },
   "lark": {
     "section_title": "Lark",

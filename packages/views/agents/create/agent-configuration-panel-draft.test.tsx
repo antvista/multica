@@ -8,6 +8,7 @@ import { CreateAgentFooter } from "./create-agent-footer";
 
 const executionMounted = vi.hoisted(() => vi.fn());
 vi.mock("@multica/core/config", () => ({ useConfigStore: () => true }));
+vi.mock("../components/agent-gitlab-permissions", () => ({ AgentGitLabPermissions: () => null }));
 vi.mock("../../common/avatar-upload-control", () => ({ AvatarUploadControl: () => { executionMounted("avatar"); return null; } }));
 vi.mock("../components/skill-multi-select", () => ({ SkillMultiSelect: () => { executionMounted("skills"); return null; } }));
 vi.mock("../components/runtime-picker", () => ({ RuntimePicker: () => { executionMounted("runtime"); return null; } }));

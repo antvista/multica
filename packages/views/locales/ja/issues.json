@@ -1762,5 +1762,36 @@
   },
   "hover_card": {
     "created_updated": "{{created}}に作成 · {{updated}}に更新"
+  },
+  "gitlab_merge": {
+    "agent_permission": "このマージはエージェントの継続的な許可範囲内です。GitLab のルールは引き続き適用されます。",
+    "title": "GitLab マージリクエスト",
+    "description": "マージまたはエージェントへの承認の前に、現在のリビジョンを確認してください。",
+    "view_merge": "表示 / マージ",
+    "loading": "GitLab の最新状態を取得中…",
+    "refresh": "更新",
+    "branches": "ブランチ",
+    "sha": "MR SHA",
+    "status": "マージ状態",
+    "pipeline": "パイプライン",
+    "no_pipeline": "パイプラインなし",
+    "unavailable": "マージできません。上記の状態と GitLab の権限を確認してください。",
+    "draft": "このマージリクエストはドラフトです。",
+    "conflicts": "先にマージ競合を解決してください。",
+    "discussions": "先にブロック中のディスカッションを解決してください。",
+    "squash": "コミットをスカッシュ",
+    "remove_source_branch": "ソースブランチを削除",
+    "authorized": "承認済み: {{agent}} · 有効期限 {{expires}}",
+    "authorization_options": "スカッシュ: {{squash}} · ソースブランチ削除: {{remove}}",
+    "revoke": "承認を取り消す",
+    "agent": "エージェント",
+    "select_agent": "エージェントを選択",
+    "authorization_hint": "承認は1時間有効で、この MR、SHA、対象ブランチ、エージェント、オプションにのみ適用されます。すぐにはマージしません。",
+    "authorize": "エージェントを承認",
+    "cancel": "キャンセル",
+    "merge": "マージ",
+    "confirm": "SHA {{sha}} · スカッシュ: {{squash}} · ソースブランチ削除: {{remove}} を確認。",
+    "confirm_action": "確認",
+    "link_action": "GitLab マージリクエストをリンク"
   }
 }

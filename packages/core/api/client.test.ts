@@ -1,9 +1,164 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAuthStore } from "../auth";
 import { configStore } from "../config";
+import { setCurrentWorkspace } from "../platform/workspace-storage";
 import type { Agent, StorageAdapter, User } from "../types";
 import { ApiClient, ApiError, CHAT_DRAFT_RESTORE_CAPABILITY, clientErrorMessage } from "./client";
 import { EMPTY_PLUGIN_PACKAGE_LIST, EMPTY_PLUGIN_PREVIEW, EMPTY_PLUGIN_SURFACE_LAUNCH } from "./schemas";
+
+const GITLAB_SNAPSHOT = {
+  pull_request_id: "pr-1", connection_id: "vcs-1", project_path: "group/project", number: 7,
+  title: "Fix", url: "https://gitlab.example/group/project/-/merge_requests/7", state: "open",
+  source_branch: "fix", target_branch: "main", sha: "head-sha", detailed_merge_status: "mergeable",
+  has_conflicts: false, draft: false, blocking_discussions_resolved: true,
+  pipeline_status: "success", merge_commit_sha: null, can_merge: true, can_authorize: true, authorization: null, authorization_source: null,
+};
+const VCS_CONNECTION = {
+  id: "vcs-1", workspace_id: "ws-1", provider: "gitlab", instance_url: "https://gitlab.example",
+  account_login: "bot", webhook_url: "", webhook_path: "", created_at: "",
+};
+
+describe("ApiClient GitLab operations", () => {
+  const client = () => new ApiClient("https://api.example.test");
+  const options = { sha: "head-sha", squash: false, remove_source_branch: false };
+
+  const permission = { connection_id: "vcs-1", project_path: "group/project", target_branches: ["main"], allow_squash: false, allow_remove_source_branch: false };
+
+  it("loads and replaces agent scopes, including an empty revocation", async () => {
+    mockAgentCreationResponse({ permissions: [permission], can_manage: true, available: true });
+    expect(await client().getAgentGitLabMergePermissions("agent-1")).toEqual({ permissions: [permission], can_manage: true, available: true });
+    const fetch = mockAgentCreationResponse({ permissions: [], can_manage: true, available: true });
+    await client().updateAgentGitLabMergePermissions("agent-1", []);
+    expect(fetch.mock.calls[0]?.[1]?.method).toBe("PUT");
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({ permissions: [] });
+  });
+
+  it.each([{}, { permissions: null }, { permissions: [{ ...permission, target_branches: [] }] }, { permissions: [{ ...permission, target_branches: ["*"] }] }, { permissions: [{ ...permission, allow_squash: "true" }] }])("rejects malformed agent permission responses %j", async (raw) => {
+    mockAgentCreationResponse(raw);
+    await expect(client().getAgentGitLabMergePermissions("agent-1")).rejects.toThrow("Invalid VCS response");
+  });
+
+  it("defaults omitted permission flags to non-grant and unknown authorization sources to null", async () => {
+    mockAgentCreationResponse({ permissions: [{ connection_id: "vcs-1", project_path: "group/project", target_branches: ["main"] }] });
+    expect(await client().getAgentGitLabMergePermissions("agent-1")).toEqual({ permissions: [permission], can_manage: false, available: false });
+    mockAgentCreationResponse({ ...GITLAB_SNAPSHOT, authorization_source: "future" });
+    expect((await client().getGitLabMergeRequest("issue-1", "pr-1")).authorization_source).toBeNull();
+  });
+
+  it("checks backend capability and includes configured scopes in the single creation POST", async () => {
+    setCurrentWorkspace("test", "ws-1");
+    try {
+      const fetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ connections: [VCS_CONNECTION], agent_merge_permissions_supported: true })))
+        .mockResolvedValueOnce(new Response(JSON.stringify(CREATED_AGENT), { status: 201 }));
+      vi.stubGlobal("fetch", fetch);
+      await client().createAgent({ name: "Engineer", runtime_id: "runtime-1", gitlab_merge_permissions: [permission] });
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch.mock.calls[1]?.[1]?.method).toBe("POST");
+      expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toMatchObject({ gitlab_merge_permissions: [permission] });
+    } finally { setCurrentWorkspace(null, null); }
+  });
+
+  it("rejects creation on an older backend before POST can silently discard permissions", async () => {
+    setCurrentWorkspace("test", "ws-1");
+    try {
+      const fetch = mockAgentCreationResponse({ connections: [VCS_CONNECTION] });
+      await expect(client().createAgent({ name: "Engineer", runtime_id: "runtime-1", gitlab_merge_permissions: [permission] })).rejects.toThrow("does not support");
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fetch.mock.calls[0]?.[0]).toContain("/vcs/connections");
+    } finally { setCurrentWorkspace(null, null); }
+  });
+
+  it("tests credentials and updates only the token without rotating a webhook", async () => {
+    const check = mockAgentCreationResponse({ connection: VCS_CONNECTION, valid: true });
+    expect(await client().checkVCSConnection("ws-1", "vcs-1")).toEqual({ connection: VCS_CONNECTION, valid: true });
+    expect(check.mock.calls[0]?.[0]).toBe("https://api.example.test/api/workspaces/ws-1/vcs/connections/vcs-1/check");
+    expect(check.mock.calls[0]?.[1]?.method).toBe("POST");
+    const update = mockAgentCreationResponse(VCS_CONNECTION);
+    expect(await client().updateVCSConnectionToken("ws-1", "vcs-1", "new-token")).toEqual(VCS_CONNECTION);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0]?.[1]?.method).toBe("PUT");
+    expect(JSON.parse(String(update.mock.calls[0]?.[1]?.body))).toEqual({ access_token: "new-token" });
+  });
+
+  it.each([null, {}, { connection: VCS_CONNECTION, valid: false }, { connection: VCS_CONNECTION, valid: "true" }])("rejects malformed connection checks %j", async (raw) => {
+    mockAgentCreationResponse(raw);
+    await expect(client().checkVCSConnection("ws-1", "vcs-1")).rejects.toThrow("Invalid VCS response");
+  });
+
+  it("parses connection listing conservatively and new connection/webhook responses", async () => {
+    mockAgentCreationResponse({ connections: [VCS_CONNECTION] });
+    expect(await client().listVCSConnections("ws-1")).toMatchObject({ connections: [VCS_CONNECTION], configured: false, can_manage: false });
+    const connected = { ...VCS_CONNECTION, webhook_secret: "one-time-secret" };
+    mockAgentCreationResponse(connected);
+    expect(await client().connectVCS("ws-1", { provider: "gitlab", instance_url: VCS_CONNECTION.instance_url, access_token: "token" })).toEqual(connected);
+    mockAgentCreationResponse(connected);
+    expect(await client().rotateVCSWebhook("ws-1", "vcs-1")).toEqual(connected);
+  });
+
+  it.each([null, {}, { ...VCS_CONNECTION, id: "" }])("rejects malformed connection writes %j", async (raw) => {
+    mockAgentCreationResponse(raw);
+    await expect(client().updateVCSConnectionToken("ws-1", "vcs-1", "token")).rejects.toThrow("Invalid VCS response");
+    mockAgentCreationResponse(raw);
+    await expect(client().connectVCS("ws-1", { provider: "gitlab", instance_url: VCS_CONNECTION.instance_url, access_token: "token" })).rejects.toThrow("Invalid VCS response");
+    mockAgentCreationResponse(raw);
+    await expect(client().rotateVCSWebhook("ws-1", "vcs-1")).rejects.toThrow("Invalid VCS response");
+  });
+
+  it("rejects malformed listings and newly linked/authorized snapshots", async () => {
+    mockAgentCreationResponse({ connections: "invalid" });
+    await expect(client().listVCSConnections("ws-1")).rejects.toThrow("Invalid VCS response");
+    mockAgentCreationResponse({ ...GITLAB_SNAPSHOT, can_authorize: "true" });
+    await expect(client().linkGitLabMergeRequest("issue-1", GITLAB_SNAPSHOT.url)).rejects.toThrow("Invalid VCS response");
+    mockAgentCreationResponse({ ...GITLAB_SNAPSHOT, authorization: {} });
+    await expect(client().authorizeGitLabMergeRequest("issue-1", "pr-1", { ...options, agent_id: "agent-1" })).rejects.toThrow("Invalid VCS response");
+  });
+
+  it("fetches and links a GitLab URL without depending on a mirrored PR", async () => {
+    const fetch = mockAgentCreationResponse(GITLAB_SNAPSHOT);
+    expect(await client().linkGitLabMergeRequest("issue-1", GITLAB_SNAPSHOT.url)).toEqual(GITLAB_SNAPSHOT);
+    expect(fetch.mock.calls[0]?.[0]).toBe("https://api.example.test/api/issues/issue-1/gitlab/merge-request");
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({ url: GITLAB_SNAPSHOT.url });
+  });
+
+  it("sends explicit SHA/options and returns only a confirmed merge", async () => {
+    const merged = { ...GITLAB_SNAPSHOT, state: "merged", merge_commit_sha: "merged-sha", can_merge: false };
+    const fetch = mockAgentCreationResponse(merged);
+    expect(await client().mergeGitLabMergeRequest("issue-1", "pr-1", options)).toEqual(merged);
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual(options);
+    mockAgentCreationResponse(GITLAB_SNAPSHOT);
+    await expect(client().mergeGitLabMergeRequest("issue-1", "pr-1", options)).rejects.toThrow("did not confirm");
+  });
+
+  it("grants the selected agent without merging and revokes via DELETE", async () => {
+    const grant = { ...options, agent_id: "agent-1", expires_at: "2026-12-29T13:00:00Z" };
+    const fetch = mockAgentCreationResponse({ ...GITLAB_SNAPSHOT, authorization: grant });
+    expect((await client().authorizeGitLabMergeRequest("issue-1", "pr-1", { ...options, agent_id: "agent-1" })).authorization).toEqual(grant);
+    expect(fetch.mock.calls[0]?.[0]).toContain("/authorization");
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({ ...options, agent_id: "agent-1" });
+    const revoke = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", revoke);
+    await client().revokeGitLabMergeAuthorization("issue-1", "pr-1");
+    expect(revoke.mock.calls[0]?.[1]?.method).toBe("DELETE");
+  });
+
+  it.each([null, {}, { ...GITLAB_SNAPSHOT, sha: "" }, { ...GITLAB_SNAPSHOT, can_merge: "true" },
+    { ...GITLAB_SNAPSHOT, authorization: { agent_id: "agent-1" } }, { ...GITLAB_SNAPSHOT, pipeline_status: 42 },
+  ])("rejects malformed snapshots %j", async (raw) => {
+    mockAgentCreationResponse(raw);
+    await expect(client().getGitLabMergeRequest("issue-1", "pr-1")).rejects.toThrow("Invalid VCS response");
+  });
+
+  it("retains unknown statuses without inferring merge permission", async () => {
+    mockAgentCreationResponse({ ...GITLAB_SNAPSHOT, detailed_merge_status: "future_status", can_merge: false });
+    expect(await client().getGitLabMergeRequest("issue-1", "pr-1")).toMatchObject({ detailed_merge_status: "future_status", can_merge: false });
+  });
+
+  it("does not guess or retry unsupported old-server endpoints", async () => {
+    const fetch = mockAgentCreationResponse({ error: "Not found" }, 404);
+    await expect(client().getGitLabMergeRequest("issue-1", "pr-1")).rejects.toMatchObject({ status: 404 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
 
 const CREATED_AGENT: Agent = {
   id: "agent-1", workspace_id: "ws-1", name: "Engineer", runtime_id: "runtime-1",

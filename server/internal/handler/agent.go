@@ -1387,6 +1387,8 @@ type CreateAgentRequest struct {
 	// SkillIDs are attached inside the same transaction as the agent row so a
 	// create never becomes visible in a partially configured state.
 	SkillIDs []string `json:"skill_ids"`
+
+	GitLabMergePermissions []AgentGitLabMergePermission `json:"gitlab_merge_permissions"`
 }
 
 func decodeJSONBodyWithRawFields(body io.Reader, dst any) (map[string]json.RawMessage, error) {
@@ -1689,6 +1691,22 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if len(req.GitLabMergePermissions) > 0 {
+		if isMachineCredentialActor(r) || !roleAllowed(member.Role, "owner", "admin") {
+			writeError(w, http.StatusForbidden, "only human managers can configure agent merge permissions")
+			return
+		}
+		if !h.requireVCSReady(w) {
+			return
+		}
+		if err := validateAgentGitLabMergePermissions(req.GitLabMergePermissions); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if !h.validateGitLabPermissionConnections(w, r, qtx, wsUUID, req.GitLabMergePermissions) {
+			return
+		}
+	}
 	if !saveAsDraft {
 		runtime, err = qtx.LockAgentRuntimeForAccessChange(r.Context(), runtimeUUID)
 		if err != nil || runtime.WorkspaceID != wsUUID {
@@ -1740,6 +1758,12 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("create agent failed", append(logger.RequestAttrs(r), "error", err, "workspace_id", workspaceID)...)
 		writeError(w, http.StatusInternalServerError, "failed to create agent")
 		return
+	}
+	if len(req.GitLabMergePermissions) > 0 {
+		if err := replaceAgentGitLabPermissions(r.Context(), qtx, created, parseUUID(ownerID), req.GitLabMergePermissions); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save agent merge permissions")
+			return
+		}
 	}
 	if err := replaceInvocationTargetsWithQueries(r.Context(), qtx, created.ID, parseUUID(ownerID), perm.targets); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to save agent access")

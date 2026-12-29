@@ -157,7 +157,13 @@
     "toast_saved": "변경사항을 저장했습니다"
   },
   "preferences": {
-    "palette": {"title":"색상 구성","aurora":"옵시디언 블루","nebula":"미스티 바이올렛","jade":"오션 제이드","hint":"라이트 및 다크 모드와 별도로 이 기기에 저장됩니다."},
+    "palette": {
+      "title": "색상 구성",
+      "aurora": "옵시디언 블루",
+      "nebula": "미스티 바이올렛",
+      "jade": "오션 제이드",
+      "hint": "라이트 및 다크 모드와 별도로 이 기기에 저장됩니다."
+    },
     "theme": {
       "title": "테마",
       "light": "라이트",
@@ -867,7 +873,15 @@
     "hosts_hint": "GitLab, Gitea 또는 Forgejo.",
     "connect_another": "추가로 연결",
     "connection_actions": "{{url}} 작업",
-    "webhook_done": "저장했습니다"
+    "webhook_done": "저장했습니다",
+    "test_connection": "연결 테스트",
+    "test_success": "연결을 확인했습니다",
+    "test_failed": "연결 테스트 실패",
+    "update_token": "액세스 토큰 업데이트",
+    "update_token_hint": "액세스 토큰을 업데이트해도 webhook 비밀 키는 변경되지 않습니다.",
+    "token_updated": "액세스 토큰을 업데이트했습니다",
+    "token_update_failed": "액세스 토큰을 업데이트할 수 없습니다",
+    "gitlab_token_hint": "api 범위의 토큰이 필요합니다. GitLab API 작업에는 webhook이 필요하지 않습니다."
   },
   "telegram": {
     "section_title": "Telegram",

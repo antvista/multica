@@ -52,6 +52,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { useT, useTimeAgo } from "../../i18n";
 import { useStatusLabel } from "../utils/status-label";
 import { StatusIcon } from "./status-icon";
+import { GitLabMergeDialog } from "./gitlab-merge-dialog";
 
 type IssuesT = ReturnType<typeof useT<"issues">>["t"];
 
@@ -82,10 +83,10 @@ export function PullRequestList({
   const [expanded, setExpanded] = useState(false);
   const { data, isLoading, isError, refetch } = useQuery(issuePullRequestsOptions(issueId));
   const prs = data?.pull_requests ?? [];
-  // Older backends send no auto-complete block and have no link/unlink
-  // endpoints, so the row actions stay hidden with it.
+  // Generic link/unlink requires auto-complete support. GitLab preview uses
+  // its own fresh endpoint and conservatively reports unsupported backends.
   const autoComplete = data?.auto_complete ?? null;
-  const rowActions = autoComplete ? { issueId, identifier, autoComplete } : null;
+  const rowActions = { issueId, identifier, autoComplete };
 
   if (isLoading) {
     return <p className="text-label text-muted-foreground px-2">{t(($) => $.detail.pull_requests_loading)}</p>;
@@ -144,7 +145,7 @@ export function PullRequestList({
 interface RowActions {
   issueId: string;
   identifier: string;
-  autoComplete: PRAutoComplete;
+  autoComplete: PRAutoComplete | null;
 }
 
 const prLabel = (pr: Pick<GitHubPullRequest, "number">) => `#${pr.number}`;
@@ -207,8 +208,10 @@ function linkSourceLabel(pr: GitHubPullRequest, identifier: string, t: IssuesT):
 
 function PullRequestRowMenu({ pr, actions }: { pr: GitHubPullRequest; actions: RowActions }) {
   const { t } = useT("issues");
-  const unlink = useUnlinkPullRequest(actions.issueId, actions.autoComplete);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  if (!actions.autoComplete && pr.provider !== "gitlab") return null;
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
@@ -227,14 +230,23 @@ function PullRequestRowMenu({ pr, actions }: { pr: GitHubPullRequest; actions: R
           <DropdownMenuLabel className="font-normal">
             {linkSourceLabel(pr, actions.identifier, t)}
           </DropdownMenuLabel>
-          <DropdownMenuItem onClick={() => unlink(pr)}>
-            <Unlink />
-            {t(($) => $.pr_automation.unlink)}
-          </DropdownMenuItem>
+          {pr.provider === "gitlab" ? <DropdownMenuItem onClick={() => setMergeOpen(true)}>
+            <GitMerge />
+            {t(($) => $.gitlab_merge.view_merge)}
+          </DropdownMenuItem> : null}
+          {actions.autoComplete ? <UnlinkPullRequestMenuItem pr={pr} issueId={actions.issueId} autoComplete={actions.autoComplete} /> : null}
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+    {mergeOpen ? <GitLabMergeDialog issueId={actions.issueId} pullRequestId={pr.id} onClose={() => setMergeOpen(false)} /> : null}
+    </>
   );
+}
+
+function UnlinkPullRequestMenuItem({ pr, issueId, autoComplete }: { pr: GitHubPullRequest; issueId: string; autoComplete: PRAutoComplete }) {
+  const { t } = useT("issues");
+  const unlink = useUnlinkPullRequest(issueId, autoComplete);
+  return <DropdownMenuItem onClick={() => unlink(pr)}><Unlink />{t(($) => $.pr_automation.unlink)}</DropdownMenuItem>;
 }
 
 // Splits a translated sentence around the target status so each language keeps

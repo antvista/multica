@@ -11,9 +11,36 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const consumeVCSMergeAuthorization = `-- name: ConsumeVCSMergeAuthorization :execrows
+UPDATE vcs_merge_authorization SET consumed_at = now()
+WHERE workspace_id = $1 AND pull_request_id = $2
+  AND head_sha = $3 AND consumed_at IS NULL
+`
+
+type ConsumeVCSMergeAuthorizationParams struct {
+	WorkspaceID   pgtype.UUID `json:"workspace_id"`
+	PullRequestID pgtype.UUID `json:"pull_request_id"`
+	HeadSha       string      `json:"head_sha"`
+}
+
+func (q *Queries) ConsumeVCSMergeAuthorization(ctx context.Context, arg ConsumeVCSMergeAuthorizationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, consumeVCSMergeAuthorization, arg.WorkspaceID, arg.PullRequestID, arg.HeadSha)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteVCSConnection = `-- name: DeleteVCSConnection :exec
 WITH target AS (
     SELECT vcs_connection.id FROM vcs_connection WHERE vcs_connection.id = $1 AND vcs_connection.workspace_id = $2
+),
+cleared_authorizations AS (
+    DELETE FROM vcs_merge_authorization
+    WHERE pull_request_id IN (
+        SELECT vcs_pull_request.id FROM vcs_pull_request
+        WHERE vcs_pull_request.connection_id IN (SELECT target.id FROM target)
+    )
 ),
 cleared_links AS (
     DELETE FROM issue_vcs_pull_request
@@ -91,6 +118,49 @@ func (q *Queries) FindVCSPullRequestByURL(ctx context.Context, arg FindVCSPullRe
 	return i, err
 }
 
+const getGitLabPullRequestForIssue = `-- name: GetGitLabPullRequestForIssue :one
+SELECT pr.id, pr.workspace_id, pr.connection_id, pr.provider, pr.repo_owner, pr.repo_name, pr.pr_number, pr.title, pr.state, pr.html_url, pr.branch, pr.head_sha, pr.author_login, pr.author_avatar_url, pr.merged_at, pr.closed_at, pr.pr_created_at, pr.pr_updated_at, pr.additions, pr.deletions, pr.changed_files, pr.created_at, pr.updated_at FROM vcs_pull_request pr
+JOIN issue_vcs_pull_request ipr ON ipr.pull_request_id = pr.id
+WHERE pr.workspace_id = $1 AND ipr.issue_id = $2 AND pr.id = $3 AND pr.provider = 'gitlab'
+`
+
+type GetGitLabPullRequestForIssueParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	IssueID     pgtype.UUID `json:"issue_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetGitLabPullRequestForIssue(ctx context.Context, arg GetGitLabPullRequestForIssueParams) (VcsPullRequest, error) {
+	row := q.db.QueryRow(ctx, getGitLabPullRequestForIssue, arg.WorkspaceID, arg.IssueID, arg.ID)
+	var i VcsPullRequest
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.ConnectionID,
+		&i.Provider,
+		&i.RepoOwner,
+		&i.RepoName,
+		&i.PrNumber,
+		&i.Title,
+		&i.State,
+		&i.HtmlUrl,
+		&i.Branch,
+		&i.HeadSha,
+		&i.AuthorLogin,
+		&i.AuthorAvatarUrl,
+		&i.MergedAt,
+		&i.ClosedAt,
+		&i.PrCreatedAt,
+		&i.PrUpdatedAt,
+		&i.Additions,
+		&i.Deletions,
+		&i.ChangedFiles,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getVCSConnectionByID = `-- name: GetVCSConnectionByID :one
 SELECT id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at FROM vcs_connection
 WHERE id = $1
@@ -110,6 +180,36 @@ func (q *Queries) GetVCSConnectionByID(ctx context.Context, id pgtype.UUID) (Vcs
 		&i.ConnectedByID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getVCSMergeAuthorization = `-- name: GetVCSMergeAuthorization :one
+SELECT workspace_id, issue_id, pull_request_id, agent_id, head_sha, target_branch, authorized_by_id, squash, remove_source_branch, expires_at, consumed_at FROM vcs_merge_authorization
+WHERE workspace_id = $1 AND issue_id = $2 AND pull_request_id = $3
+`
+
+type GetVCSMergeAuthorizationParams struct {
+	WorkspaceID   pgtype.UUID `json:"workspace_id"`
+	IssueID       pgtype.UUID `json:"issue_id"`
+	PullRequestID pgtype.UUID `json:"pull_request_id"`
+}
+
+func (q *Queries) GetVCSMergeAuthorization(ctx context.Context, arg GetVCSMergeAuthorizationParams) (VcsMergeAuthorization, error) {
+	row := q.db.QueryRow(ctx, getVCSMergeAuthorization, arg.WorkspaceID, arg.IssueID, arg.PullRequestID)
+	var i VcsMergeAuthorization
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.IssueID,
+		&i.PullRequestID,
+		&i.AgentID,
+		&i.HeadSha,
+		&i.TargetBranch,
+		&i.AuthorizedByID,
+		&i.Squash,
+		&i.RemoveSourceBranch,
+		&i.ExpiresAt,
+		&i.ConsumedAt,
 	)
 	return i, err
 }
@@ -203,6 +303,29 @@ func (q *Queries) GetVCSPullRequestInWorkspace(ctx context.Context, arg GetVCSPu
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const invalidateVCSMergeAuthorization = `-- name: InvalidateVCSMergeAuthorization :exec
+DELETE FROM vcs_merge_authorization
+WHERE workspace_id = $1 AND pull_request_id = $2
+  AND (head_sha <> $3 OR target_branch <> $4)
+`
+
+type InvalidateVCSMergeAuthorizationParams struct {
+	WorkspaceID   pgtype.UUID `json:"workspace_id"`
+	PullRequestID pgtype.UUID `json:"pull_request_id"`
+	HeadSha       string      `json:"head_sha"`
+	TargetBranch  string      `json:"target_branch"`
+}
+
+func (q *Queries) InvalidateVCSMergeAuthorization(ctx context.Context, arg InvalidateVCSMergeAuthorizationParams) error {
+	_, err := q.db.Exec(ctx, invalidateVCSMergeAuthorization,
+		arg.WorkspaceID,
+		arg.PullRequestID,
+		arg.HeadSha,
+		arg.TargetBranch,
+	)
+	return err
 }
 
 const linkIssueToVCSPullRequest = `-- name: LinkIssueToVCSPullRequest :execrows
@@ -500,6 +623,22 @@ func (q *Queries) ListVCSPullRequestsByIssue(ctx context.Context, issueID pgtype
 	return items, nil
 }
 
+const revokeVCSMergeAuthorization = `-- name: RevokeVCSMergeAuthorization :exec
+DELETE FROM vcs_merge_authorization
+WHERE workspace_id = $1 AND issue_id = $2 AND pull_request_id = $3
+`
+
+type RevokeVCSMergeAuthorizationParams struct {
+	WorkspaceID   pgtype.UUID `json:"workspace_id"`
+	IssueID       pgtype.UUID `json:"issue_id"`
+	PullRequestID pgtype.UUID `json:"pull_request_id"`
+}
+
+func (q *Queries) RevokeVCSMergeAuthorization(ctx context.Context, arg RevokeVCSMergeAuthorizationParams) error {
+	_, err := q.db.Exec(ctx, revokeVCSMergeAuthorization, arg.WorkspaceID, arg.IssueID, arg.PullRequestID)
+	return err
+}
+
 const rotateVCSConnectionWebhookSecret = `-- name: RotateVCSConnectionWebhookSecret :one
 UPDATE vcs_connection
 SET webhook_secret_encrypted = $3,
@@ -548,6 +687,45 @@ func (q *Queries) UnlinkIssueFromVCSPullRequest(ctx context.Context, arg UnlinkI
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const updateVCSConnectionToken = `-- name: UpdateVCSConnectionToken :one
+UPDATE vcs_connection
+SET access_token_encrypted = $3, account_login = $4, connected_by_id = $5, updated_at = now()
+WHERE id = $1 AND workspace_id = $2
+RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at
+`
+
+type UpdateVCSConnectionTokenParams struct {
+	ID                   pgtype.UUID `json:"id"`
+	WorkspaceID          pgtype.UUID `json:"workspace_id"`
+	AccessTokenEncrypted string      `json:"access_token_encrypted"`
+	AccountLogin         string      `json:"account_login"`
+	ConnectedByID        pgtype.UUID `json:"connected_by_id"`
+}
+
+func (q *Queries) UpdateVCSConnectionToken(ctx context.Context, arg UpdateVCSConnectionTokenParams) (VcsConnection, error) {
+	row := q.db.QueryRow(ctx, updateVCSConnectionToken,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.AccessTokenEncrypted,
+		arg.AccountLogin,
+		arg.ConnectedByID,
+	)
+	var i VcsConnection
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Provider,
+		&i.InstanceUrl,
+		&i.AccountLogin,
+		&i.AccessTokenEncrypted,
+		&i.WebhookSecretEncrypted,
+		&i.ConnectedByID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const upsertVCSCommitStatus = `-- name: UpsertVCSCommitStatus :exec
@@ -645,6 +823,61 @@ func (q *Queries) UpsertVCSConnection(ctx context.Context, arg UpsertVCSConnecti
 		&i.ConnectedByID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const upsertVCSMergeAuthorization = `-- name: UpsertVCSMergeAuthorization :one
+INSERT INTO vcs_merge_authorization (
+    workspace_id, issue_id, pull_request_id, agent_id, head_sha,
+    authorized_by_id, squash, remove_source_branch, target_branch, expires_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + interval '1 hour')
+ON CONFLICT (workspace_id, issue_id, pull_request_id) DO UPDATE SET
+    agent_id = EXCLUDED.agent_id, head_sha = EXCLUDED.head_sha,
+    authorized_by_id = EXCLUDED.authorized_by_id, squash = EXCLUDED.squash,
+    remove_source_branch = EXCLUDED.remove_source_branch,
+    target_branch = EXCLUDED.target_branch,
+    expires_at = EXCLUDED.expires_at, consumed_at = NULL
+RETURNING workspace_id, issue_id, pull_request_id, agent_id, head_sha, target_branch, authorized_by_id, squash, remove_source_branch, expires_at, consumed_at
+`
+
+type UpsertVCSMergeAuthorizationParams struct {
+	WorkspaceID        pgtype.UUID `json:"workspace_id"`
+	IssueID            pgtype.UUID `json:"issue_id"`
+	PullRequestID      pgtype.UUID `json:"pull_request_id"`
+	AgentID            pgtype.UUID `json:"agent_id"`
+	HeadSha            string      `json:"head_sha"`
+	AuthorizedByID     pgtype.UUID `json:"authorized_by_id"`
+	Squash             bool        `json:"squash"`
+	RemoveSourceBranch bool        `json:"remove_source_branch"`
+	TargetBranch       string      `json:"target_branch"`
+}
+
+func (q *Queries) UpsertVCSMergeAuthorization(ctx context.Context, arg UpsertVCSMergeAuthorizationParams) (VcsMergeAuthorization, error) {
+	row := q.db.QueryRow(ctx, upsertVCSMergeAuthorization,
+		arg.WorkspaceID,
+		arg.IssueID,
+		arg.PullRequestID,
+		arg.AgentID,
+		arg.HeadSha,
+		arg.AuthorizedByID,
+		arg.Squash,
+		arg.RemoveSourceBranch,
+		arg.TargetBranch,
+	)
+	var i VcsMergeAuthorization
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.IssueID,
+		&i.PullRequestID,
+		&i.AgentID,
+		&i.HeadSha,
+		&i.TargetBranch,
+		&i.AuthorizedByID,
+		&i.Squash,
+		&i.RemoveSourceBranch,
+		&i.ExpiresAt,
+		&i.ConsumedAt,
 	)
 	return i, err
 }

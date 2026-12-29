@@ -9,6 +9,7 @@ export function toStoredAgentDraft(
   dismissedMessageId: string | null = null,
 ): StoredAgentDraft {
   return {
+    ...(draft.gitlabMergePermissions?.length ? { gitlab_merge_permissions: draft.gitlabMergePermissions } : {}),
     name: draft.name,
     description: draft.description,
     instructions: draft.instructions,
@@ -37,6 +38,7 @@ export function fromStoredAgentDraft(
 ): AgentDraft {
   return {
     ...EMPTY_AGENT_DRAFT,
+    gitlabMergePermissions: stored.gitlab_merge_permissions ?? [],
     name: stored.name,
     description: stored.description,
     instructions: stored.instructions,

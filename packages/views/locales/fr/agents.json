@@ -1,4 +1,20 @@
 {
+  "gitlab_permissions": {
+    "project_placeholder": "group/project",
+    "branches_placeholder": "main, release",
+    "title": "Permissions de fusion GitLab",
+    "hint": "Autorisation persistante pour ces projets et branches cibles exacts. Retirez une portée et enregistrez pour révoquer. Les approbations, la CI et les règles de branches protégées GitLab restent applicables.",
+    "connection": "Connexion",
+    "project": "Chemin du projet",
+    "branches": "Branches cibles (virgules ou sauts de ligne, sans jokers)",
+    "squash": "Autoriser le squash",
+    "remove_source_branch": "Autoriser la suppression de la branche source",
+    "add": "Ajouter une portée",
+    "remove": "Retirer la portée",
+    "save": "Enregistrer les permissions",
+    "readonly": "Seuls les propriétaires et administrateurs de l’espace peuvent modifier ces permissions.",
+    "invalid": "Sélectionnez une connexion, un projet et au moins une branche cible exacte. Les jokers sont interdits."
+  },
   "page": {
     "title": "Agents",
     "learn_more": "En savoir plus →",

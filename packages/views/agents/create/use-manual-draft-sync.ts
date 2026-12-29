@@ -85,7 +85,7 @@ export function useManualDraftSync(options: {
 
 function safeUnboundDraft(draft: AgentDraft): AgentDraft {
   return { ...EMPTY_AGENT_DRAFT, name: draft.name, description: draft.description,
-    instructions: draft.instructions, avatarUrl: draft.avatarUrl };
+    instructions: draft.instructions, avatarUrl: draft.avatarUrl, gitlabMergePermissions: draft.gitlabMergePermissions };
 }
 
 /** Drops this flow's slot once its agent exists, leaving other flows alone. */

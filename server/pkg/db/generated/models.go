@@ -63,6 +63,17 @@ type AgentBuilderDraft struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type AgentGitlabMergePermission struct {
+	WorkspaceID             pgtype.UUID `json:"workspace_id"`
+	AgentID                 pgtype.UUID `json:"agent_id"`
+	ConnectionID            pgtype.UUID `json:"connection_id"`
+	ProjectPath             string      `json:"project_path"`
+	TargetBranches          []string    `json:"target_branches"`
+	AllowSquash             bool        `json:"allow_squash"`
+	AllowRemoveSourceBranch bool        `json:"allow_remove_source_branch"`
+	AuthorizedByID          pgtype.UUID `json:"authorized_by_id"`
+}
+
 // Allow-list of who may invoke a public_to agent (MUL-3963). One row per (agent, target_type, target); targets stack and canInvokeAgent OR-matches. workspace rows store the agent workspace_id in target_id; member rows store the user id; team rows are reserved and inert in V1. Rows only matter when agent.permission_mode = public_to. No DB foreign keys: agent_id / created_by / member target_id relationships are maintained in the application layer (see migration comment).
 type AgentInvocationTarget struct {
 	ID         pgtype.UUID        `json:"id"`
@@ -1792,6 +1803,20 @@ type VcsConnection struct {
 	ConnectedByID          pgtype.UUID        `json:"connected_by_id"`
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+}
+
+type VcsMergeAuthorization struct {
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	IssueID            pgtype.UUID        `json:"issue_id"`
+	PullRequestID      pgtype.UUID        `json:"pull_request_id"`
+	AgentID            pgtype.UUID        `json:"agent_id"`
+	HeadSha            string             `json:"head_sha"`
+	TargetBranch       string             `json:"target_branch"`
+	AuthorizedByID     pgtype.UUID        `json:"authorized_by_id"`
+	Squash             bool               `json:"squash"`
+	RemoveSourceBranch bool               `json:"remove_source_branch"`
+	ExpiresAt          pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt         pgtype.Timestamptz `json:"consumed_at"`
 }
 
 type VcsPullRequest struct {

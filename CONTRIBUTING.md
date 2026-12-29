@@ -189,6 +189,26 @@ disabled. Restrict access to those logs, and do not treat this temporary mode as
 verified production email delivery. The waiver is not saved in the configuration
 or registry; omit the option once a working mail provider is configured.
 
+Normal deployment also builds the checkout CLI and atomically replaces
+`server/bin/multica` after migrations succeed, without starting or restarting the
+Daemon. It does not update a globally installed CLI.
+
+GitLab/VCS is enabled when its switch is unset or empty; an explicit
+`MULTICA_VCS_INTEGRATION_ENABLED=false` is preserved. Deployment validates an
+existing `MULTICA_VCS_SECRET_KEY` or generates a base64-encoded 32-byte key when
+missing, then saves missing settings to the selected env file with private
+permissions after build and database preflight. Existing valid keys are reused,
+never rotated. Invalid keys or duplicate VCS assignments block deployment before
+services are stopped. Do not discard this key: saved connection credentials need
+it for decryption. After deployment, add the instance URL and GitLab API token in
+Settings → Code → Code hosting; deployment does not create a GitLab connection or
+merge an MR.
+
+`ARGS=--check` validates VCS configuration but does not initialize or write it,
+build/install the CLI, migrate, or switch services. A missing required VCS key
+fails the check with an initialization hint; use a normal deployment to initialize
+it, or explicitly disable VCS. `--skip-email-check` does not waive VCS errors.
+
 Builds use separate release directories, leaving the running build untouched.
 Build/config/database-check failures do not stop the old services. Migrations run
 before the service switch; inspect a failed migration log before retrying, and

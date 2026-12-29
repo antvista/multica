@@ -1783,5 +1783,36 @@
   },
   "hover_card": {
     "created_updated": "创建于 {{created}} · 更新于 {{updated}}"
+  },
+  "gitlab_merge": {
+    "agent_permission": "本次合并已在智能体的持续授权范围内，仍须遵守 GitLab 规则。",
+    "title": "GitLab 合并请求",
+    "description": "合并或授权智能体前，请确认当前提交。",
+    "view_merge": "查看 / 合并",
+    "loading": "正在获取 GitLab 最新状态…",
+    "refresh": "刷新",
+    "branches": "分支",
+    "sha": "合并请求 SHA",
+    "status": "合并状态",
+    "pipeline": "流水线",
+    "no_pipeline": "无流水线",
+    "unavailable": "暂时无法合并：请检查上方状态及你的 GitLab 权限。",
+    "draft": "此合并请求仍为草稿。",
+    "conflicts": "请先解决合并冲突。",
+    "discussions": "请先解决阻塞讨论。",
+    "squash": "压缩提交",
+    "remove_source_branch": "删除源分支",
+    "authorized": "已授权：{{agent}} · 到期时间 {{expires}}",
+    "authorization_options": "压缩提交：{{squash}} · 删除源分支：{{remove}}",
+    "revoke": "撤销授权",
+    "agent": "智能体",
+    "select_agent": "选择智能体",
+    "authorization_hint": "授权有效期为一小时，仅适用于此合并请求、SHA、目标分支、智能体及选项，不会立即合并。",
+    "authorize": "授权智能体",
+    "cancel": "取消",
+    "merge": "合并",
+    "confirm": "确认 SHA {{sha}} · 压缩提交：{{squash}} · 删除源分支：{{remove}}。",
+    "confirm_action": "确认",
+    "link_action": "关联 GitLab 合并请求"
   }
 }

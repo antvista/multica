@@ -495,6 +495,15 @@ func (h *Handler) LinkIssuePullRequest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to link pull request")
 		return
 	}
+	if !found && strings.Contains(req.URL, "/-/merge_requests/") {
+		if !h.requireVCSReady(w) {
+			return
+		}
+		if _, _, ok := h.linkGitLabMRURL(w, r, issue, req.URL); ok {
+			h.ListPullRequestsForIssue(w, r)
+		}
+		return
+	}
 	if !found {
 		writeError(w, http.StatusNotFound, "pull request not found; it appears here once its repository is connected and the PR has been synced")
 		return
@@ -574,6 +583,9 @@ func (h *Handler) UnlinkIssuePullRequest(w http.ResponseWriter, r *http.Request)
 		rows, err = qtx.UnlinkIssueFromPullRequest(r.Context(), db.UnlinkIssueFromPullRequestParams{IssueID: issue.ID, PullRequestID: pr.ID})
 	} else {
 		rows, err = qtx.UnlinkIssueFromVCSPullRequest(r.Context(), db.UnlinkIssueFromVCSPullRequestParams{IssueID: issue.ID, PullRequestID: pr.ID})
+		if err == nil {
+			err = qtx.RevokeVCSMergeAuthorization(r.Context(), db.RevokeVCSMergeAuthorizationParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, PullRequestID: pr.ID})
+		}
 	}
 	if err == nil {
 		err = qtx.ExcludePullRequestFromIssue(r.Context(), db.ExcludePullRequestFromIssueParams{

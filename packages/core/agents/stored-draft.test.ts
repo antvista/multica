@@ -11,6 +11,7 @@ import {
 
 const draft = (): AgentDraft => ({
   qoderAgentId: "agent_qca",
+  gitlabMergePermissions: [],
   name: "Release manager",
   description: "Ships carefully",
   instructions: "# Role\nShip.",
@@ -29,6 +30,14 @@ const draft = (): AgentDraft => ({
 });
 
 describe("stored agent draft", () => {
+  it("preserves explicitly configured GitLab scopes and fails closed on malformed stored scopes", () => {
+    const permission = { connection_id: "connection-1", project_path: "group/project", target_branches: ["main"], allow_squash: false, allow_remove_source_branch: false };
+    const original = { ...draft(), gitlabMergePermissions: [permission] };
+    expect(fromStoredAgentDraft(StoredAgentDraftSchema.parse(toStoredAgentDraft(original, null)), "runtime-1").gitlabMergePermissions).toEqual([permission]);
+    expect(StoredAgentDraftSchema.parse({ ...toStoredAgentDraft(original, null), gitlab_merge_permissions: [{ ...permission, target_branches: ["*"] }] }).gitlab_merge_permissions).toEqual([]);
+    expect(toStoredAgentDraft({ ...original, gitlabMergePermissions: [] }, null)).not.toHaveProperty("gitlab_merge_permissions");
+  });
+
   it("round-trips every editable field", () => {
     const original = draft();
     const restored = fromStoredAgentDraft(

@@ -6,6 +6,7 @@ import {
   SettingsSection,
 } from "../../settings/components/settings-layout";
 import { useT } from "../../i18n";
+import { AgentGitLabPermissions } from "./agent-gitlab-permissions";
 import { AccessPicker } from "./inspector/access-picker";
 
 export function AgentAccessSettings({
@@ -24,6 +25,7 @@ export function AgentAccessSettings({
   const { t } = useT("agents");
 
   return (
+    <>
     <SettingsSection
       title={t(($) => $.access.section_title)}
     >
@@ -45,5 +47,7 @@ export function AgentAccessSettings({
         />
       </SettingsCard>
     </SettingsSection>
+    <AgentGitLabPermissions agentId={agent.id} />
+    </>
   );
 }

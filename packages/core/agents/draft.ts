@@ -1,4 +1,5 @@
 import { qoderAgentId } from "./qoder-runtime-config";
+import type { AgentGitLabMergePermission } from "../types/vcs";
 import { isRuntimeUsableForUser } from "../runtimes/access";
 import type {
   Agent,
@@ -44,6 +45,7 @@ export interface AgentDraft {
   memberIds: Set<string>;
   /** Team grants are not editable in this form yet, but duplicates must preserve them. */
   teamIds: Set<string>;
+  gitlabMergePermissions?: AgentGitLabMergePermission[];
 }
 
 export const EMPTY_AGENT_DRAFT: AgentDraft = {
@@ -61,6 +63,7 @@ export const EMPTY_AGENT_DRAFT: AgentDraft = {
   permissionScope: "private",
   memberIds: new Set(),
   teamIds: new Set(),
+  gitlabMergePermissions: [],
 };
 
 /**
@@ -264,6 +267,7 @@ export function buildCreateAgentRequest(options: {
     invocation_targets: buildInvocationTargets(draft),
     skill_ids: [...draft.skillIds],
     template,
+    ...(draft.gitlabMergePermissions?.length ? { gitlab_merge_permissions: draft.gitlabMergePermissions } : {}),
   };
   if (duplicateSource) {
     if (!qoder && duplicateSource.custom_args.length > 0) {
@@ -287,6 +291,7 @@ export function buildCreateAgentDraftRequest(draft: AgentDraft): CreateAgentDraf
     description: draft.description.trim(),
     instructions: draft.instructions,
     save_as_draft: true,
+    ...(draft.gitlabMergePermissions?.length ? { gitlab_merge_permissions: draft.gitlabMergePermissions } : {}),
     permission_mode: "private",
     ...(draft.avatarUrl ? { avatar_url: draft.avatarUrl } : {}),
   };

@@ -1,4 +1,20 @@
 {
+  "gitlab_permissions": {
+    "project_placeholder": "group/project",
+    "branches_placeholder": "main, release",
+    "title": "GitLab 合并权限",
+    "hint": "持续授权这些指定项目和目标分支，移除范围并保存即可撤销。仍须遵守 GitLab 审批、CI 和受保护分支规则。",
+    "connection": "连接",
+    "project": "项目路径",
+    "branches": "目标分支（逗号或换行分隔，不支持通配符）",
+    "squash": "允许压缩提交",
+    "remove_source_branch": "允许删除源分支",
+    "add": "添加范围",
+    "remove": "移除范围",
+    "save": "保存权限",
+    "readonly": "只有工作区所有者和管理员可以修改这些权限。",
+    "invalid": "请选择连接、项目和至少一个指定目标分支，不支持通配符。"
+  },
   "page": {
     "title": "智能体",
     "learn_more": "了解更多 →",

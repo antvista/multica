@@ -28,6 +28,8 @@ vi.mock("@multica/core/github/queries", async () => {
   };
 });
 const apiMock = vi.hoisted(() => ({
+  listVCSConnections: vi.fn(),
+  linkGitLabMergeRequest: vi.fn(),
   linkIssuePullRequest: vi.fn(),
   setIssuePRAutoComplete: vi.fn(),
 }));
@@ -76,9 +78,24 @@ describe("PullRequestsSection (MUL-7429)", () => {
     queryFails = false;
     mockAutoComplete = decision;
     mockWorkspaceSettings = {};
+    apiMock.listVCSConnections.mockResolvedValue({ connections: [], configured: true });
+    apiMock.linkGitLabMergeRequest.mockReset();
     apiMock.linkIssuePullRequest.mockReset();
     apiMock.setIssuePRAutoComplete.mockReset();
     navigatePush.mockReset();
+  });
+
+  it("actively fetches a GitLab URL when there are no mirrored PRs and preserves generic linking", async () => {
+    apiMock.listVCSConnections.mockResolvedValue({ connections: [{ provider: "gitlab" }], configured: true });
+    apiMock.linkGitLabMergeRequest.mockResolvedValue({ pull_request_id: "pr-1" });
+    renderSection();
+    expect(await screen.findByRole("button", { name: "Link pull request" })).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: "Link GitLab merge request" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Link GitLab merge request" }), { target: { value: "https://gitlab.example/group/project/-/merge_requests/7" } });
+    fireEvent.click(screen.getByRole("button", { name: "Link" }));
+    await waitFor(() => expect(apiMock.linkGitLabMergeRequest).toHaveBeenCalledWith("issue-1", "https://gitlab.example/group/project/-/merge_requests/7"));
+    expect(apiMock.linkIssuePullRequest).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
   });
 
   it("keeps the empty title static and retains linking without redundant copy", async () => {

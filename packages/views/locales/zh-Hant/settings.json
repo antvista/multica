@@ -157,7 +157,13 @@
     "toast_saved": "更改已儲存"
   },
   "preferences": {
-    "palette": {"title":"色彩方案","aurora":"曜石冰藍","nebula":"霧紫銀","jade":"碧海青","hint":"儲存於目前裝置，與深色及淺色模式獨立。"},
+    "palette": {
+      "title": "色彩方案",
+      "aurora": "曜石冰藍",
+      "nebula": "霧紫銀",
+      "jade": "碧海青",
+      "hint": "儲存於目前裝置，與深色及淺色模式獨立。"
+    },
     "theme": {
       "title": "主題",
       "light": "淺色",
@@ -867,7 +873,15 @@
     "hosts_hint": "GitLab、Gitea 或 Forgejo。",
     "connect_another": "再連線一個",
     "connection_actions": "{{url}} 的操作",
-    "webhook_done": "我已儲存"
+    "webhook_done": "我已儲存",
+    "test_connection": "測試連線",
+    "test_success": "連線驗證成功",
+    "test_failed": "連線測試失敗",
+    "update_token": "更新存取權杖",
+    "update_token_hint": "更新存取權杖不會更換 webhook 金鑰。",
+    "token_updated": "存取權杖已更新",
+    "token_update_failed": "無法更新存取權杖",
+    "gitlab_token_hint": "權杖需要 api 權限。GitLab API 操作無需設定 webhook。"
   },
   "lark": {
     "section_title": "飛書",

@@ -1,4 +1,5 @@
 import type { ChatSession } from "./chat";
+import type { AgentGitLabMergePermission } from "./vcs";
 import type { Label } from "./label";
 
 export type AgentStatus = "idle" | "working" | "blocked" | "error" | "offline";
@@ -701,11 +702,12 @@ export interface CreateBoundAgentRequest {
   template?: string;
   /** Workspace skill IDs attached atomically with the agent row. */
   skill_ids?: string[];
+  gitlab_merge_permissions?: AgentGitLabMergePermission[];
 }
 
 type AgentDraftConfiguration = Pick<CreateBoundAgentRequest,
   "name" | "description" | "instructions" | "avatar_url" | "visibility" |
-  "permission_mode" | "invocation_targets" | "max_concurrent_tasks" | "template"
+  "permission_mode" | "invocation_targets" | "max_concurrent_tasks" | "template" | "gitlab_merge_permissions"
 >;
 
 export type CreateAgentDraftRequest = AgentDraftConfiguration & {
@@ -737,6 +739,7 @@ export type AgentPermissionScope = "private" | "workspace" | "members";
  * over edits the user made after it.
  */
 export interface StoredAgentDraft {
+  gitlab_merge_permissions?: AgentGitLabMergePermission[];
   qoder_agent_id?: string;
   name: string;
   description: string;

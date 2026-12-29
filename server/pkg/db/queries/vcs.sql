@@ -39,6 +39,13 @@ RETURNING *;
 WITH target AS (
     SELECT vcs_connection.id FROM vcs_connection WHERE vcs_connection.id = $1 AND vcs_connection.workspace_id = $2
 ),
+cleared_authorizations AS (
+    DELETE FROM vcs_merge_authorization
+    WHERE pull_request_id IN (
+        SELECT vcs_pull_request.id FROM vcs_pull_request
+        WHERE vcs_pull_request.connection_id IN (SELECT target.id FROM target)
+    )
+),
 cleared_links AS (
     DELETE FROM issue_vcs_pull_request
     WHERE pull_request_id IN (
@@ -60,6 +67,48 @@ SET webhook_secret_encrypted = $3,
     updated_at = now()
 WHERE id = $1 AND workspace_id = $2
 RETURNING *;
+
+-- name: UpdateVCSConnectionToken :one
+UPDATE vcs_connection
+SET access_token_encrypted = $3, account_login = $4, connected_by_id = $5, updated_at = now()
+WHERE id = $1 AND workspace_id = $2
+RETURNING *;
+
+-- name: UpsertVCSMergeAuthorization :one
+INSERT INTO vcs_merge_authorization (
+    workspace_id, issue_id, pull_request_id, agent_id, head_sha,
+    authorized_by_id, squash, remove_source_branch, target_branch, expires_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + interval '1 hour')
+ON CONFLICT (workspace_id, issue_id, pull_request_id) DO UPDATE SET
+    agent_id = EXCLUDED.agent_id, head_sha = EXCLUDED.head_sha,
+    authorized_by_id = EXCLUDED.authorized_by_id, squash = EXCLUDED.squash,
+    remove_source_branch = EXCLUDED.remove_source_branch,
+    target_branch = EXCLUDED.target_branch,
+    expires_at = EXCLUDED.expires_at, consumed_at = NULL
+RETURNING *;
+
+-- name: GetVCSMergeAuthorization :one
+SELECT * FROM vcs_merge_authorization
+WHERE workspace_id = $1 AND issue_id = $2 AND pull_request_id = $3;
+
+-- name: RevokeVCSMergeAuthorization :exec
+DELETE FROM vcs_merge_authorization
+WHERE workspace_id = $1 AND issue_id = $2 AND pull_request_id = $3;
+
+-- name: InvalidateVCSMergeAuthorization :exec
+DELETE FROM vcs_merge_authorization
+WHERE workspace_id = $1 AND pull_request_id = $2
+  AND (head_sha <> $3 OR target_branch <> $4);
+
+-- name: ConsumeVCSMergeAuthorization :execrows
+UPDATE vcs_merge_authorization SET consumed_at = now()
+WHERE workspace_id = $1 AND pull_request_id = $2
+  AND head_sha = $3 AND consumed_at IS NULL;
+
+-- name: GetGitLabPullRequestForIssue :one
+SELECT pr.* FROM vcs_pull_request pr
+JOIN issue_vcs_pull_request ipr ON ipr.pull_request_id = pr.id
+WHERE pr.workspace_id = $1 AND ipr.issue_id = $2 AND pr.id = $3 AND pr.provider = 'gitlab';
 
 -- =====================
 -- VCS Pull Request

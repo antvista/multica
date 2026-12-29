@@ -106,6 +106,13 @@ beforeEach(() => {
 });
 
 describe("useCreateAgentSubmit cache handoff", () => {
+  it.each(["bound", "draft"] as const)("submits explicitly configured scopes in %s creation", async (mode) => {
+    const permission = { connection_id: "connection-1", project_path: "group/project", target_branches: ["main"], allow_squash: false, allow_remove_source_branch: false };
+    const qc = new QueryClient();
+    const { result } = renderHook(() => useCreateAgentSubmit({ mode, draft: { ...EMPTY_AGENT_DRAFT, name: "Engineer", gitlabMergePermissions: [permission] }, runtimeId: mode === "draft" ? null : "runtime-1", squadId: null }), { wrapper: wrapper(qc) });
+    await act(async () => { await result.current.create(); });
+    expect(mockCreateAgent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ gitlab_merge_permissions: [permission] }));
+  });
   it.each(["bound", "draft"] as const)("does not allow another POST after %s creation commits but its callback fails", async (mode) => {
     const qc = new QueryClient();
     const agent = mode === "draft" ? { ...CREATED_AGENT, runtime_id: "", runtime_bound: false, status: "offline" as const } : CREATED_AGENT;

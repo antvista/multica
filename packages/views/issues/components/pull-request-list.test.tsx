@@ -23,6 +23,7 @@ vi.mock("@multica/core/github/queries", async () => {
 });
 
 const apiMock = vi.hoisted(() => ({
+  getGitLabMergeRequest: vi.fn(),
   unlinkIssuePullRequest: vi.fn(),
   linkIssuePullRequest: vi.fn(),
   setIssuePRAutoComplete: vi.fn(),
@@ -102,6 +103,17 @@ async function waitForRender() {
 }
 
 describe("PullRequestList sidebar rows", () => {
+  it("offers GitLab fresh preview independently of auto-complete support", async () => {
+    mockPRs = [makePR({ provider: "gitlab" })];
+    mockAutoComplete = null;
+    apiMock.getGitLabMergeRequest.mockRejectedValue(new Error("Not found"));
+    renderList();
+    await waitForRender();
+    fireEvent.click(screen.getByRole("button", { name: "Pull request actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "View / merge" }));
+    expect(await screen.findByRole("dialog", { name: "GitLab merge request" })).toBeVisible();
+    await waitFor(() => expect(apiMock.getGitLabMergeRequest).toHaveBeenCalledWith("issue-1", "pr-1"));
+  });
   beforeEach(() => {
     mockAutoComplete = null;
   });

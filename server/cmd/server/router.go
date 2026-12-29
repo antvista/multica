@@ -1815,6 +1815,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Delete("/github/installations/{installationId}", h.DeleteGitHubInstallation)
 					// VCS connect / disconnect / webhook regeneration (admin-only).
 					r.Post("/vcs/connections", h.ConnectVCS)
+					r.Post("/vcs/connections/{connectionId}/check", h.CheckVCSConnection)
+					r.Put("/vcs/connections/{connectionId}", h.UpdateVCSConnection)
 					r.Put("/qoder", h.SaveQoderConnection)
 					r.Post("/qoder/check", h.CheckQoderConnection)
 					r.Post("/qoder/environments", h.ListQoderEnvironments)
@@ -2104,6 +2106,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Delete("/properties/{propertyId}", h.DeleteIssueProperty)
 					r.Get("/pull-requests", h.ListPullRequestsForIssue)
 					r.Post("/pull-requests", h.LinkIssuePullRequest)
+					r.Post("/gitlab/merge-request", h.LinkGitLabMergeRequest)
+					r.Get("/gitlab/merge-requests/{pullRequestId}", h.GetGitLabMergeRequest)
+					r.Post("/gitlab/merge-requests/{pullRequestId}/merge", h.MergeGitLabMergeRequest)
+					r.Post("/gitlab/merge-requests/{pullRequestId}/authorization", h.AuthorizeGitLabMergeRequest)
+					r.Delete("/gitlab/merge-requests/{pullRequestId}/authorization", h.RevokeGitLabMergeAuthorization)
 					r.Delete("/pull-requests/{prId}", h.UnlinkIssuePullRequest)
 					r.Put("/pr-auto-complete", h.SetIssuePRAutoComplete)
 				})
@@ -2337,6 +2344,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// internal/handler/agent_env.go.
 					r.Get("/env", h.GetAgentEnv)
 					r.Put("/env", h.UpdateAgentEnv)
+					r.Get("/gitlab-merge-permissions", h.GetAgentGitLabMergePermissions)
+					r.Put("/gitlab-merge-permissions", h.PutAgentGitLabMergePermissions)
 				})
 			})
 

@@ -1,4 +1,6 @@
 import type { ZodType } from "zod";
+import type { VCSConnection, GitLabMergeOptions, GitLabMergeRequestSnapshot, AgentGitLabMergePermission, AgentGitLabMergePermissionsResponse } from "../types/vcs";
+import { VCSConnectionSchema, ListVCSConnectionsSchema, ConnectVCSResponseSchema, CheckVCSConnectionSchema, GitLabMergeRequestSnapshotSchema, AgentGitLabMergePermissionsSchema, AgentGitLabMergePermissionSchema } from "./schemas";
 import { SquadConstructionOptionsSchema, SquadConstructionResponseSchema, SquadConstructionReceiptSchema, type SquadConstructionConfirmation, type SquadConstructionInput } from "../squads/construction";
 import { AgentCreateResponseSchema, SkillVersionSchema, SkillVersionsResponseSchema, PublishedSkillVersionSchema, TaskSkillVersionsResponseSchema, SkillWriteSchema } from "./schemas";
 import { GraphDefinitionResponseSchema, GraphRunSchema, GraphRunsSchema, GraphPreviewSchema, type GraphMockResults, type WorkflowGraph, type GraphAction } from "../issue-workflows/graph-schema";
@@ -259,7 +261,7 @@ import type {
 } from "../runtimes/cloud-runtime";
 import { type Logger, noopLogger } from "../logger";
 import { createRequestId, createSafeId } from "../utils";
-import { getCurrentSlug } from "../platform/workspace-storage";
+import { getCurrentSlug, getCurrentWsId } from "../platform/workspace-storage";
 import { parseWithFallback } from "./schema";
 import {
   RuntimeProfileSchema,
@@ -550,6 +552,12 @@ export interface ClientUsageRequest {
 export interface LoginResponse {
   token: string;
   user: User;
+}
+
+function parseVCSResponse<T>(raw: unknown, schema: ZodType, endpoint: string): T {
+  const parsed = parseWithFallback<T | null>(raw, schema, null, { endpoint });
+  if (parsed === null) throw new Error(`Invalid VCS response from ${endpoint}`);
+  return parsed;
 }
 
 function parseSearchIndexResponse<T>(raw: unknown, schema: ZodType, endpoint: string): T {
@@ -1901,12 +1909,34 @@ export class ApiClient {
     return this.fetch(`/api/agents?${search}`);
   }
 
+  async getAgentGitLabMergePermissions(id: string): Promise<AgentGitLabMergePermissionsResponse> {
+    const raw = await this.fetch<unknown>(`/api/agents/${encodeURIComponent(id)}/gitlab-merge-permissions`);
+    return parseVCSResponse(raw, AgentGitLabMergePermissionsSchema, "GET /api/agents/:id/gitlab-merge-permissions");
+  }
+
+  async updateAgentGitLabMergePermissions(id: string, permissions: AgentGitLabMergePermission[]): Promise<AgentGitLabMergePermissionsResponse> {
+    AgentGitLabMergePermissionSchema.array().parse(permissions);
+    const raw = await this.fetch<unknown>(`/api/agents/${encodeURIComponent(id)}/gitlab-merge-permissions`, {
+      method: "PUT", body: JSON.stringify({ permissions }),
+    });
+    return parseVCSResponse(raw, AgentGitLabMergePermissionsSchema, "PUT /api/agents/:id/gitlab-merge-permissions");
+  }
+
   async getAgent(id: string): Promise<Agent> {
     return this.fetch(`/api/agents/${id}`);
   }
 
   async createAgent(data: CreateAgentRequest): Promise<Agent> {
     assertAgentConversationStartersWriteSupported(data);
+    if (data.gitlab_merge_permissions?.length) {
+      AgentGitLabMergePermissionSchema.array().parse(data.gitlab_merge_permissions);
+      const wsId = getCurrentWsId();
+      if (!wsId) throw new Error("GitLab merge permissions require an active workspace");
+      const capabilities = await this.listVCSConnections(wsId);
+      if (capabilities.agent_merge_permissions_supported !== true) {
+        throw new Error("This backend does not support agent GitLab merge permissions");
+      }
+    }
     const raw = await this.fetch<unknown>("/api/agents", {
       method: "POST",
       body: JSON.stringify(data),
@@ -5220,17 +5250,61 @@ export class ApiClient {
 
   // VCS integration (Forgejo / Gitea / GitLab)
   async listVCSConnections(workspaceId: string): Promise<ListVCSConnectionsResponse> {
-    return this.fetch(`/api/workspaces/${workspaceId}/vcs/connections`);
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/vcs/connections`);
+    return parseVCSResponse(raw, ListVCSConnectionsSchema, "GET /api/workspaces/:id/vcs/connections");
   }
 
   async connectVCS(
     workspaceId: string,
     body: ConnectVCSRequest,
   ): Promise<ConnectVCSResponse> {
-    return this.fetch(`/api/workspaces/${workspaceId}/vcs/connections`, {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/vcs/connections`, {
       method: "POST",
       body: JSON.stringify(body),
     });
+    return parseVCSResponse(raw, ConnectVCSResponseSchema, "POST /api/workspaces/:id/vcs/connections");
+  }
+
+  async checkVCSConnection(workspaceId: string, connectionId: string): Promise<{ connection: VCSConnection; valid: true }> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/vcs/connections/${connectionId}/check`, { method: "POST" });
+    return parseVCSResponse(raw, CheckVCSConnectionSchema, "POST /api/workspaces/:id/vcs/connections/:id/check");
+  }
+
+  async updateVCSConnectionToken(workspaceId: string, connectionId: string, accessToken: string): Promise<VCSConnection> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/vcs/connections/${connectionId}`, {
+      method: "PUT", body: JSON.stringify({ access_token: accessToken }),
+    });
+    return parseVCSResponse(raw, VCSConnectionSchema, "PUT /api/workspaces/:id/vcs/connections/:id");
+  }
+
+  async linkGitLabMergeRequest(issueId: string, url: string): Promise<GitLabMergeRequestSnapshot> {
+    const raw = await this.fetch<unknown>(`/api/issues/${issueId}/gitlab/merge-request`, { method: "POST", body: JSON.stringify({ url }) });
+    return parseVCSResponse(raw, GitLabMergeRequestSnapshotSchema, "POST /api/issues/:id/gitlab/merge-request");
+  }
+
+  async getGitLabMergeRequest(issueId: string, pullRequestId: string): Promise<GitLabMergeRequestSnapshot> {
+    const raw = await this.fetch<unknown>(`/api/issues/${issueId}/gitlab/merge-requests/${pullRequestId}`);
+    return parseVCSResponse(raw, GitLabMergeRequestSnapshotSchema, "GET /api/issues/:id/gitlab/merge-requests/:id");
+  }
+
+  async mergeGitLabMergeRequest(issueId: string, pullRequestId: string, options: GitLabMergeOptions): Promise<GitLabMergeRequestSnapshot> {
+    const raw = await this.fetch<unknown>(`/api/issues/${issueId}/gitlab/merge-requests/${pullRequestId}/merge`, {
+      method: "POST", body: JSON.stringify(options),
+    });
+    const snapshot = parseVCSResponse<GitLabMergeRequestSnapshot>(raw, GitLabMergeRequestSnapshotSchema, "POST /api/issues/:id/gitlab/merge-requests/:id/merge");
+    if (snapshot.state !== "merged") throw new Error("GitLab did not confirm the merge");
+    return snapshot;
+  }
+
+  async authorizeGitLabMergeRequest(issueId: string, pullRequestId: string, options: GitLabMergeOptions & { agent_id: string }): Promise<GitLabMergeRequestSnapshot> {
+    const raw = await this.fetch<unknown>(`/api/issues/${issueId}/gitlab/merge-requests/${pullRequestId}/authorization`, {
+      method: "POST", body: JSON.stringify(options),
+    });
+    return parseVCSResponse(raw, GitLabMergeRequestSnapshotSchema, "POST /api/issues/:id/gitlab/merge-requests/:id/authorization");
+  }
+
+  async revokeGitLabMergeAuthorization(issueId: string, pullRequestId: string): Promise<void> {
+    await this.fetch(`/api/issues/${issueId}/gitlab/merge-requests/${pullRequestId}/authorization`, { method: "DELETE" });
   }
 
   async deleteVCSConnection(workspaceId: string, connectionId: string): Promise<void> {
@@ -5243,10 +5317,11 @@ export class ApiClient {
     workspaceId: string,
     connectionId: string,
   ): Promise<ConnectVCSResponse> {
-    return this.fetch(
+    const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/vcs/connections/${connectionId}/rotate-webhook`,
       { method: "POST" },
     );
+    return parseVCSResponse(raw, ConnectVCSResponseSchema, "POST /api/workspaces/:id/vcs/connections/:id/rotate-webhook");
   }
 
   // Lark integration

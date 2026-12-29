@@ -1,4 +1,5 @@
 import { z } from "zod";
+
 import { normalizeIssueStatusCategory } from "../issues/config/status";
 import type {
   WorkflowHandoffPreview,
@@ -96,6 +97,46 @@ import type {
 } from "../types";
 import type { CloudRuntimeNode } from "../runtimes/cloud-runtime";
 import type { CreateFeedbackResponse } from "../feedback/types";
+
+export const VCSConnectionSchema = z.object({
+  id: z.string().trim().min(1), workspace_id: z.string().trim().min(1),
+  provider: z.enum(["forgejo", "gitea", "gitlab"]), instance_url: z.string().min(1),
+  account_login: z.string(), webhook_url: z.string().default(""),
+  webhook_path: z.string().default(""), created_at: z.string().default(""),
+});
+export const ListVCSConnectionsSchema = z.object({
+  connections: z.array(VCSConnectionSchema), available: z.boolean().default(true),
+  configured: z.boolean().default(false), can_manage: z.boolean().default(false),
+  agent_merge_permissions_supported: z.boolean().default(false),
+});
+export const AgentGitLabMergePermissionSchema = z.object({
+  connection_id: z.string().trim().min(1),
+  project_path: z.string().trim().min(1),
+  target_branches: z.array(z.string().trim().min(1).refine((branch) => !/[*?[\]]/.test(branch))).min(1),
+  allow_squash: z.boolean().default(false),
+  allow_remove_source_branch: z.boolean().default(false),
+});
+export const AgentGitLabMergePermissionsSchema = z.object({
+  permissions: z.array(AgentGitLabMergePermissionSchema),
+  can_manage: z.boolean().default(false),
+  available: z.boolean().default(false),
+});
+export const ConnectVCSResponseSchema = VCSConnectionSchema.extend({ webhook_secret: z.string().min(1) });
+export const CheckVCSConnectionSchema = z.object({ connection: VCSConnectionSchema, valid: z.literal(true) });
+export const GitLabMergeRequestSnapshotSchema = z.object({
+  pull_request_id: z.string().trim().min(1), connection_id: z.string().trim().min(1),
+  project_path: z.string().min(1), number: z.number().int().positive(),
+  title: z.string(), url: z.string().url(), state: z.string(),
+  source_branch: z.string(), target_branch: z.string(), sha: z.string().trim().min(1),
+  detailed_merge_status: z.string(), has_conflicts: z.boolean(), draft: z.boolean(),
+  blocking_discussions_resolved: z.boolean(), pipeline_status: z.string().nullable(),
+  merge_commit_sha: z.string().nullable(), can_merge: z.boolean(), can_authorize: z.boolean(),
+  authorization_source: z.enum(["agent", "mr"]).nullable().catch(null),
+  authorization: z.object({
+    agent_id: z.string().trim().min(1), sha: z.string().trim().min(1),
+    expires_at: z.string().datetime({ offset: true }), squash: z.boolean(), remove_source_branch: z.boolean(),
+  }).nullable(),
+});
 
 const AgentCreateNonemptyStringSchema = z.string().refine((value) => value.trim().length > 0);
 
@@ -2370,6 +2411,7 @@ export const EMPTY_AGENT_BUILDER_SESSION: AgentBuilderSession = {
  * discarding the user's work wholesale.
  */
 export const StoredAgentDraftSchema = z.object({
+  gitlab_merge_permissions: z.array(AgentGitLabMergePermissionSchema).optional().catch([]),
   name: z.string().catch(""),
   description: z.string().catch(""),
   instructions: z.string().catch(""),

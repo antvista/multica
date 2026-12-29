@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Agent, CreateAgentRequest, RuntimeDevice } from "../types";
+import { mergeBuilderDraft, parseBuilderDraft } from "./builder-protocol";
 import {
   applyDraftModelChange,
   applyDraftRuntimeChange,
@@ -27,6 +28,27 @@ const draft = (): AgentDraft => ({
   permissionScope: "private",
   memberIds: new Set(),
   teamIds: new Set(),
+});
+
+describe("explicit agent GitLab permissions", () => {
+  const permission = { connection_id: "connection-1", project_path: "group/project", target_branches: ["main"], allow_squash: false, allow_remove_source_branch: false };
+  it("submits user-configured scopes on bound and unbound creation while omitting empty grants", () => {
+    const input = { ...draft(), gitlabMergePermissions: [permission] };
+    expect(buildCreateAgentRequest({ draft: input, runtimeId: "runtime-1" }).gitlab_merge_permissions).toEqual([permission]);
+    expect(buildCreateAgentDraftRequest(input).gitlab_merge_permissions).toEqual([permission]);
+    expect(buildCreateAgentRequest({ draft: draft(), runtimeId: "runtime-1" })).not.toHaveProperty("gitlab_merge_permissions");
+    expect(buildCreateAgentDraftRequest({ ...input, gitlabMergePermissions: [] })).not.toHaveProperty("gitlab_merge_permissions");
+  });
+  it("does not copy GitLab authorization from the source agent", () => {
+    const source = { ...sourceAgent(), gitlab_merge_permissions: [permission] };
+    expect(buildDuplicateDraft(source, { runtimes: [CODEX_RUNTIME], currentUserId: "user-1", fallbackRuntimeId: "runtime-1", nameSuffix: " copy" }).gitlabMergePermissions).toEqual([]);
+  });
+  it("ignores model-generated scopes while preserving deliberate form configuration", () => {
+    const payload = parseBuilderDraft(`<agent_draft>${JSON.stringify({ name: "Builder", gitlab_merge_permissions: [permission] })}</agent_draft>`, { completed: true });
+    expect(payload).not.toBeNull();
+    expect(mergeBuilderDraft(draft(), payload!, new Set(), new Set(), null).gitlabMergePermissions).toBeUndefined();
+    expect(mergeBuilderDraft({ ...draft(), gitlabMergePermissions: [permission] }, payload!, new Set(), new Set(), null).gitlabMergePermissions).toEqual([permission]);
+  });
 });
 
 describe("unbound Agent draft request", () => {

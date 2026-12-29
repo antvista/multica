@@ -114,7 +114,7 @@ func (h *Handler) ListVCSConnections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	member, _ := middleware.MemberFromContext(r.Context())
-	canManage := roleAllowed(member.Role, "owner", "admin")
+	canManage := !isMachineCredentialActor(r) && roleAllowed(member.Role, "owner", "admin")
 
 	// Deployments where the integration is off (the managed cloud) report
 	// available=false and nothing else, so the UI hides the whole section
@@ -122,10 +122,11 @@ func (h *Handler) ListVCSConnections(w http.ResponseWriter, r *http.Request) {
 	// can exist there anyway (connect is rejected), so skip the query.
 	if !h.isVCSAvailable() {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"connections": []VCSConnectionResponse{},
-			"available":   false,
-			"configured":  false,
-			"can_manage":  false,
+			"connections":                       []VCSConnectionResponse{},
+			"available":                         false,
+			"configured":                        false,
+			"can_manage":                        false,
+			"agent_merge_permissions_supported": true,
 		})
 		return
 	}
@@ -140,10 +141,11 @@ func (h *Handler) ListVCSConnections(w http.ResponseWriter, r *http.Request) {
 		out = append(out, h.vcsConnectionToResponse(row))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"connections": out,
-		"available":   true,
-		"configured":  h.isVCSConfigured(),
-		"can_manage":  canManage,
+		"connections":                       out,
+		"available":                         true,
+		"configured":                        h.isVCSConfigured(),
+		"can_manage":                        canManage,
+		"agent_merge_permissions_supported": true,
 	})
 }
 
@@ -158,6 +160,10 @@ type connectVCSRequest struct {
 // webhook secret, stores both secrets encrypted, and returns the connection
 // plus the one-time webhook secret. Reconnecting the same instance rotates it.
 func (h *Handler) ConnectVCS(w http.ResponseWriter, r *http.Request) {
+	if isMachineCredentialActor(r) {
+		writeError(w, http.StatusForbidden, "this endpoint is only available to human actors")
+		return
+	}
 	workspaceID := chi.URLParam(r, "id")
 	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id")
 	if !ok {
@@ -276,6 +282,10 @@ func vcsValidationFailureMessage(err error) string {
 
 // DeleteVCSConnection (DELETE /workspaces/{id}/vcs/connections/{connectionId}).
 func (h *Handler) DeleteVCSConnection(w http.ResponseWriter, r *http.Request) {
+	if isMachineCredentialActor(r) {
+		writeError(w, http.StatusForbidden, "this endpoint is only available to human actors")
+		return
+	}
 	workspaceID := chi.URLParam(r, "id")
 	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id")
 	if !ok {
@@ -285,11 +295,26 @@ func (h *Handler) DeleteVCSConnection(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Queries.DeleteVCSConnection(r.Context(), db.DeleteVCSConnectionParams{
-		ID:          idUUID,
-		WorkspaceID: wsUUID,
-	}); err != nil {
+	if !h.requireVCSHumanManager(w, r, workspaceID) {
+		return
+	}
+	tx, err := h.TxStarter.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to start connection deletion")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	q := h.Queries.WithTx(tx)
+	if err := q.DeleteVCSConnection(r.Context(), db.DeleteVCSConnectionParams{ID: idUUID, WorkspaceID: wsUUID}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to remove connection")
+		return
+	}
+	if err := q.DeleteConnectionAgentGitLabMergePermissions(r.Context(), db.DeleteConnectionAgentGitLabMergePermissionsParams{WorkspaceID: wsUUID, ConnectionID: idUUID}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to remove agent merge permissions")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to commit connection deletion")
 		return
 	}
 	h.publish(protocol.EventVCSConnectionDeleted, workspaceID, "system", "", map[string]any{
@@ -302,6 +327,10 @@ func (h *Handler) DeleteVCSConnection(w http.ResponseWriter, r *http.Request) {
 // generates a fresh webhook secret for an existing VCS connection, stores it encrypted,
 // and returns the connection plus the one-time plaintext secret.
 func (h *Handler) RotateVCSConnectionWebhook(w http.ResponseWriter, r *http.Request) {
+	if isMachineCredentialActor(r) {
+		writeError(w, http.StatusForbidden, "this endpoint is only available to human actors")
+		return
+	}
 	workspaceID := chi.URLParam(r, "id")
 	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id")
 	if !ok {

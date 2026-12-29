@@ -57,6 +57,25 @@ describe("useManualDraftSync", () => {
     expect(useManualAgentDraftStore.getState().draft.byOwner).toEqual({ blank: byOwner.blank });
   });
 
+  it("preserves explicit scopes when saving and restoring an unbound draft", () => {
+    const permission = { connection_id: "connection-1", project_path: "group/project", target_branches: ["main"], allow_squash: false, allow_remove_source_branch: false };
+    const initial = { ...EMPTY_AGENT_DRAFT, name: "Engineer", gitlabMergePermissions: [permission] };
+    const { result, unmount } = renderHook(() => {
+      const [draft, setDraft] = useState<AgentDraft>(initial);
+      useManualDraftSync({ mode: "draft", duplicateId: null, draft, setDraft, ready: true });
+      return draft;
+    });
+    expect(result.current.gitlabMergePermissions).toEqual([permission]);
+    expect(useManualAgentDraftStore.getState().draft.byOwner.unbound?.draft.gitlab_merge_permissions).toEqual([permission]);
+    unmount();
+    const restored = renderHook(() => {
+      const [draft, setDraft] = useState(EMPTY_AGENT_DRAFT);
+      useManualDraftSync({ mode: "draft", duplicateId: null, draft, setDraft, ready: true });
+      return draft;
+    });
+    expect(restored.result.current.gitlabMergePermissions).toEqual([permission]);
+  });
+
   it("restores each mounted mode without copying old state into the new slot", () => {
     const entry = (name: string) => ({ runtimeId: "runtime-1", draft: toStoredAgentDraft({ ...EMPTY_AGENT_DRAFT, name }, null) });
     useManualAgentDraftStore.getState().setDraft({ byOwner: { blank: entry("Bound"), unbound: entry("Draft") } });

@@ -28,6 +28,7 @@ import { ModelDropdown } from "../components/model-dropdown";
 import { QoderAgentSelect } from "../components/qoder-agent-select";
 import { RuntimePicker } from "../components/runtime-picker";
 import { SkillMultiSelect } from "../components/skill-multi-select";
+import { AgentGitLabPermissions } from "../components/agent-gitlab-permissions";
 import { ConversationStartersEditor } from "../components/conversation-starters-editor";
 
 const PERMISSION_SCOPES: AgentPermissionScope[] = [
@@ -366,6 +367,7 @@ export function AgentConfigurationPanel({
         </SettingsCard>
       </SettingsSection>
       </> : null}
+      <AgentGitLabPermissions value={draft.gitlabMergePermissions ?? []} onChange={(value) => set("gitlabMergePermissions", value)} />
     </div>
   );
 }

@@ -1827,5 +1827,36 @@
   },
   "hover_card": {
     "created_updated": "a créé {{created}} · mis à jour {{updated}}"
+  },
+  "gitlab_merge": {
+    "agent_permission": "Cette fusion est couverte par l’autorisation persistante de l’agent. Les règles GitLab restent applicables.",
+    "title": "Demande de fusion GitLab",
+    "description": "Vérifiez la révision actuelle avant de fusionner ou d’autoriser un agent.",
+    "view_merge": "Voir / fusionner",
+    "loading": "Récupération du statut GitLab…",
+    "refresh": "Actualiser",
+    "branches": "Branches",
+    "sha": "SHA de la MR",
+    "status": "Statut de fusion",
+    "pipeline": "Pipeline",
+    "no_pipeline": "Aucun pipeline",
+    "unavailable": "Fusion indisponible : vérifiez le statut ci-dessus et vos permissions GitLab.",
+    "draft": "Cette demande de fusion est un brouillon.",
+    "conflicts": "Résolvez d’abord les conflits de fusion.",
+    "discussions": "Résolvez d’abord les discussions bloquantes.",
+    "squash": "Compacter les commits",
+    "remove_source_branch": "Supprimer la branche source",
+    "authorized": "Autorisé : {{agent}} · expiration {{expires}}",
+    "authorization_options": "Compactage : {{squash}} · Suppression de la branche source : {{remove}}",
+    "revoke": "Révoquer l’autorisation",
+    "agent": "Agent",
+    "select_agent": "Sélectionner un agent",
+    "authorization_hint": "L’autorisation dure une heure et ne concerne que cette MR, ce SHA, cette branche cible, cet agent et ces options. Elle ne fusionne pas immédiatement.",
+    "authorize": "Autoriser l’agent",
+    "cancel": "Annuler",
+    "merge": "Fusionner",
+    "confirm": "Confirmer SHA {{sha}} · compactage : {{squash}} · suppression de la branche source : {{remove}}.",
+    "confirm_action": "Confirmer",
+    "link_action": "Lier une demande de fusion GitLab"
   }
 }

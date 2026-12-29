@@ -3,11 +3,72 @@
 A runtime is the execution target behind an agent. A daemon owns local runtime
 processes and claims queued tasks from the server.
 
+- [GitLab API access and authorized merge](#gitlab-api-access-and-authorized-merge)
 - [Core model](#core-model)
 - [CLI](#cli)
 - [Task CLI boundary](#task-cli-boundary)
 - [Debugging an agent that did not run](#debugging-an-agent-that-did-not-run)
 - [Repos](#repos)
+
+## GitLab API access and authorized merge
+
+GitLab operations use the workspace's connection in **Settings → Code → Code hosting**.
+An administrator connects the GitLab instance and supplies an API-capable access token.
+The server keeps that token encrypted; do not request it in chat, read browser cookies,
+or depend on `glab` being installed. Webhook setup is optional for these API operations.
+A disabled integration or missing encryption key is an operator configuration blocker,
+not a reason to weaken authentication.
+
+```bash
+multica issue gitlab link <issue-id> --url <gitlab-merge-request-url> --output json
+multica issue gitlab get <issue-id> <pull-request-id> --output json
+```
+
+`link` fetches and associates the MR even when no webhook has been delivered.
+`pull-request-id` is the returned Multica UUID, not GitLab's numeric MR identifier.
+`get` reads fresh source/target branches, source `sha`, `detailed_merge_status`,
+pipeline status, and the current merge authorization. `authorization_source: agent`
+means persistent agent permissions apply; do not request another per-MR grant.
+`can_merge` also checks the current task identity and GitLab state. Unknown,
+pending, draft, conflicting or blocked status is not evidence that the MR can be merged.
+
+A human workspace administrator can grant persistent GitLab merge permissions
+when creating or editing an agent: the connection, exact project, allowed target
+branches and whether squash or source-branch deletion is permitted. These permissions
+remain effective until changed or revoked. An agent operating within that scope
+can merge without a separate authorization for every MR or a one-hour expiry.
+Creating or copying an agent does not grant access implicitly; the administrator
+must configure it. An agent cannot change its own permissions, and its task must
+belong to this issue and workspace.
+
+Without persistent access, a human administrator can grant a one-time exception
+for the exact MR, source SHA, target branch and options. That exception lasts at
+most one hour and is consumed after successful merge. Revoking an MR exception
+does not revoke persistent agent permissions; edit the agent to remove those.
+
+```bash
+multica issue gitlab authorize <issue-id> <pull-request-id> --sha <source-sha> --agent-id <agent-id> --yes --output json
+multica issue gitlab revoke <issue-id> <pull-request-id> --yes --output json
+multica issue gitlab merge <issue-id> <pull-request-id> --sha <source-sha> --yes --output json
+```
+
+Merge defaults to retaining the source branch and not squashing. Explicit
+`--squash` or `--remove-source-branch` must match the authorization granted to
+an agent. GitLab's required approvals, pipeline checks and protected-branch
+rules still apply; never approve your own MR or alter those rules to get past a
+failure. After a source SHA or target branch changes, read the MR again. Persistent
+access remains sufficient if the new target and options are still in scope; only
+a one-time MR exception needs renewed authorization. After a network error, read
+the MR before retrying; report success only when GitLab confirms `state: merged`.
+Merge does not authorize deployment.
+
+If `multica issue gitlab --help` reports an unknown command or flag, the local CLI
+is older than this API. That is a version/path problem, not a rejected GitLab
+connection or missing merge permission. Check the executable actually used by the
+run. A server deployment does not necessarily update a globally installed CLI
+or restart an already-running Daemon. Use the runtime's supported CLI entry point;
+do not ask the user to re-enter a token or repeat authorization to fix an
+unavailable command.
 
 ## Core model
 
