@@ -24,6 +24,7 @@ import { DingTalkMark } from "../../../settings/components/dingtalk-mark";
 import { WecomAgentBindButton } from "../../../settings/components/wecom-tab";
 import { WecomMark } from "../../../settings/components/wecom-mark";
 import { useT } from "../../../i18n";
+import { AgentCompletionSummary } from "../agent-completion-summary";
 
 /**
  * Integrations tab on the agent detail page. Surfaces the same external-
@@ -119,6 +120,10 @@ export function IntegrationsTab({ agent }: { agent: Agent }) {
       (inst) => inst.agent_id === agent.id && inst.status === "active",
     ) ?? false;
 
+  const larkSummaryInstallations = listing?.installations.filter((inst) => inst.agent_id === agent.id && inst.status === "active") ?? [];
+  const dingtalkSummaryInstallations = dingtalkListing?.installations.filter((inst) => inst.agent_id === agent.id && inst.status === "active") ?? [];
+  const wecomSummaryInstallations = wecomListing?.installations.filter((inst) => inst.agent_id === agent.id && inst.status === "active") ?? [];
+
   // Preserve the established Integrations management gate: a member who can
   // manage no platform gets the read-only note instead of install controls.
   // The agent-scoped DingTalk relationship remains visible because reaching
@@ -165,12 +170,21 @@ export function IntegrationsTab({ agent }: { agent: Agent }) {
                 />
               </div>
             )}
+            <ChannelCompletionSummaries agentId={agent.id} installations={dingtalkSummaryInstallations} />
           </section>
         ) : (
           <p className="text-caption text-muted-foreground">
             {t(($) => $.tab_body.integrations.members_note)}
           </p>
         )}
+        {larkSummaryInstallations.length > 0 ? <section className="rounded-lg border">
+          <h3 className="p-4 text-body font-medium">{ts(($) => $.lark.section_title)}</h3>
+          <ChannelCompletionSummaries agentId={agent.id} installations={larkSummaryInstallations} />
+        </section> : null}
+        {wecomSummaryInstallations.length > 0 ? <section className="rounded-lg border">
+          <h3 className="p-4 text-body font-medium">{ts(($) => $.wecom.section_title)}</h3>
+          <ChannelCompletionSummaries agentId={agent.id} installations={wecomSummaryInstallations} />
+        </section> : null}
       </div>
     );
   }
@@ -223,6 +237,7 @@ export function IntegrationsTab({ agent }: { agent: Agent }) {
             />
           )}
         </div>
+        <ChannelCompletionSummaries agentId={agent.id} installations={larkSummaryInstallations} />
       </section>
 
       <section className="rounded-lg border">
@@ -291,6 +306,7 @@ export function IntegrationsTab({ agent }: { agent: Agent }) {
             />
           </div>
         )}
+        <ChannelCompletionSummaries agentId={agent.id} installations={dingtalkSummaryInstallations} />
       </section>
 
       <section className="rounded-lg border">
@@ -325,8 +341,15 @@ export function IntegrationsTab({ agent }: { agent: Agent }) {
             <WecomAgentBindButton agentId={agent.id} agentName={agent.name} />
           )}
         </div>
+        <ChannelCompletionSummaries agentId={agent.id} installations={wecomSummaryInstallations} />
       </section>
-
     </div>
   );
+}
+
+function ChannelCompletionSummaries({ agentId, installations }: { agentId: string; installations: { id: string }[] }) {
+  if (installations.length === 0) return null;
+  return <div className="space-y-6 border-t p-4">
+    {installations.map((installation) => <AgentCompletionSummary key={installation.id} agentId={agentId} installationId={installation.id} />)}
+  </div>;
 }

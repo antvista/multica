@@ -7,6 +7,7 @@ parameter manual.
 
 - [Quick start (read-only inspection)](#quick-start-read-only-inspection)
 - [Core model](#core-model)
+- [Optional completion summaries](#optional-completion-summaries)
 - [CLI / API entry points](#cli--api-entry-points)
 - [Copying an agent](#copying-an-agent)
 - [Field contracts](#field-contracts)
@@ -51,6 +52,31 @@ Two distinct text fields, often confused:
   claim time and ships it to the provider as the agent's durable instructions.
   Persona, responsibilities, boundaries, output and escalation rules go here,
   not in `description`.
+
+## Optional completion summaries
+
+Completion-summary delivery is an optional setting in each message-channel binding
+on an agent's Integrations page, not a prompt instruction. Every binding defaults
+off and has its own verified receiving conversation. A human agent owner or
+workspace manager can enable multiple bindings independently. A connected bot with
+no verified receiving conversation is not yet a delivery target; establish that
+conversation first.
+
+The platform generates a bounded, redacted summary from existing task data when
+an issue enters the done category. It does not start another agent or model call.
+For a squad-assigned issue, the squad leader's setting decides delivery; for an
+agent-assigned issue, the assignee's setting does. Dispatching, progress updates,
+blocked work and a chat/run ending are not issue completion and do not trigger it.
+
+Enabled settings apply to future completions, not historical finished issues.
+Disabling a binding stops only its later or queued deliveries. One summary is
+sent independently to every enabled binding; failures and retries do not affect
+other bindings. Existing channel replies are separate and unchanged. Check the setting's delivery result before claiming the summary was
+sent. Failed deliveries remain visible and can be retried by an authorized human;
+a retry after an uncertain provider response may duplicate a message. The setting
+never enables a channel that the deployment's messaging policy has disabled.
+WeCom delivery currently requires the bot's socket on the sending API instance;
+no local socket produces a visible failure, not a successful cross-replica relay.
 
 ## CLI / API entry points
 

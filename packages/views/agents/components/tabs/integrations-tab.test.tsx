@@ -27,6 +27,9 @@ const installationsRef = vi.hoisted(() => ({
     install_supported: true,
   },
 }));
+const channelInstallationsRef = vi.hoisted(() => ({
+  current: null as Record<string, { id: string; agent_id: string; status: string }[]> | null,
+}));
 const groupsRef = vi.hoisted(() => ({
   current: {
     data: { groups: [] as unknown[], group_discovery_supported: true },
@@ -42,7 +45,9 @@ vi.mock("@tanstack/react-query", () => ({
     const key = JSON.stringify(opts.queryKey);
     if (key.includes("members")) return { data: membersRef.current };
     if (key.includes("groups")) return groupsRef.current;
-    if (key.includes("installations")) return { data: installationsRef.current };
+    if (key.includes("installations")) return { data: channelInstallationsRef.current
+      ? { ...installationsRef.current, installations: channelInstallationsRef.current[String(opts.queryKey[0])] ?? [] }
+      : installationsRef.current };
     return { data: undefined };
   },
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
@@ -169,6 +174,10 @@ vi.mock("../../../settings/components/telegram-tab", () => ({
   ),
 }));
 
+vi.mock("../agent-completion-summary", () => ({
+  AgentCompletionSummary: ({ agentId, installationId }: { agentId: string; installationId: string }) => <span data-testid={`completion-summary-${installationId}`} data-agent-id={agentId} />,
+}));
+
 import { IntegrationsTab } from "./integrations-tab";
 
 const TEST_RESOURCES = {
@@ -215,6 +224,7 @@ function renderTab(children: ReactNode) {
 
 function resetFixtures() {
   vi.clearAllMocks();
+  channelInstallationsRef.current = null;
   membersRef.current = [{ user_id: "user-1", role: "owner" }];
   installationsRef.current = {
     installations: [],
@@ -231,6 +241,29 @@ function resetFixtures() {
 
 describe("IntegrationsTab", () => {
   beforeEach(resetFixtures);
+
+  it.each(["owner", "member"] as const)("places independent summaries in each channel binding for %s", (role) => {
+    membersRef.current = [{ user_id: "user-1", role }];
+    const binding = (id: string) => ({ id, agent_id: agent.id, status: "active" });
+    channelInstallationsRef.current = {
+      lark: [binding("feishu-1"), binding("feishu-2"), { ...binding("retired"), status: "revoked" }, { ...binding("foreign"), agent_id: "other-agent" }],
+      dingtalk: [binding("dingtalk-1")],
+      wecom: [binding("wecom-1")],
+    };
+    renderTab(<IntegrationsTab agent={{ ...agent, owner_id: "other-owner" }} />);
+    for (const [id, title] of [
+      ["feishu-1", enSettings.lark.section_title],
+      ["feishu-2", enSettings.lark.section_title],
+      ["dingtalk-1", enSettings.dingtalk.section_title],
+      ["wecom-1", enSettings.wecom.section_title],
+    ]) {
+      const summary = screen.getByTestId(`completion-summary-${id}`);
+      expect(summary).toHaveAttribute("data-agent-id", agent.id);
+      expect(summary.closest("section")).toHaveTextContent(title!);
+    }
+    expect(screen.queryByTestId("completion-summary-retired")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("completion-summary-foreign")).not.toBeInTheDocument();
+  });
 
   it.each([
     { role: "owner", ownsAgent: false, permissionMode: "private", canManage: true },
@@ -360,6 +393,7 @@ describe("IntegrationsTab", () => {
   });
 
   it("keeps the member-visible group list available to a non-owner member", () => {
+    channelInstallationsRef.current = { dingtalk: [{ id: "inst-1", agent_id: "agent-1", status: "active" }] };
     membersRef.current = [{ user_id: "user-1", role: "member" }];
     installationsRef.current = {
       installations: [
@@ -576,7 +610,7 @@ describe("IntegrationsTab", () => {
     // must still surface its connected state instead of "coming soon"
     // (regression for the must-fix on MUL-2988).
     installationsRef.current = {
-      installations: [{ agent_id: "agent-1", status: "active" }],
+      installations: [{ id: "bound-installation", agent_id: "agent-1", status: "active" }],
       configured: true,
       install_supported: false,
     };

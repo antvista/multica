@@ -1,4 +1,30 @@
 {
+  "completion_summary": {
+    "title": "Issue completion summary push",
+    "enabled": "Push completion summaries",
+    "constraint": "Generated when the entire issue is completed; blocked states and progress are not pushed.",
+    "disable_hint": "Turning this off stops future and queued summaries for this channel only.",
+    "target": "Conversation",
+    "choose_target": "Choose a conversation",
+    "no_target": "Start a conversation with the bot in your connected messaging channel first.",
+    "unavailable": "Summary delivery is unavailable on this server.",
+    "unsupported": "This backend does not support completion summary push.",
+    "readonly": "Only the agent owner or workspace admins can change this setting.",
+    "save": "Save",
+    "reload": "Reload",
+    "last_delivery": "Last delivery",
+    "attempts": "Attempts: {{count}}",
+    "retry": "Retry delivery",
+    "retry_hint": "Retrying may send the summary again if the previous delivery was received.",
+    "status": {
+      "pending": "Queued",
+      "sending": "Sending",
+      "sent": "Delivered",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "unknown": "Unknown status"
+    }
+  },
   "gitlab_permissions": {
     "project_placeholder": "group/project",
     "branches_placeholder": "main, release",

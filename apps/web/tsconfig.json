@@ -63,7 +63,13 @@
     ".next/production-multica-176/20261229T021900Z-11677/types/**/*.ts",
     ".next/production-multica-176/20261229T021900Z-11677/dev/types/**/*.ts",
     ".next/production-multica-176/20261229T033628Z-38615/types/**/*.ts",
-    ".next/production-multica-176/20261229T033628Z-38615/dev/types/**/*.ts"
+    ".next/production-multica-176/20261229T033628Z-38615/dev/types/**/*.ts",
+    ".next/production-multica-176/20261229T062421Z-27101/types/**/*.ts",
+    ".next/production-multica-176/20261229T062421Z-27101/dev/types/**/*.ts",
+    ".next/production-multica-176/20261229T071244Z-54247/types/**/*.ts",
+    ".next/production-multica-176/20261229T071244Z-54247/dev/types/**/*.ts",
+    ".next/production-multica-176/20261229T092913Z-7755/types/**/*.ts",
+    ".next/production-multica-176/20261229T092913Z-7755/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

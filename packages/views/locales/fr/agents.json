@@ -1,4 +1,30 @@
 {
+  "completion_summary": {
+    "title": "Envoi du résumé de fin de tâche",
+    "enabled": "Envoyer les résumés de fin",
+    "constraint": "Généré lorsque la tâche entière est terminée ; les blocages et la progression ne sont pas envoyés.",
+    "disable_hint": "La désactivation arrête uniquement les résumés à venir et en attente pour ce canal.",
+    "target": "Conversation destinataire",
+    "choose_target": "Choisir une conversation",
+    "no_target": "Commencez une conversation avec le bot dans le canal de messagerie connecté.",
+    "unavailable": "L’envoi de résumés est indisponible sur ce serveur.",
+    "unsupported": "Ce backend ne prend pas en charge l’envoi de résumés de fin de tâche.",
+    "readonly": "Seuls le propriétaire de l’agent ou les administrateurs de l’espace de travail peuvent modifier ce réglage.",
+    "save": "Enregistrer",
+    "reload": "Recharger",
+    "last_delivery": "Dernier envoi",
+    "attempts": "Tentatives : {{count}}",
+    "retry": "Réessayer l’envoi",
+    "retry_hint": "Une nouvelle tentative peut envoyer le résumé en double si le précédent a été reçu.",
+    "status": {
+      "pending": "En attente",
+      "sending": "En cours d’envoi",
+      "sent": "Envoyé",
+      "failed": "Échec",
+      "cancelled": "Annulé",
+      "unknown": "Statut inconnu"
+    }
+  },
   "gitlab_permissions": {
     "project_placeholder": "group/project",
     "branches_placeholder": "main, release",

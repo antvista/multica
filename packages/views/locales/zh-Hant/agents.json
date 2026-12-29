@@ -1,4 +1,30 @@
 {
+  "completion_summary": {
+    "title": "任務完成摘要推送",
+    "enabled": "推送完成摘要",
+    "constraint": "整個任務進入完成狀態時產生；阻塞狀態和進度不會推送。",
+    "disable_hint": "關閉後僅停止此頻道後續和佇列中的摘要。",
+    "target": "接收對話",
+    "choose_target": "請選擇具體對話",
+    "no_target": "先在已綁定的訊息頻道與機器人建立對話。",
+    "unavailable": "目前伺服器暫不支援摘要投送。",
+    "unsupported": "此後端不支援任務完成摘要推送。",
+    "readonly": "僅智慧體擁有者或工作區管理員可修改。",
+    "save": "儲存",
+    "reload": "重新載入",
+    "last_delivery": "最近一次投送",
+    "attempts": "嘗試次數：{{count}}",
+    "retry": "重試投送",
+    "retry_hint": "如果上次已收到摘要，重試可能重複傳送。",
+    "status": {
+      "pending": "佇列中",
+      "sending": "傳送中",
+      "sent": "已投送",
+      "failed": "失敗",
+      "cancelled": "已取消",
+      "unknown": "狀態未知"
+    }
+  },
   "gitlab_permissions": {
     "project_placeholder": "group/project",
     "branches_placeholder": "main, release",

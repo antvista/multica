@@ -1,4 +1,6 @@
 import type { ZodType } from "zod";
+import type { AgentCompletionSummary, UpdateAgentCompletionSummaryRequest } from "../types/completion-summary";
+import { AgentCompletionSummarySchema, AgentCompletionSummaryWriteSchema, UpdateAgentCompletionSummarySchema } from "./schemas";
 import type { VCSConnection, GitLabMergeOptions, GitLabMergeRequestSnapshot, AgentGitLabMergePermission, AgentGitLabMergePermissionsResponse } from "../types/vcs";
 import { VCSConnectionSchema, ListVCSConnectionsSchema, ConnectVCSResponseSchema, CheckVCSConnectionSchema, GitLabMergeRequestSnapshotSchema, AgentGitLabMergePermissionsSchema, AgentGitLabMergePermissionSchema } from "./schemas";
 import { SquadConstructionOptionsSchema, SquadConstructionResponseSchema, SquadConstructionReceiptSchema, type SquadConstructionConfirmation, type SquadConstructionInput } from "../squads/construction";
@@ -1920,6 +1922,32 @@ export class ApiClient {
       method: "PUT", body: JSON.stringify({ permissions }),
     });
     return parseVCSResponse(raw, AgentGitLabMergePermissionsSchema, "PUT /api/agents/:id/gitlab-merge-permissions");
+  }
+
+  async getAgentCompletionSummary(id: string, installationId: string): Promise<AgentCompletionSummary> {
+    const raw = await this.fetch<unknown>(`/api/agents/${encodeURIComponent(id)}/channels/${encodeURIComponent(installationId)}/completion-summary`);
+    const parsed = parseWithFallback<AgentCompletionSummary | null>(raw, AgentCompletionSummarySchema, null, { endpoint: "getAgentCompletionSummary" });
+    if (!parsed || parsed.targets.some((target) => target.installation_id !== installationId)) throw new Error("Invalid completion summary response");
+    return parsed;
+  }
+
+  async updateAgentCompletionSummary(id: string, installationId: string, data: UpdateAgentCompletionSummaryRequest): Promise<AgentCompletionSummary> {
+    const input = UpdateAgentCompletionSummarySchema.parse(data);
+    const raw = await this.fetch<unknown>(`/api/agents/${encodeURIComponent(id)}/channels/${encodeURIComponent(installationId)}/completion-summary`, {
+      method: "PUT", body: JSON.stringify(input),
+    });
+    const parsed = parseWithFallback<AgentCompletionSummary | null>(raw, AgentCompletionSummaryWriteSchema, null, { endpoint: "updateAgentCompletionSummary" });
+    if (!parsed || parsed.targets.some((target) => target.installation_id !== installationId) || parsed.enabled !== input.enabled || (input.enabled && parsed.target_id !== input.target_id)) {
+      throw new Error("Invalid completion summary save response");
+    }
+    return parsed;
+  }
+
+  async retryAgentCompletionSummary(id: string, installationId: string, deliveryId: string): Promise<AgentCompletionSummary> {
+    const raw = await this.fetch<unknown>(`/api/agents/${encodeURIComponent(id)}/channels/${encodeURIComponent(installationId)}/completion-summary/deliveries/${encodeURIComponent(deliveryId)}/retry`, { method: "POST" });
+    const parsed = parseWithFallback<AgentCompletionSummary | null>(raw, AgentCompletionSummaryWriteSchema, null, { endpoint: "retryAgentCompletionSummary" });
+    if (!parsed || parsed.targets.some((target) => target.installation_id !== installationId) || !parsed.last_delivery || parsed.last_delivery.id !== deliveryId) throw new Error("Invalid completion summary retry response");
+    return parsed;
   }
 
   async getAgent(id: string): Promise<Agent> {

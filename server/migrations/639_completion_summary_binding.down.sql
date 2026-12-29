@@ -1,0 +1,2 @@
+ALTER TABLE agent_completion_summary DROP CONSTRAINT IF EXISTS agent_completion_summary_enabled_binding;
+ALTER TABLE agent_completion_summary DROP COLUMN IF EXISTS installation_id;

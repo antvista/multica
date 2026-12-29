@@ -1,4 +1,30 @@
 {
+  "completion_summary": {
+    "title": "タスク完了サマリーの送信",
+    "enabled": "完了サマリーを送信",
+    "constraint": "タスク全体が完了したときに生成します。ブロック状態や進捗は送信しません。",
+    "disable_hint": "オフにすると、このチャネルの今後の送信と待機中のサマリーだけを停止します。",
+    "target": "受信する会話",
+    "choose_target": "会話を選択",
+    "no_target": "まず接続済みのメッセージチャネルでボットとの会話を開始してください。",
+    "unavailable": "このサーバーではサマリーを送信できません。",
+    "unsupported": "このバックエンドは完了サマリーの送信に対応していません。",
+    "readonly": "エージェントの所有者またはワークスペース管理者のみ変更できます。",
+    "save": "保存",
+    "reload": "再読み込み",
+    "last_delivery": "最新の送信",
+    "attempts": "試行回数：{{count}}",
+    "retry": "送信を再試行",
+    "retry_hint": "前回のサマリーが届いていた場合、再試行で重複送信される可能性があります。",
+    "status": {
+      "pending": "送信待ち",
+      "sending": "送信中",
+      "sent": "送信済み",
+      "failed": "失敗",
+      "cancelled": "キャンセル済み",
+      "unknown": "状態不明"
+    }
+  },
   "gitlab_permissions": {
     "project_placeholder": "group/project",
     "branches_placeholder": "main, release",

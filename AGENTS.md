@@ -67,6 +67,7 @@ Docs-only changes can use link/reference checks and `git diff --check`; state th
 - Optimistic field patches require a predictable result, rare failure, trivial rollback, and staying on the current screen. Snapshot before patching, roll back on failure, and invalidate uncertain projections on settle.
 - Create/delete/leave and confirmation flows await the server before navigation or cleanup; do not optimistically delete entities. Exceptions: workspace leave (known debt under Desktop Rules) and mobile inbox mark-read (mobile instructions).
 - Message sends use visible pending state and retry on failure.
+- Completion-summary delivery is opt-in per agent channel binding and defaults off; each binding has its own verified target, delivery state and retry, and all enabled bindings receive a completion independently. Only an issue's transition into the done category triggers it, not a run ending, dispatch, progress or cancellation. Use the assignee agent or squad leader's verified channel target, preserve channel messaging policy and existing chat replies, and record delivery outcomes; never claim sending succeeded before the channel confirms it.
 
 ## API Compatibility
 
@@ -79,6 +80,7 @@ Installed desktop clients may talk to newer backends. Preserve response compatib
 
 ## Database and Migration Rules
 
+- Never change the schema of an already-applied migration in place. Add incremental migrations so existing databases and fresh installs reach the same schema without clearing migration history or recreating tables.
 - Do not add foreign keys, cascading deletes, or cascading updates. Validate relationships and clean up dependents in application code, using a transaction when the operation must be atomic.
 - Every migration-created index, including indexes on new tables, uses `CREATE [UNIQUE] INDEX CONCURRENTLY`. Each concurrent index build gets its own single-statement migration file; the runner executes files outside an explicit transaction.
 - Conditionally skipped migrations are still recorded in `schema_migrations`. Later DDL touching conditional objects must be idempotent (`IF EXISTS` / `IF NOT EXISTS`); document recovery if the missing object would break runtime behavior.

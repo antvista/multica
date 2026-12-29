@@ -35,6 +35,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/integrations/dingtalk"
 	"github.com/multica-ai/multica/server/internal/integrations/lark"
 	"github.com/multica-ai/multica/server/internal/integrations/slack"
+	summarytransport "github.com/multica-ai/multica/server/internal/integrations/tasksummary"
 	"github.com/multica-ai/multica/server/internal/integrations/telegram"
 	"github.com/multica-ai/multica/server/internal/integrations/wecom"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
@@ -535,6 +536,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	// configured, or (Slack/B2) the platform drives ONE deployment-level
 	// connection of its own outside the per-installation supervisor. The Router
 	// is the single shared inbound handler injected into every Channel.
+	summaryConfig := summarytransport.Config{}
 	channelRegistry := channel.NewRegistry()
 	channelRouter := engine.NewRouter(h.IssueService, h.TaskService, queries, engine.RouterConfig{
 		Logger: slog.Default(), Lifecycle: h,
@@ -884,6 +886,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			slog.Error("dingtalk: secretbox.New failed; integration disabled", "error", err)
 		} else {
 			dingtalkClient := dingtalk.NewClient(nil, "")
+			summaryConfig.DingTalkOpen = box.Open
+			summaryConfig.DingTalkClient = dingtalkClient
 			bindingSvc := dingtalk.NewBindingTokenService(queries, pool)
 			h.DingTalkBindingTokens = bindingSvc
 			replier := dingtalk.NewOutboundReplier(dingtalk.OutboundReplierConfig{
@@ -967,6 +971,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				if wecomSenders == nil {
 					wecomSenders = wecom.NewSendersRegistry()
 				}
+				summaryConfig.WecomSend = wecom.NewCompletionSummarySender(wecomSenders)
 				// One registry, one metrics sink. Every outbound write goes
 				// through here, and so do the counters that say how the
 				// bubble ended — which is why the outbound subscriber takes
@@ -1247,6 +1252,15 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		}
 	} else {
 		slog.Info("telegram integration disabled (MULTICA_TELEGRAM_SECRET_KEY not set)")
+	}
+
+	summaryConfig.LarkClient = h.LarkAPIClient
+	if h.LarkInstallations != nil {
+		summaryConfig.LarkCredentials = h.LarkInstallations
+	}
+	if h.CompletionSummary != nil {
+		h.CompletionSummary.SetSender(summarytransport.NewSender(queries, summaryConfig))
+		h.CompletionSummary.Register(bus)
 	}
 
 	// Composio integration (MUL-3720). Gated by COMPOSIO_API_KEY plus the
@@ -2346,6 +2360,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Put("/env", h.UpdateAgentEnv)
 					r.Get("/gitlab-merge-permissions", h.GetAgentGitLabMergePermissions)
 					r.Put("/gitlab-merge-permissions", h.PutAgentGitLabMergePermissions)
+					r.Get("/channels/{installationId}/completion-summary", h.GetAgentCompletionSummary)
+					r.Put("/channels/{installationId}/completion-summary", h.PutAgentCompletionSummary)
+					r.Post("/channels/{installationId}/completion-summary/deliveries/{deliveryId}/retry", h.RetryAgentCompletionSummary)
 				})
 			})
 

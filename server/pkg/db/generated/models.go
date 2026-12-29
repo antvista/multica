@@ -63,6 +63,16 @@ type AgentBuilderDraft struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type AgentCompletionSummary struct {
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	AgentID        pgtype.UUID        `json:"agent_id"`
+	Enabled        bool               `json:"enabled"`
+	TargetID       pgtype.UUID        `json:"target_id"`
+	EnabledAt      pgtype.Timestamptz `json:"enabled_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	InstallationID pgtype.UUID        `json:"installation_id"`
+}
+
 type AgentGitlabMergePermission struct {
 	WorkspaceID             pgtype.UUID `json:"workspace_id"`
 	AgentID                 pgtype.UUID `json:"agent_id"`
@@ -644,6 +654,26 @@ type CommentReaction struct {
 	ActorID     pgtype.UUID        `json:"actor_id"`
 	Emoji       string             `json:"emoji"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type CompletionSummaryDelivery struct {
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	AgentID           pgtype.UUID        `json:"agent_id"`
+	IssueID           pgtype.UUID        `json:"issue_id"`
+	IssueRevision     int64              `json:"issue_revision"`
+	IssueIdentifier   string             `json:"issue_identifier"`
+	TargetID          pgtype.UUID        `json:"target_id"`
+	InstallationID    pgtype.UUID        `json:"installation_id"`
+	Title             string             `json:"title"`
+	RenderedMarkdown  string             `json:"rendered_markdown"`
+	Status            string             `json:"status"`
+	Attempts          int32              `json:"attempts"`
+	LastError         pgtype.Text        `json:"last_error"`
+	UpstreamMessageID pgtype.Text        `json:"upstream_message_id"`
+	DeliveredAt       pgtype.Timestamptz `json:"delivered_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 }
 
 type ContactSalesInquiry struct {

@@ -1,5 +1,44 @@
 import { z } from "zod";
 
+const CompletionSummaryTargetSchema = z.object({
+  id: z.string().trim().min(1),
+  installation_id: z.string().trim().min(1),
+  channel_type: z.string(),
+  chat_id: z.string().trim().min(1),
+  chat_type: z.string(),
+  label: z.string(),
+});
+
+const CompletionSummaryDeliverySchema = z.object({
+  id: z.string().trim().min(1),
+  issue_id: z.string().trim().min(1),
+  issue_identifier: z.string().default(""),
+  status: z.enum(["pending", "sending", "sent", "failed", "cancelled", "unknown"]).catch("unknown"),
+  title: z.string().default(""),
+  attempts: z.number().int().nonnegative().default(0),
+  error: z.string().nullable().default(null),
+  delivered_at: z.string().nullable().default(null),
+  created_at: z.string().default(""),
+});
+
+export const AgentCompletionSummarySchema = z.object({
+  enabled: z.boolean().default(false),
+  can_manage: z.boolean().default(false),
+  available: z.boolean().default(false),
+  target_id: z.string().trim().min(1).nullable().default(null),
+  targets: z.array(CompletionSummaryTargetSchema).default([]),
+  last_delivery: CompletionSummaryDeliverySchema.nullable().default(null),
+});
+
+export const AgentCompletionSummaryWriteSchema = AgentCompletionSummarySchema.extend({
+  enabled: z.boolean(),
+});
+
+export const UpdateAgentCompletionSummarySchema = z.object({
+  enabled: z.boolean(),
+  target_id: z.string().trim().min(1).nullable(),
+}).refine((value) => !value.enabled || value.target_id !== null);
+
 import { normalizeIssueStatusCategory } from "../issues/config/status";
 import type {
   WorkflowHandoffPreview,

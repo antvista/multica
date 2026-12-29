@@ -140,6 +140,16 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"628_squad_construction_receipt_key":                        "squad_construction_receipt_key",
+	"630_vcs_merge_authorization_key":                           "vcs_merge_authorization_key",
+	"632_agent_gitlab_merge_permission_key":                     "agent_gitlab_merge_permission_key",
+	"634_completion_summary_settings_key":                       "agent_completion_summary_key",
+	"635_completion_summary_delivery_key":                       "completion_summary_delivery_key",
+	"636_completion_summary_delivery_id":                        "completion_summary_delivery_id",
+	"637_completion_summary_pending":                            "completion_summary_pending",
+	"638_completion_summary_latest":                             "completion_summary_latest",
+	"640_completion_summary_binding_key":                        "agent_completion_summary_binding_key",
+	"642_completion_summary_binding_latest":                     "completion_summary_binding_latest",
 	"610_workflow_graph_unique":                                 "issue_workflow_graph_workflow_uidx",
 	"611_workflow_graph_run_unique":                             "issue_workflow_graph_run_id_uidx",
 	"612_workflow_graph_run_request":                            "issue_workflow_graph_run_request_uidx",
@@ -385,6 +395,8 @@ var concurrentIndexCleanups = map[string]string{
 // the retry, while a bare CREATE would stay wedged on "already exists"; both
 // cases need direction-specific cleanup before the rollback can retry safely.
 var concurrentDownIndexCleanups = map[string]string{
+	"641_completion_summary_legacy_key":                     "agent_completion_summary_key",
+	"643_completion_summary_legacy_latest":                  "completion_summary_latest",
 	"620_skill_version_primary_rollback":                    "skill_version_primary_restore_idx",
 	"623_task_skill_selection_primary_rollback":             "task_skill_selection_primary_restore_idx",
 	"626_task_skill_preparation_primary_rollback":           "task_skill_preparation_primary_restore_idx",
