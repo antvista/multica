@@ -25,29 +25,29 @@ export function AgentAccessSettings({
   const { t } = useT("agents");
 
   return (
-    <>
-    <SettingsSection
-      title={t(($) => $.access.section_title)}
-    >
-      <SettingsCard>
-        <AccessPicker
-          permissionMode={agent.permission_mode}
-          invocationTargets={agent.invocation_targets}
-          visibility={agent.visibility}
-          members={members}
-          ownerId={agent.owner_id}
-          canEdit={
-            currentUserId !== null && agent.owner_id === currentUserId
-          }
-          hasComposioAllowlist={
-            (agent.composio_toolkit_allowlist ?? []).length > 0
-          }
-          onDirtyChange={onDirtyChange}
-          onChange={(next) => onUpdate(agent.id, next)}
-        />
-      </SettingsCard>
-    </SettingsSection>
-    <AgentGitLabPermissions agentId={agent.id} />
-    </>
+    <div className="space-y-8">
+      <SettingsSection
+        title={t(($) => $.access.section_title)}
+      >
+        <SettingsCard>
+          <AccessPicker
+            permissionMode={agent.permission_mode}
+            invocationTargets={agent.invocation_targets}
+            visibility={agent.visibility}
+            members={members}
+            ownerId={agent.owner_id}
+            canEdit={
+              currentUserId !== null && agent.owner_id === currentUserId
+            }
+            hasComposioAllowlist={
+              (agent.composio_toolkit_allowlist ?? []).length > 0
+            }
+            onDirtyChange={onDirtyChange}
+            onChange={(next) => onUpdate(agent.id, next)}
+          />
+        </SettingsCard>
+      </SettingsSection>
+      <AgentGitLabPermissions agentId={agent.id} />
+    </div>
   );
 }

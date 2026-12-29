@@ -15,7 +15,7 @@ import { AgentGitLabPermissions } from "./agent-gitlab-permissions";
 const connection = { id: "connection-1", provider: "gitlab", account_login: "bot", instance_url: "https://gitlab.example" };
 const permission: AgentGitLabMergePermission = { connection_id: "connection-1", project_path: "group/project", target_branches: ["main"], allow_squash: false, allow_remove_source_branch: false };
 const response = { permissions: [permission], can_manage: true, available: true };
-const branchesLabel = "Target branches (comma or newline separated, no wildcards)";
+const branchesLabel = "Target branches";
 function DraftEditor() {
   const [value, onChange] = useState<AgentGitLabMergePermission[]>([]);
   return <><AgentGitLabPermissions value={value} onChange={onChange} /><output data-testid="value">{JSON.stringify(value)}</output></>;
@@ -34,6 +34,38 @@ beforeEach(() => {
 });
 
 describe("agent GitLab permission configuration", () => {
+  it("uses one settings card per scope with aligned fields and separate actions", async () => {
+    const { container } = mount();
+    const project = await screen.findByRole("textbox", { name: "Project path" });
+    expect(screen.getByRole("heading", { name: "Scope 1" })).toBeVisible();
+    expect(container.querySelectorAll('[data-slot="card"]')).toHaveLength(1);
+    expect(container.querySelector('[data-slot="card"] [data-slot="card"]')).toBeNull();
+    expect(project.closest(".scroll-mt-6")).toHaveClass("sm:flex-row", "sm:justify-between");
+    expect(screen.getByRole("textbox", { name: branchesLabel })).toHaveAccessibleDescription(
+      "Separate names with commas or newlines. Wildcards are not allowed.",
+    );
+    expect(screen.getByRole("button", { name: "Add scope" }).closest('[data-slot="card"]')).toBeNull();
+    expect(screen.getByRole("button", { name: "Save permissions" }).parentElement).toHaveClass("justify-end");
+    expect(screen.getAllByRole("switch")).toHaveLength(2);
+  });
+
+  it("saves the existing permission flags from the shared switches", async () => {
+    const user = userEvent.setup();
+    mount();
+    const squash = await screen.findByRole("switch", { name: "Allow squash" });
+    const removeSource = screen.getByRole("switch", { name: "Allow source branch deletion" });
+    expect(squash).not.toBeChecked();
+    expect(removeSource).not.toBeChecked();
+    await user.click(squash);
+    await user.click(removeSource);
+    expect(squash).toBeChecked();
+    expect(removeSource).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Save permissions" }));
+    await waitFor(() => expect(mocks.updateAgentGitLabMergePermissions).toHaveBeenCalledWith("agent-1", [{
+      ...permission, allow_squash: true, allow_remove_source_branch: true,
+    }]));
+  });
+
   it("starts ungranted and filters connections while accepting exact comma/newline scopes", async () => {
     const user = userEvent.setup();
     mount(<DraftEditor />);
@@ -47,7 +79,7 @@ describe("agent GitLab permission configuration", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Project path" }), { target: { value: "group/project" } });
     fireEvent.change(screen.getByRole("textbox", { name: branchesLabel }), { target: { value: "main, release\nmain\nrelease/1" } });
     expect(JSON.parse(screen.getByTestId("value").textContent!)).toEqual([{ ...permission, target_branches: ["main", "release", "release/1"] }]);
-    expect(screen.getAllByRole("checkbox").every((checkbox) => checkbox.getAttribute("aria-checked") === "false")).toBe(true);
+    expect(screen.getAllByRole("switch").every((control) => control.getAttribute("aria-checked") === "false")).toBe(true);
   });
 
   it("saves the complete group once and revokes with an empty group", async () => {
