@@ -1,47 +1,51 @@
 #!/bin/sh
 set -eu
-# Never trace values, Kubernetes credentials, or rendered release manifests.
 set +x
-: "${TARGET_NAMESPACE:?}" "${RELEASE_NAME:?}" "${FRONTEND_DOMAIN:?}" "${BACKEND_DOMAIN:?}"
-: "${EXISTING_SECRET:?}" "${IMAGE_PULL_SECRET:?}" "${VALUES_FILE:?}" "${IMAGE_TAG:?}" "${IMAGE_REGISTRY:?}"
 
-set -- "${1:?Usage: sh ci/deploy.sh package|deploy}" \
-    --namespace "$TARGET_NAMESPACE" -f "$VALUES_FILE" \
-    --set-string "existingSecret=$EXISTING_SECRET" \
-    --set-string "imagePullSecrets[0].name=$IMAGE_PULL_SECRET" \
-    --set-string "images.backend.repository=$IMAGE_REGISTRY/multica-backend" \
-    --set-string "images.backend.tag=$IMAGE_TAG" \
-    --set-string "images.frontend.repository=$IMAGE_REGISTRY/multica-web" \
-    --set-string "images.frontend.tag=$IMAGE_TAG" \
-    --set-string "ingress.frontend.host=$FRONTEND_DOMAIN" \
-    --set-string "ingress.backend.host=$BACKEND_DOMAIN" \
-    --set-string "backend.config.appUrl=https://$FRONTEND_DOMAIN" \
-    --set-string "backend.config.frontendOrigin=https://$FRONTEND_DOMAIN" \
-    --set-string "backend.config.localUploadBaseUrl=https://$BACKEND_DOMAIN" \
-    --set backend.configCheck.enabled=true
-mode=$1
-shift
-case "$mode" in
-    package)
-        helm lint deploy/helm/multica "$@"
-        # Validate both ingress TLS and workload/storage/resource settings locally.
-        helm template "$RELEASE_NAME" deploy/helm/multica "$@" >/dev/null
-        mkdir -p artifacts
-        helm package deploy/helm/multica --version "0.1.0-$IMAGE_TAG" --app-version "$IMAGE_TAG" --destination artifacts
-        ;;
-    deploy)
-        [ "${DEPLOY_PRODUCTION:-false}" = true ] || { echo 'Deployment not authorized' >&2; exit 1; }
-        # Existence checks only: never copy, print, or export application Secrets.
-        kubectl get namespace "$TARGET_NAMESPACE" -o name >/dev/null
-        kubectl -n "$TARGET_NAMESPACE" get secret "$EXISTING_SECRET" -o name >/dev/null
-        kubectl -n "$TARGET_NAMESPACE" get secret "$IMAGE_PULL_SECRET" -o name >/dev/null
-        # Do not use --atomic: application rollback cannot undo forward migrations.
-        helm upgrade --install "$RELEASE_NAME" "artifacts/multica-0.1.0-$IMAGE_TAG.tgz" "$@" --wait --timeout 15m --history-max 10 >/dev/null
-        kubectl -n "$TARGET_NAMESPACE" rollout status "deployment/$RELEASE_NAME-backend" --timeout=10m
-        kubectl -n "$TARGET_NAMESPACE" rollout status "deployment/$RELEASE_NAME-frontend" --timeout=10m
-        kubectl -n "$TARGET_NAMESPACE" exec "deployment/$RELEASE_NAME-backend" -c backend -- /app/server --check-config
-        kubectl -n "$TARGET_NAMESPACE" exec "deployment/$RELEASE_NAME-backend" -c backend -- wget -q -O /dev/null http://127.0.0.1:8080/healthz
-        kubectl -n "$TARGET_NAMESPACE" exec "deployment/$RELEASE_NAME-frontend" -c frontend -- node -e 'fetch("http://127.0.0.1:3000").then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))'
-        ;;
-    *) echo 'Usage: sh ci/deploy.sh package|deploy' >&2; exit 2 ;;
+[ "${1:-}" = deploy ] && [ "$#" = 1 ] || { echo 'Usage: sh ci/deploy.sh deploy' >&2; exit 2; }
+[ "${DEPLOY_PRODUCTION:-false}" = true ] || { echo 'Production deployment is not authorized' >&2; exit 1; }
+: "${TARGET_NAMESPACE:?}" "${APP_NAME:?}" "${BUILD_COMPONENT:?}" "${BUILD_NUMBER:?}"
+: "${IMAGE_PULL_SECRET:?}" "${TLS_SECRET_NAME:?}" "${DEPLOY_DIR:?}" "${DEPLOY_ROOT:?}" "${SERVER_PORT:?}"
+case "$BUILD_COMPONENT" in backend|frontend) ;; *) echo 'Invalid BUILD_COMPONENT' >&2; exit 1;; esac
+case "$TARGET_NAMESPACE" in ops|default|kube-*) echo 'Independent application namespace required' >&2; exit 1;; esac
+case "$DEPLOY_DIR" in "$DEPLOY_ROOT/multica-native-$BUILD_COMPONENT-$BUILD_NUMBER") ;; *) echo 'Invalid DEPLOY_DIR' >&2; exit 1;; esac
+[ -f "$DEPLOY_DIR/manifest.json" ] || { echo 'Native deployment manifest missing' >&2; exit 1; }
+for name in "$TARGET_NAMESPACE" "$APP_NAME"; do
+    case "$name" in -*|*-|*[!a-z0-9-]*) echo 'Invalid application target' >&2; exit 1;; esac
+done
+if [ "$BUILD_COMPONENT" = backend ]; then
+    case "${POSTGRES_MODE:-external}" in external|builtin) ;; *) echo 'Invalid POSTGRES_MODE' >&2; exit 1;; esac
+fi
+
+ROLLOUT_TIMEOUT_SECONDS=${ROLLOUT_TIMEOUT_SECONDS:-600}
+case "$ROLLOUT_TIMEOUT_SECONDS" in
+    *[!0-9]*|'') echo 'Invalid ROLLOUT_TIMEOUT_SECONDS' >&2; exit 1 ;;
 esac
+[ "$ROLLOUT_TIMEOUT_SECONDS" -ge 1 ] && [ "$ROLLOUT_TIMEOUT_SECONDS" -le 3600 ] || {
+    echo 'Invalid ROLLOUT_TIMEOUT_SECONDS' >&2; exit 1
+}
+
+# Only existence checks: never print or copy the registry/TLS credentials.
+kubectl get namespace "$TARGET_NAMESPACE" -o name >/dev/null
+kubectl -n "$TARGET_NAMESPACE" get secret "$IMAGE_PULL_SECRET" -o name >/dev/null
+kubectl -n "$TARGET_NAMESPACE" get secret "$TLS_SECRET_NAME" -o name >/dev/null
+# Separate field managers and resource lists keep the other component unchanged.
+kubectl -n "$TARGET_NAMESPACE" apply --server-side --field-manager="multica-$BUILD_COMPONENT-ci" \
+    -f "$DEPLOY_DIR/manifest.json" >/dev/null
+
+if [ "$BUILD_COMPONENT" = backend ]; then
+    case "${POSTGRES_MODE:-external}" in
+        builtin) kubectl -n "$TARGET_NAMESPACE" rollout status "deployment/$APP_NAME-postgres" --timeout="${ROLLOUT_TIMEOUT_SECONDS}s" ;;
+        external) ;;
+        *) echo 'Invalid POSTGRES_MODE' >&2; exit 1 ;;
+    esac
+    kubectl -n "$TARGET_NAMESPACE" rollout status "deployment/$APP_NAME-backend" --timeout="${ROLLOUT_TIMEOUT_SECONDS}s"
+    kubectl -n "$TARGET_NAMESPACE" exec "deployment/$APP_NAME-backend" -c backend -- /app/server --check-config
+    kubectl -n "$TARGET_NAMESPACE" exec "deployment/$APP_NAME-backend" -c backend -- \
+        wget -q -O /dev/null "http://127.0.0.1:$SERVER_PORT/healthz"
+else
+    kubectl -n "$TARGET_NAMESPACE" rollout status "deployment/$APP_NAME-frontend" --timeout="${ROLLOUT_TIMEOUT_SECONDS}s"
+    kubectl -n "$TARGET_NAMESPACE" exec "deployment/$APP_NAME-frontend" -c frontend -- node -e \
+        'fetch("http://127.0.0.1:"+process.env.PORT+"/login").then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))'
+fi
+# Failed rollout or migrations remain failures; no implicit database/application rollback.

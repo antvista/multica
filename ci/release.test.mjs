@@ -1,138 +1,206 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { validate, metadata } from './release.mjs';
+import { cleanup, metadata, renderPrivate, validate } from './release.mjs';
 
 const ci = dirname(fileURLToPath(import.meta.url));
-function fixture(t) {
-  const root = mkdtempSync(resolve(tmpdir(), 'multica-ci-test-'));
+const jobs = ['InfraCommon-Prod-Multica.Jenkinsfile', 'InfraCommon-Prod-Multica-Frontend.Jenkinsfile'];
+function fixture(t, component = 'backend', deploy = false) {
+  const root = mkdtempSync(resolve(tmpdir(), 'multica-native-ci-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(resolve(root, 'ci'));
-  writeFileSync(resolve(root, 'ci/production.yaml'), 'backend:\n  replicas: 2\nfrontend:\n  replicas: 2\n');
-  return { root, env: {
-    TARGET_NAMESPACE: 'multica-prod', RELEASE_NAME: 'multica', FRONTEND_DOMAIN: 'tasks.example.com',
-    BACKEND_DOMAIN: 'api.example.com', EXISTING_SECRET: 'application-secret', IMAGE_PULL_SECRET: 'registry-secret',
-    VALUES_FILE: 'ci/production.yaml', SOURCE_COMMIT: 'a'.repeat(40), BUILD_NUMBER: '17', IMAGE_TAG: `${'a'.repeat(12)}-17`,
-    BUILD_DATE: '2026-12-30T00:00:00Z', IMAGE_REGISTRY: 'registry.example.com/nova-inf', DEPLOY_PRODUCTION: 'false',
-  } };
+  const workspace = resolve(root, 'source checkout');
+  mkdirSync(workspace);
+  const env = {
+    BUILD_COMPONENT: component, WORKSPACE: workspace, DEPLOY_ROOT: resolve(root, 'memory volume'),
+    BRANCH_NAME: 'master', SOURCE_COMMIT: 'a'.repeat(40), BUILD_NUMBER: '17', IMAGE_TAG: 'a'.repeat(12) + '-17',
+    IMAGE_REGISTRY: 'registry.example.com/team', IMAGE_NAME: component === 'backend' ? 'multica-backend' : 'multica-web',
+    BUILD_DATE: '2026-12-30T00:00:00Z', DEPLOY_PRODUCTION: String(deploy),
+    TARGET_NAMESPACE: 'multica-prod', APP_NAME: 'multica', FRONTEND_DOMAIN: 'tasks.example.com', BACKEND_DOMAIN: 'api.example.com',
+    IMAGE_PULL_SECRET: 'registry-auth', TLS_SECRET_NAME: 'application-tls', INGRESS_CLASS: 'nginx',
+    SERVER_PORT: component === 'backend' ? '8080' : '3000', REPLICAS: '1', POSTGRES_MODE: 'external',
+    POSTGRES_HOST: 'database.internal', POSTGRES_DATABASE: 'multica', POSTGRES_USER: 'multica', POSTGRES_PORT: '5432',
+    AUTH_PROVIDER: 'oidc', AUTH_CLIENT_ID: 'fake-client', OIDC_ISSUER_URL: 'https://identity.example.com',
+    VCS_ENABLED: 'false', POSTGRES_PASSWORD_CREDENTIALS_ID: 'pg-password', REDIS_URL_CREDENTIALS_ID: 'redis-url',
+    JWT_SECRET_CREDENTIALS_ID: 'jwt-key', AUTH_CLIENT_SECRET_CREDENTIALS_ID: 'oidc-secret',
+    KUBE_CREDENTIALS_ID: 'cluster-credential', KUBE_API_SERVER: 'https://cluster.example.com:6443',
+    PRODUCTION_APPROVERS: 'release-operator', PRODUCTION_BRANCHES: 'master,release/stable',
+  };
+  env.DEPLOY_DIR = resolve(env.DEPLOY_ROOT, `multica-native-${component}-17`);
+  return { root, workspace, env };
+}
+const secrets = {
+  POSTGRES_PASSWORD: 'test-password@:/#%密钥', REDIS_URL: 'redis://:test-redis-secret@redis.internal:6379/0',
+  JWT_SECRET: 'test-jwt-not-a-shipped-default', AUTH_CLIENT_SECRET: 'test-identity-secret',
+};
+
+for (const component of ['backend', 'frontend']) {
+  test(`${component} build-only does not require database or cluster configuration`, t => {
+    const { env } = fixture(t, component);
+    const minimal = Object.fromEntries(['BUILD_COMPONENT', 'BRANCH_NAME', 'SOURCE_COMMIT', 'BUILD_NUMBER', 'IMAGE_TAG', 'IMAGE_NAME', 'IMAGE_REGISTRY', 'DEPLOY_PRODUCTION'].map(key => [key, env[key]]));
+    validate(minimal);
+    for (const [key, value] of [['IMAGE_TAG', 'latest'], ['SOURCE_COMMIT', 'unknown'], ['BRANCH_NAME', 'master;bad'], ['IMAGE_REGISTRY', 'https://registry.test/team'], ['BUILD_COMPONENT', 'all']]) {
+      assert.throws(() => validate({ ...minimal, [key]: value }));
+    }
+  });
+
+  test(`${component} metadata contains only its own image and artifacts`, t => {
+    const { workspace, env } = fixture(t, component);
+    const artifacts = resolve(workspace, 'artifacts');
+    mkdirSync(artifacts);
+    for (const name of ['backend', 'frontend']) writeFileSync(resolve(artifacts, `${name}.digest`), `sha256:${'b'.repeat(64)}`);
+    writeFileSync(resolve(artifacts, 'multica-linux-amd64'), 'test CLI');
+    writeFileSync(resolve(artifacts, 'manifest.json'), JSON.stringify(secrets));
+    const result = metadata({ ...env, ...secrets, KUBECONFIG: '/private/config' }, workspace);
+    assert.equal(result.component, component);
+    assert.equal(result.deploymentRequested, false);
+    assert.match(result.image, new RegExp(`${env.IMAGE_NAME}@sha256:`));
+    const output = readFileSync(resolve(artifacts, 'build-metadata.json'), 'utf8');
+    for (const value of Object.values(secrets)) assert.ok(!output.includes(value));
+    assert.doesNotMatch(output, /KUBECONFIG|POSTGRES|CREDENTIALS|database.internal/);
+    const hashes = readFileSync(resolve(artifacts, 'SHA256SUMS'), 'utf8');
+    assert.match(hashes, new RegExp(`${component}\\.digest`));
+    assert.ok(!hashes.includes(component === 'backend' ? 'frontend.digest' : 'backend.digest'));
+    assert.ok(!hashes.includes('manifest.json'));
+    assert.equal(hashes.includes('multica-linux-amd64'), component === 'backend');
+  });
 }
 
-test('mandatory inputs reject unknown targets, unsafe shell values and floating tags', t => {
-  const { root, env } = fixture(t);
-  validate(env, root);
-  for (const key of ['TARGET_NAMESPACE', 'RELEASE_NAME', 'FRONTEND_DOMAIN', 'BACKEND_DOMAIN', 'EXISTING_SECRET', 'IMAGE_PULL_SECRET', 'VALUES_FILE']) {
-    assert.throws(() => validate({ ...env, [key]: '' }, root), undefined, key);
+test('production requires public parameters and administrator-owned approval/branch policy', t => {
+  const { env } = fixture(t, 'backend', true);
+  validate(env);
+  for (const key of ['TARGET_NAMESPACE', 'APP_NAME', 'TLS_SECRET_NAME', 'POSTGRES_HOST', 'POSTGRES_PASSWORD_CREDENTIALS_ID', 'JWT_SECRET_CREDENTIALS_ID', 'PRODUCTION_APPROVERS', 'PRODUCTION_BRANCHES', 'KUBE_CREDENTIALS_ID']) {
+    assert.throws(() => validate({ ...env, [key]: '' }), undefined, key);
   }
-  for (const [key, value] of [['TARGET_NAMESPACE', 'ops'], ['TARGET_NAMESPACE', 'default'], ['RELEASE_NAME', 'x;echo bad'],
-    ['FRONTEND_DOMAIN', 'a.com,backend.replicas=0'], ['IMAGE_TAG', 'latest'], ['VALUES_FILE', '../outside.yaml']]) {
-    assert.throws(() => validate({ ...env, [key]: value }, root), undefined, `${key}=${value}`);
-  }
-  assert.throws(() => validate({ ...env, DEPLOY_PRODUCTION: 'true' }, root), /APPROVERS/);
-  validate({ ...env, DEPLOY_PRODUCTION: 'true', PRODUCTION_APPROVERS: 'release-ops,alice@example.com' }, root);
+  assert.throws(() => validate({ ...env, KUBE_API_SERVER: 'https://user:password@cluster.example.com' }), /KUBE_API_SERVER/);
+  assert.throws(() => validate({ ...env, KUBE_API_SERVER: 'http://cluster.example.com' }), /KUBE_API_SERVER/);
+  assert.throws(() => validate({ ...env, BRANCH_NAME: 'feature/unapproved' }), /authorized/);
 });
 
-test('values cannot escape checkout or contain application credentials', t => {
-  const { root, env } = fixture(t);
-  const outside = mkdtempSync(resolve(tmpdir(), 'multica-ci-outside-'));
-  t.after(() => rmSync(outside, { recursive: true, force: true }));
-  writeFileSync(resolve(outside, 'values.yaml'), 'backend: {}');
-  symlinkSync(resolve(outside, 'values.yaml'), resolve(root, 'ci/link.yaml'));
-  assert.throws(() => validate({ ...env, VALUES_FILE: 'ci/link.yaml' }, root), /escapes the checkout/);
-  for (const values of ['JWT_SECRET: do-not-print', 'OIDC_CLIENT_SECRET: do-not-print', 'redisUrl: redis://user:do-not-print@host:6379']) {
-    writeFileSync(resolve(root, env.VALUES_FILE), values);
-    assert.throws(() => validate(env, root), /Sensitive configuration/);
-  }
+for (const component of ['backend', 'frontend']) {
+  test(`${component} private resources stay outside checkout and cleanup is bounded`, t => {
+    const { workspace, env } = fixture(t, component, true);
+    const path = renderPrivate({ ...env, ...secrets });
+    assert.equal(path, resolve(env.DEPLOY_DIR, 'manifest.json'));
+    assert.equal(statSync(path).mode & 0o777, 0o600);
+    assert.equal(statSync(env.DEPLOY_DIR).mode & 0o777, 0o700);
+    assert.ok(!path.startsWith(workspace + '/'));
+    const resources = JSON.parse(readFileSync(path, 'utf8'));
+    assert.equal(resources.kind, 'List');
+    if (component === 'backend') {
+      const data = resources.items.find(item => item.kind === 'Secret').data;
+      const url = new URL(Buffer.from(data.DATABASE_URL, 'base64').toString());
+      assert.equal(decodeURIComponent(url.password), secrets.POSTGRES_PASSWORD);
+    } else {
+      assert.equal(resources.items.length, 4);
+      assert.ok(resources.items.every(item => item.metadata.name.startsWith('multica-frontend')));
+      assert.ok(!JSON.stringify(resources).includes('POSTGRES_PASSWORD'));
+    }
+    const foreign = resolve(env.DEPLOY_DIR, 'unowned.txt');
+    writeFileSync(foreign, 'keep');
+    assert.throws(() => cleanup(env));
+    assert.ok(existsSync(foreign));
+    assert.ok(!existsSync(path));
+    rmSync(foreign);
+    cleanup(env);
+    assert.ok(!existsSync(env.DEPLOY_DIR));
+  });
+}
+
+test('private rendering rejects wrong directories, missing secrets and build-only use', t => {
+  const { env, workspace } = fixture(t, 'backend', true);
+  assert.throws(() => renderPrivate({ ...env, ...secrets, DEPLOY_DIR: resolve(workspace, 'private') }), /DEPLOY_DIR/);
+  assert.throws(() => renderPrivate({ ...env, ...secrets, DEPLOY_ROOT: workspace }), /outside/);
+  assert.throws(() => renderPrivate({ ...env, JWT_SECRET: '' }), /POSTGRES_PASSWORD|JWT_SECRET/);
+  assert.throws(() => renderPrivate({ ...env, ...secrets, DEPLOY_PRODUCTION: 'false' }), /authorized/);
+  assert.ok(!existsSync(env.DEPLOY_DIR));
 });
 
-test('metadata records immutable images and allowlisted hashes, not credentials or values', t => {
-  const { root, env } = fixture(t);
-  mkdirSync(resolve(root, 'artifacts'));
-  for (const component of ['backend', 'frontend']) writeFileSync(resolve(root, `artifacts/${component}.digest`), `sha256:${'b'.repeat(64)}`);
-  writeFileSync(resolve(root, 'artifacts/multica-0.1.0-test.tgz'), 'fake chart');
-  writeFileSync(resolve(root, 'artifacts/multica-linux-amd64'), 'fake cli');
-  const result = metadata({ ...env, JWT_SECRET: 'never-export-me', KUBECONFIG: '/private/credential' }, root);
-  assert.match(result.images.backend, /@sha256:/);
-  const json = readFileSync(resolve(root, 'artifacts/build-metadata.json'), 'utf8');
-  assert.doesNotMatch(json, /never-export-me|KUBECONFIG|application-secret|replicas/);
-  assert.match(readFileSync(resolve(root, 'artifacts/SHA256SUMS'), 'utf8'), /build-metadata\.json/);
-  writeFileSync(resolve(root, 'artifacts/backend.digest'), 'latest');
-  assert.throws(() => metadata(env, root), /Invalid backend image digest/);
-});
-
-function runFake(t, mode, override = {}) {
-  const { root, env } = fixture(t);
+function runFake(t, component, override = {}, failure = '') {
+  const { root, env } = fixture(t, component, true);
+  const actual = { ...env, ...override };
+  mkdirSync(actual.DEPLOY_DIR, { recursive: true });
+  writeFileSync(resolve(actual.DEPLOY_DIR, 'manifest.json'), '{"apiVersion":"v1","kind":"List","items":[]}');
   const bin = resolve(root, 'bin');
   mkdirSync(bin);
   const log = resolve(root, 'commands.log');
-  for (const tool of ['helm', 'kubectl']) {
-    writeFileSync(resolve(bin, tool), `#!/bin/sh\nprintf '%s %s\\n' '${tool}' "$*" >> "$FAKE_LOG"\ncase "$*" in *"$FAKE_FAIL"*) [ -z "$FAKE_FAIL" ] || exit 23;; esac\n`, { mode: 0o755 });
-  }
-  const result = spawnSync('sh', [resolve(ci, 'deploy.sh'), mode], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, ...env, PATH: `${bin}:${process.env.PATH}`, FAKE_LOG: log, FAKE_FAIL: '', ...override },
-  });
-  let commands = '';
-  try { commands = readFileSync(log, 'utf8'); } catch { /* No command was authorized. */ }
+  writeFileSync(resolve(bin, 'kubectl'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FAKE_LOG"\ncase "$*" in *"$FAKE_FAIL"*) [ -z "$FAKE_FAIL" ] || exit 23;; esac\n', { mode: 0o755 });
+  writeFileSync(resolve(bin, 'helm'), '#!/bin/sh\nexit 99\n', { mode: 0o755 });
+  const result = spawnSync('sh', [resolve(ci, 'deploy.sh'), 'deploy'], { cwd: env.WORKSPACE, encoding: 'utf8', env: { ...process.env, ...actual, PATH: `${bin}:${process.env.PATH}`, FAKE_LOG: log, FAKE_FAIL: failure } });
+  const commands = existsSync(log) ? readFileSync(log, 'utf8') : '';
   return { ...result, commands };
 }
 
-test('packaging validates and versions chart without contacting Kubernetes', t => {
-  const result = runFake(t, 'package');
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.commands, /helm lint/);
-  assert.match(result.commands, /helm template/);
-  assert.match(result.commands, /--version 0\.1\.0-aaaaaaaaaaaa-17 --app-version aaaaaaaaaaaa-17/);
-  assert.doesNotMatch(result.commands, /kubectl|upgrade/);
-  assert.equal(runFake(t, 'package', { FAKE_FAIL: 'lint' }).status, 23);
-});
-
-test('deployment is opt-in, waits for rollout and verifies static config and both health endpoints', t => {
-  const denied = runFake(t, 'deploy');
-  assert.equal(denied.status, 1);
-  assert.equal(denied.commands, '');
-  const result = runFake(t, 'deploy', { DEPLOY_PRODUCTION: 'true' });
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.commands, /get secret application-secret -o name/);
-  assert.match(result.commands, /helm upgrade --install/);
-  assert.match(result.commands, /--wait --timeout 15m/);
-  assert.match(result.commands, /rollout status deployment\/multica-backend/);
-  assert.match(result.commands, /rollout status deployment\/multica-frontend/);
-  assert.match(result.commands, /--check-config/);
-  assert.match(result.commands, /\/healthz/);
-  assert.match(result.commands, /fetch\(/);
-  assert.doesNotMatch(result.commands, /--atomic|rollback|create namespace|--reuse-values|jsonpath| -o yaml| -o json/);
-  for (const failure of ['get secret', 'upgrade', 'rollout status', '--check-config', '/healthz', 'fetch(']) {
-    assert.equal(runFake(t, 'deploy', { DEPLOY_PRODUCTION: 'true', FAKE_FAIL: failure }).status, 23, failure);
-  }
-});
-
-test('Jenkins embedded shell programs pass POSIX syntax checks', () => {
-  const pipeline = readFileSync(resolve(ci, 'InfraCommon-Prod-Multica.Jenkinsfile'), 'utf8');
-  const scripts = [...pipeline.matchAll(/'''([^]*?)'''/g)].map(match => {
-    // Triple-single-quoted Groovy strings decode escaped backslashes before stripIndent.
-    const lines = match[1].replace(/\\\\/g, '\\').split('\n');
-    const indent = Math.min(...lines.filter(line => line.trim()).map(line => line.match(/^ */)[0].length));
-    return lines.map(line => line.slice(Math.min(indent, line.match(/^ */)[0].length))).join('\n').trim();
-  }).filter(script => script.startsWith('#!'));
-  assert.equal(scripts.length, 5);
-  for (const script of scripts) {
-    const result = spawnSync('sh', ['-n'], { input: script, encoding: 'utf8' });
+for (const component of ['backend', 'frontend']) {
+  test(`${component} native deployment updates and checks only that component`, t => {
+    const result = runFake(t, component);
     assert.equal(result.status, 0, result.stderr);
+    assert.match(result.commands, /apply --server-side --field-manager=multica-/);
+    assert.match(result.commands, new RegExp(`rollout status deployment/multica-${component}`));
+    assert.ok(!result.commands.includes(component === 'backend' ? 'multica-frontend' : 'multica-backend'));
+    assert.doesNotMatch(result.commands, /helm|upgrade|rollback|delete|prune|--force-conflicts/);
+    if (component === 'backend') { assert.match(result.commands, /--check-config/); assert.match(result.commands, /healthz/); }
+    else assert.match(result.commands, /fetch\(/);
+    for (const failure of ['get namespace', 'get secret', 'apply', 'rollout status', component === 'backend' ? '--check-config' : 'fetch(']) {
+      assert.equal(runFake(t, component, {}, failure).status, 23, failure);
+    }
+    assert.equal(runFake(t, component, { DEPLOY_PRODUCTION: 'false' }).commands, '');
+    assert.equal(runFake(t, component, { TARGET_NAMESPACE: 'default' }).commands, '');
+  });
+}
+
+test('builtin mode waits for PostgreSQL without deleting or touching frontend', t => {
+  const result = runFake(t, 'backend', { POSTGRES_MODE: 'builtin' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.commands, /rollout status deployment\/multica-postgres/);
+  assert.doesNotMatch(result.commands, /frontend|delete|drop|reset/);
+});
+
+test('rollout timeout is configurable and invalid values fail before cluster access', t => {
+  for (const component of ['backend', 'frontend']) {
+    const result = runFake(t, component, { ROLLOUT_TIMEOUT_SECONDS: '1200', POSTGRES_MODE: 'builtin' });
+    assert.equal(result.status, 0, result.stderr);
+    const rollouts = result.commands.split('\n').filter(command => command.includes('rollout status'));
+    assert.equal(rollouts.length, component === 'backend' ? 2 : 1);
+    assert.ok(rollouts.every(command => command.endsWith('--timeout=1200s')));
+    for (const value of ['0', '-1', '3601', '1.5', '10m']) {
+      const invalid = runFake(t, component, { ROLLOUT_TIMEOUT_SECONDS: value });
+      assert.notEqual(invalid.status, 0);
+      assert.equal(invalid.commands, '');
+    }
   }
 });
 
-test('Jenkins stages preserve SCM credentials, tests, approval and immutable dual images', () => {
-  const pipeline = readFileSync(resolve(ci, 'InfraCommon-Prod-Multica.Jenkinsfile'), 'utf8');
-  for (const required of ['checkout scm', 'checkoutInfo.GIT_COMMIT', 'disableConcurrentBuilds()', 'skipDefaultCheckout(true)',
-    'bash scripts/test-go.sh --race', 'pnpm install --frozen-lockfile', "turbo typecheck lint test --filter='@multica/web...'",
-    'Dockerfile.web', 'backend.digest', 'frontend.digest', "archiveArtifacts(", 'submitter:', "credentialsId: 'novadsp-sg-k8s'",
-    "params.DEPLOY_PRODUCTION", 'sha256sum -c', 'GOOS=linux GOARCH=amd64']) assert.ok(pipeline.includes(required), required);
-  assert.doesNotMatch(pipeline, /nova-dev|skipTests|--skip-tests|:latest|safe\.directory "\*"|catch\s*\(|--atomic/);
-  assert.ok(pipeline.includes('submitter: env.PRODUCTION_APPROVERS'));
-  assert.doesNotMatch(pipeline, /string\(name: 'PRODUCTION_APPROVERS'/);
-  assert.ok(pipeline.indexOf("stage('Test and build')") < pipeline.indexOf("stage('Build and push images')"));
-  assert.ok(pipeline.indexOf('archiveArtifacts(') < pipeline.indexOf("stage('Approve production')"));
+test('both Jenkinsfiles keep native tools, parameterization and production boundaries', () => {
+  for (const [index, file] of jobs.entries()) {
+    const source = readFileSync(resolve(ci, file), 'utf8');
+    const component = index === 0 ? 'backend' : 'frontend';
+    for (const required of ["name: 'BRANCH_NAME'", 'scm.userRemoteConfigs', 'info.GIT_COMMIT', "name: 'KUBE_CREDENTIALS_ID'", "name: 'KUBE_API_SERVER'", "name: 'IMAGE_REGISTRY'", "name: 'TARGET_NAMESPACE'", "name: 'APP_NAME'", "name: 'TLS_SECRET_NAME'", "name: 'REPLICAS'", "name: 'ROLLOUT_TIMEOUT_SECONDS'", 'submitter: env.PRODUCTION_APPROVERS', 'node ci/release.mjs render', 'node ci/release.mjs cleanup', 'emptyDir: {medium: Memory}', `artifacts/${component}.digest`, 'params.DEPLOY_PRODUCTION']) {
+      assert.ok(source.includes(required), `${file}: ${required}`);
+    }
+    assert.doesNotMatch(source, /\bhelm\b|HELM_VERSION|VALUES_FILE|skipTests|--skip-tests|:latest|deleteDir\(|--force-conflicts/);
+    assert.ok(source.indexOf(`stage('Approve ${component} production')`) < source.indexOf(`stage('Deploy ${component} production')`));
+    assert.ok(source.indexOf(`stage('Archive ${component}')`) < source.indexOf(`stage('Approve ${component} production')`));
+    if (component === 'backend') {
+      for (const field of ['POSTGRES_MODE', 'POSTGRES_HOST', 'POSTGRES_PORT', 'POSTGRES_DATABASE', 'POSTGRES_USER', 'POSTGRES_PASSWORD_CREDENTIALS_ID', 'DATABASE_STARTUP_TIMEOUT_SECONDS', 'DATABASE_CONNECT_TIMEOUT_SECONDS', 'REDIS_URL_CREDENTIALS_ID', 'AUTH_CLIENT_SECRET_CREDENTIALS_ID', 'UPLOADS_STORAGE_CLASS']) assert.ok(source.includes(`name: '${field}'`));
+      assert.ok(source.includes('bash scripts/test-go.sh --race'));
+      assert.ok(source.includes('withCredentials(bindings)'));
+      assert.ok(!source.includes('Dockerfile.web') && !source.includes('artifacts/frontend.digest'));
+    } else {
+      assert.ok(source.includes('Dockerfile.web'));
+      assert.ok(source.includes('pnpm install --frozen-lockfile'));
+      assert.ok(source.includes("turbo typecheck lint test --filter='@multica/web...'"));
+      assert.ok(!source.includes('POSTGRES_PASSWORD_CREDENTIALS_ID') && !source.includes('withCredentials('));
+    }
+    const scripts = [...source.matchAll(/'''([^]*?)'''/g)].map(match => {
+      const lines = match[1].replace(/\\\\/g, '\\').split('\n');
+      const indent = Math.min(...lines.filter(line => line.trim()).map(line => line.match(/^ */)[0].length));
+      return lines.map(line => line.slice(Math.min(indent, line.match(/^ */)[0].length))).join('\n').trim();
+    }).filter(script => script.startsWith('#!'));
+    assert.equal(scripts.length, component === 'backend' ? 4 : 3);
+    for (const script of scripts) assert.equal(spawnSync('sh', ['-n'], { input: script }).status, 0);
+  }
 });

@@ -182,12 +182,17 @@ notification emails are needed.
 
 ### Jenkins production releases
 
-Use `ci/InfraCommon-Prod-Multica.Jenkinsfile` for the Kubernetes Jenkins Agent,
-Kaniko backend/web images, versioned Helm package and CLI artifacts. See
-[ci/README.md](ci/README.md) for mandatory target parameters, existing Secrets,
-TLS/identity configuration and administrator-owned approval permissions.
-The default job builds and archives only; production deployment requires its
-explicit deployment switch and approval. This is separate from local `make deploy`.
+Use `ci/InfraCommon-Prod-Multica.Jenkinsfile` for backend/API/CLI and
+`ci/InfraCommon-Prod-Multica-Frontend.Jenkinsfile` for frontend. Each job builds
+and publishes its own image, then applies only its native Kubernetes resources;
+no Helm installation, values file or Chart packaging is required. See
+[ci/README.md](ci/README.md) for parameterized PostgreSQL/Redis/identity/cluster
+connections, Credentials references, PVC/TLS settings and administrator-owned
+production branch policy and approval. External PostgreSQL is the default;
+built-in PostgreSQL/PVC creation requires explicit mode selection. Sensitive
+manifests use a private pod memory volume and are never archived. The default
+jobs build and archive only; production needs its explicit switch and approval.
+This is separate from local `make deploy`.
 
 ### Authentication verification
 

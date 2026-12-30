@@ -1,52 +1,99 @@
-# Jenkins 打包与生产发布
+# Jenkins 原生 Kubernetes 打包发布
 
-入口：`ci/InfraCommon-Prod-Multica.Jenkinsfile`。默认仅测试、构建、推送镜像并归档；不会连接生产集群。只有 `DEPLOY_PRODUCTION=true` 且受控审批通过，才运行生产部署。
+本目录使用两个独立 Jenkins Job，不安装、下载或调用 Helm，不读取生产 values 文件。
 
-## 必须由 Jenkins 管理员配置
+| Job | Jenkins 脚本路径 | Dockerfile | 发布范围 |
+| --- | --- | --- | --- |
+| 后端 | `ci/InfraCommon-Prod-Multica.Jenkinsfile` | `Dockerfile` | API、配置、上传 PVC；显式内置模式时还包括 PostgreSQL |
+| 前端 | `ci/InfraCommon-Prod-Multica-Frontend.Jenkinsfile` | `Dockerfile.web` | 前端配置、Deployment、Service、Ingress；不修改后端、数据库和应用 Secret |
 
-- 使用 Pipeline from SCM：在 Jenkins job 中配置实际仓库 URL、分支和具有读取权限的 SCM credentials，脚本路径为 `ci/InfraCommon-Prod-Multica.Jenkinsfile`。流水线使用 `checkout scm`，不写死 GitHub/GitLab 地址；后续迁移到 GitLab 时，更新 job 的仓库地址、分支与对应凭据，并保证新仓库包含此 Jenkinsfile。SSH 使用有仓库读取权限的 SSH 凭据，HTTPS 使用相应访问凭据，不假设旧凭据可访问新仓库。只允许运行受信任的版本化流水线，不向不受信任 PR 开放生产凭据。
-- 插件：Pipeline、Git、Kubernetes、Kubernetes CLI（`withKubeConfig`）。限制 job 配置、构建、Replay、审批及凭据使用权限；有配置/Replay 权限者能改变流水线，这不是代码可替代的权限边界。
-- 复用已批准的 Kubernetes cloud `aliyun-ap-dsp`、agent namespace `ops`、workspace PVC `jenkins-agent-workspace`、agent image pull Secret `nova-image-secret`、只读挂载的 `docker-config` ConfigMap。
-- Kaniko 使用参考镜像 `nova-image-service-registry-vpc.ap-southeast-1.cr.aliyuncs.com/public/executor:debug`，目标 registry 为 `nova-image-service-registry-vpc.ap-southeast-1.cr.aliyuncs.com/nova-inf`。管理员必须确认 ConfigMap 提供该仓库推送权限；流水线不读取或输出其内容。
-- 发布 credential `novadsp-sg-k8s`，server `https://172.25.240.35:6443`；管理员须配置真实授权、TLS 信任及必要的 namespace/Helm/Deployment/Secret 元数据/exec 权限。代码不会绕过证书校验、创建 namespace 或提升 RBAC。核对参考 kubectl `1.29.3` 与集群版本兼容性。
-- **生产审批名单 `PRODUCTION_APPROVERS` 必须作为管理员拥有的 job 环境变量设置**，逗号分隔 Jenkins 用户/组 ID；不能开放为用户可自由指定的构建参数。生产请求缺少名单时提前失败。Jenkins 管理员仍具有 Jenkins 自身的审批特权。
-- agent 可访问固定 Go/Node、pgvector、Redis 镜像及 npm/Go/Alpine 依赖源、`get.helm.sh`；Go/Node 版本与 Dockerfiles 一致，pnpm 从 `package.json` 读取（当前 `10.28.2`）。Helm 固定 `v3.17.3`，下载后验证官方 SHA-256。没有臆造私有 Go/Node/Helm 镜像。
+默认 `DEPLOY_PRODUCTION=false`，只运行测试、构建镜像、推送和归档。设为 `true` 后，必须通过管理员配置的生产分支策略和人工审批，才连接生产集群。未执行实际 Jenkins/Kaniko/K8s 发布前，不应把本地测试称为线上验收。
 
-## 每次构建必须明确输入
+## Jenkins 管理员准备
 
-| 参数 | 含义 |
+- 两个 Job 均使用 Pipeline from SCM。仓库地址和读取 credentials 由 Job 管理，不写死 GitHub/GitLab；`BRANCH_NAME` 选择构建分支。迁到 GitLab 时更新两个 Job 的 SCM 地址和读取凭据，并将 Jenkinsfile 及本目录辅助脚本提交到对应分支。
+- 只允许受信任代码和操作人员使用 Job。限制配置、构建参数、Replay、Workspace/PVC 读取和凭据权限；不要把生产或镜像推送权限开放给不受信任的 PR/分支。
+- 需要 Pipeline、Git、Kubernetes、Credentials Binding 和 Kubernetes CLI（`withKubeConfig`）插件。
+- 按参考复用 cloud `aliyun-ap-dsp`、Agent namespace `ops`、workspace PVC `jenkins-agent-workspace` 和拉取 Secret `nova-image-secret`。Go/Node 编译容器版本与仓库 Dockerfile 一致。Agent 需要访问其镜像与 Go/npm/Alpine 软件源。
+- Kaniko 按参考使用私有 `public/executor:debug`，只读挂载 `docker-config` ConfigMap 的 Docker 推送配置。应用 `IMAGE_REGISTRY` 可以参数化，但管理员须确认推送配置对该目标有效，不打印配置内容。
+- `KUBE_CREDENTIALS_ID`、`KUBE_API_SERVER` 的默认值来自参考文件，可参数化覆盖。凭据必须具有目标 namespace 中所需资源、Secret 元数据、apply、rollout 和 exec 权限；不跳过 TLS 检查、不创建 namespace、不自动提升 RBAC。
+- `PRODUCTION_APPROVERS` 和 `PRODUCTION_BRANCHES` 是管理员拥有的 Job 环境变量，不能开放成普通构建参数。前者为逗号分隔 Jenkins 用户/组 ID，后者为逗号分隔的明确分支名称；不支持通配符。生产构建缺失或不匹配时提前失败。
+- 如需后端生产部署，事先创建下表中的 **Secret text** 类型 Jenkins Credentials，并授权给该 Job。不要把真实密码、Token、client secret 填进普通参数或仓库。
+
+## 公共构建和部署参数
+
+仅打包不要求数据库或集群连接参数。打开部署开关后必须填写相应目标参数。
+
+| 参数 | 作用 |
 | --- | --- |
-| `TARGET_NAMESPACE` | 已建立的 Multica 独立 namespace；拒绝 `ops`/`default`/Kubernetes 系统 namespace |
-| `RELEASE_NAME` | Multica 独立 Helm release 名称 |
-| `FRONTEND_DOMAIN` / `BACKEND_DOMAIN` | 不同的前端/API HTTPS 域名，仅 hostname，无 scheme/path |
-| `EXISTING_SECRET` | 目标 namespace 内已存在的应用 Secret 名称 |
-| `IMAGE_PULL_SECRET` | 目标 namespace 内已存在的 registry pull Secret 名称；不是默认从 `ops` 复制 |
-| `VALUES_FILE` | checkout 内非敏感生产 values YAML 的相对路径；必须事先由运维配置，不提供猜测的生产文件 |
-| `DEPLOY_PRODUCTION` | 默认 `false`；`true` 也不替代审批或真实权限 |
+| `BRANCH_NAME` | 构建分支，默认 `master`；SCM 读取权限由管理员配置 |
+| `IMAGE_REGISTRY` / `IMAGE_NAME` | 镜像仓库项目路径及当前端镜像名；默认沿用参考 registry 和 `multica-backend`/`multica-web` |
+| `DEPLOY_PRODUCTION` | 默认 `false`；开启不等于已获生产权限 |
+| `KUBE_CREDENTIALS_ID` / `KUBE_API_SERVER` | 目标集群凭据 ID 和 HTTPS APIserver |
+| `TARGET_NAMESPACE` | 已存在的应用 namespace；拒绝 `ops`、`default` 和 `kube-*` |
+| `APP_NAME` | 应用资源前缀；两个 Job 必须保持一致，不是 Helm release |
+| `FRONTEND_DOMAIN` | 手机/浏览器访问的前端 HTTPS hostname，无 scheme/path |
+| `INGRESS_CLASS` | 已安装 Ingress controller 的 class |
+| `TLS_SECRET_NAME` | 同 namespace 中已存在的 TLS Secret；证书覆盖当前端域名 |
+| `IMAGE_PULL_SECRET` | 同 namespace 中已存在的镜像拉取 Secret，不从 `ops` 复制 |
+| `SERVER_PORT` | 当前端端口，后端默认 8080、前端默认 3000 |
+| `REPLICAS` | 当前端副本数，默认 1；参数明确指定，不查询失败后回退 |
+| `ROLLOUT_TIMEOUT_SECONDS` | 每个 Deployment 的 rollout 等待和 progress deadline 秒数，默认 600，范围 1–3600；覆盖应用和内置 PG |
+| `CPU_REQUEST` / `CPU_LIMIT` | 当前端 CPU 资源 |
+| `MEMORY_REQUEST` / `MEMORY_LIMIT` | 当前端内存资源 |
 
-`VALUES_FILE` 必须明确审阅容量/副本数、资源、内外部 PostgreSQL、数据库/上传持久卷及 StorageClass、ingress controller/TLS Secret、认证与注册策略、Redis、OIDC、CORS、上传/S3 等真实设置。流水线覆盖双镜像 repository/tag、域名、HTTPS 应用 URL、Secret 引用并启用 `backend.configCheck.enabled`；其余设置完全来自 values/chart，不捕获线上副本数后盲目回退成 1，不使用 `--reuse-values`。TLS ingress 必须启用并配置已存在的 TLS Secret 和两个输入域名的 hosts。不得将真实密码、token、私钥或带认证信息的数据库/Redis URL 放入 values。
+前端额外参数 `API_BASE_URL` 控制服务器端 API/WS/auth 代理；留空默认 `http://<APP_NAME>-backend:8080`。若后端自定义了端口或位于不同 namespace/集群，明确填写实际地址。前端 Job 不需要数据库、Redis、JWT 或身份服务 secret。
 
-应用 Secret 由运维**事先独立创建**，本流水线不创建、复制、导出或归档 Secret。通过 `envFrom` 提供 `JWT_SECRET`、`OIDC_CLIENT_SECRET`（或使用 Google 时的 `GOOGLE_CLIENT_SECRET`）、内置数据库的 `POSTGRES_PASSWORD` 或外置数据库的 `DATABASE_URL`；认证 Redis 的 `REDIS_URL` 也放在此 Secret。VCS 启用时还须提供既有有效的 `MULTICA_VCS_SECRET_KEY`，不得自动旋转。其他非敏感环境配置由 Helm ConfigMap 提供：
+## 后端连接与存储参数
 
-- `backend.config.oidcIssuerUrl` / `oidcClientId` / `oidcRedirectUri` 对应 `OIDC_ISSUER_URL` / `OIDC_CLIENT_ID` / `OIDC_REDIRECT_URI`；回调地址必须与实际路由及身份提供商注册匹配。
-- `backend.config.redisUrl` / `redisClusterMode` 对应 `REDIS_URL` / `REDIS_CLUSTER_MODE`；Secret 的 envFrom 在 ConfigMap 后，Secret 值优先。
-- `backend.config.allowSignup=false` 或明确受控 allowlist；不设置固定验证码，不把邮件配置作为当前登录的发布前置条件。
+| 参数 | 作用 |
+| --- | --- |
+| `BACKEND_DOMAIN` | 后端 HTTPS hostname，须与前端不同 |
+| `POSTGRES_MODE` | `external`（默认）或 `builtin` |
+| `POSTGRES_HOST` | 外部数据库 DNS/IP；内置留空使用 `<APP_NAME>-postgres` Service |
+| `POSTGRES_PORT` | 数据库端口，默认 5432；内置 Pod、Service、probe 与连接 URI 同步采用该值 |
+| `POSTGRES_DATABASE` / `POSTGRES_USER` | 库名与用户，默认 `multica` |
+| `POSTGRES_SSLMODE` | 外部数据库的 TLS 模式；内置连接采用 `disable` |
+| `DATABASE_STARTUP_TIMEOUT_SECONDS` | 数据库启动重试预算秒数，默认 180，范围 0–3600；0 表示立即失败 |
+| `DATABASE_CONNECT_TIMEOUT_SECONDS` | 单次数据库连接超时秒数，默认 5，范围 1–3600 |
+| `POSTGRES_PASSWORD_CREDENTIALS_ID` | Secret text：数据库密码，URI 由代码正确编码，不手工拼接 |
+| `POSTGRES_IMAGE` | 仅内置：PG 镜像，默认 `pgvector/pgvector:pg17` |
+| `POSTGRES_STORAGE_SIZE` / `POSTGRES_STORAGE_CLASS` | 仅内置：数据 PVC 容量及 StorageClass；class 留空使用集群默认 |
+| `REDIS_URL_CREDENTIALS_ID` | Secret text：完整 Redis URL，包括按需认证与数据库号；特殊密码要符合 URI 编码 |
+| `REDIS_CLUSTER_MODE` | Redis cluster 模式；cluster 使用数据库 0，可配置多个 seed |
+| `JWT_SECRET_CREDENTIALS_ID` | Secret text：非默认强随机 JWT 密钥 |
+| `AUTH_PROVIDER` / `AUTH_CLIENT_ID` | `oidc`（默认）或 `google`，及对应 client ID |
+| `AUTH_CLIENT_SECRET_CREDENTIALS_ID` | Secret text：对应身份服务 client secret |
+| `OIDC_ISSUER_URL` | OIDC HTTPS issuer；仅 loopback 允许 HTTP |
+| `AUTH_REDIRECT_URI` | 默认 `https://<FRONTEND_DOMAIN>/auth/callback`；必须匹配身份服务注册和实际前端路由 |
+| `ALLOW_SIGNUP` / `ALLOWED_EMAILS` / `ALLOWED_EMAIL_DOMAINS` | 注册策略；默认禁止无限制注册，开启时必须有受控名单 |
+| `VCS_ENABLED` / `VCS_SECRET_KEY_CREDENTIALS_ID` | VCS 开关（默认开启）与 Secret text：现有 32-byte base64 加密密钥；关闭时不要求该凭据 |
+| `UPLOADS_PVC_NAME` / `UPLOADS_SIZE` / `UPLOADS_STORAGE_CLASS` | 上传持久化；名称留空使用 `<APP_NAME>-backend-uploads` |
+| `UPLOADS_ACCESS_MODE` | RWO/RWX；后端多副本必须使用 `ReadWriteMany` |
+| `EXTRA_CA_CONFIGMAP` | 可选已有 CA ConfigMap；挂载到 init/API 容器，保持系统 CA 信任 |
 
-## 产物、部署与失败行为
+外部模式只连接已存在的 PostgreSQL，不创建或删除外部业务数据库。内置模式明确创建 PostgreSQL Deployment、内部 Service 和数据 PVC，只有一个副本，不是 HA。首次新库登录须配置受控邮箱/域名名单或有效邀请，使预期身份可通过准入；邮箱只是身份资料，不再提供验证码登录。
 
-1. checkout 的真实完整 commit 与 Jenkins build number 构成唯一 tag `<commit前12位>-<build number>`，不推送 `latest`。Go/CLI 和 Web 测试、typecheck/lint/build 任一失败均阻止推送。
-2. Go DB 测试使用当前 agent pod 内的临时 PostgreSQL/Redis，二者仅绑定 loopback，无生产数据库 URL、Service 或持久数据库卷；绝不对生产库执行测试迁移。生产 API 镜像继续复用原 Dockerfile/entrypoint 的有锁 `migrate up`。
-3. Kaniko 分别构建 backend/web 并输出 registry image digest。归档版本化 Helm tgz、Linux amd64 CLI、双镜像 digest、白名单 `build-metadata.json`、`SHA256SUMS`。不归档 values、渲染 manifests、环境变量或 kubeconfig。metadata 仅记录**部署意图**，不是部署成功证明。
-4. 审批提示必须先确认备份与恢复准备。发布检查 namespace/两个 Secret 的存在，执行 `helm upgrade --install --wait`，检查两个 Deployment rollout、后端 `server --check-config` 和 `/healthz`、前端内部 HTTP 健康。
-5. 生产 backend 的 initContainer 在正常 entrypoint/迁移前运行静态 `server --check-config`，保留 JWT、受控注册、Google/OIDC 和 Redis 配置检查。检查不连接 Redis/OIDC，不能证明实际登录或限流；运维须另行验证外网 TLS/Ingress、OIDC 登录/回调、Redis 可用性与有效限流、Agent/Daemon 隔离。
-6. 任何部署、rollout、配置或健康检查失败都会使 job 失败。没有 `--atomic`、自动 rollback、数据库重置或 migration down：Helm/app 回滚不能撤销向前数据库迁移，失败需人工检查和授权恢复。
+已有数据库升级时保留原用户名、库名、密码和 VCS 加密密钥。仅修改 Secret 不会自动修改 PostgreSQL 角色密码；改模式也不会迁移数据。变更 PG 主版本、数据库目标、StorageClass/PVC 之前，必须独立完成备份、迁移/恢复验证及授权。本流水线不执行 `DROP`、reset、migration down、PVC 删除或隐式 rollback；切到外部模式不会自动删除原内置 PG/PVC。
 
-## 本地无生产连接验证
+## 发布和归档
+
+1. 每个 Job 从实际 checkout commit 和 build number 生成 `<commit前12位>-<build number>` 镜像标签；不使用 `latest`。
+2. 测试或构建失败阻止镜像推送。后端 DB/Redis 测试只连接 Agent pod 中的 loopback 临时服务，生产连接参数和密钥不参与测试。
+3. 分别归档当前端 digest、白名单 `build-metadata.json` 和 `SHA256SUMS`；后端另归档 Linux amd64 CLI。metadata 记录构建与部署意图，不代表发布成功；不归档环境、values、Kubeconfig 或敏感资源清单，也不收集另一端旧产物。
+4. 生产审批后才绑定真实 Jenkins Credentials。Node 生成原生 K8s JSON List，`kubectl` 可直接应用 JSON，无 Helm/yq/YAML 模板工具依赖。
+5. 敏感清单位于只挂载给 Node/Kubectl 的内存 `emptyDir`，目录 0700、文件 0600，不在 checkout 或共享 workspace PVC；`finally` 仅清理本次清单。Agent 被强制终止时临时卷随 Pod 生命周期销毁。Kubeconfig 的管理与清理由 Jenkins 插件负责。
+6. `kubectl apply --server-side` 使用当前端独立 field manager，不用 `--force-conflicts` 或 `--prune`。前端仅更新自身四种资源；后端不生成前端资源，因此不会覆盖另一端镜像。
+7. 后端 initContainer 先执行静态 `server --check-config`，再由既有 entrypoint 运行有锁的 `migrate up`。这不证明 Redis、真实 SSO、有效限流或 Agent 隔离；运维仍需验证。
+8. 等待当前端 Deployment rollout；内置 PG 还等待数据库 Deployment。前端通过 `/login` startup/readiness/liveness 探针确认每个副本可服务，后端通过健康探针确认就绪。`ROLLOUT_TIMEOUT_SECONDS` 同步设置 Deployment progress deadline；增大数据库启动预算时，后端 startup probe 自动延长，仍需为 rollout 预留镜像拉取、迁移和启动时间。配置、迁移、apply、rollout 或健康失败都让 Job 失败，不吞错或自动回滚数据库。生产执行前确认备份和恢复准备。
+
+旧 Helm 安装方式可供其他场景使用，但不要在同一资源上交替运行旧 Helm upgrade 与新原生 Job。现有资源的 ownership、selector、存储迁移需要运维独立确认；本流水线不自动夺取字段、重建 Deployment 或删除旧资源。
+
+## 本地验证
 
 ```sh
-node --test ci/release.test.mjs
+node --test ci/release.test.mjs ci/k8s.test.mjs
 sh -n ci/deploy.sh
-bash scripts/helm-config.test.sh
 ```
 
-前两项使用本地 fake 命令/静态断言，最后一项需要 Helm，检查 chart lint/render、imagePullSecrets、OIDC/Redis、配置检查 initContainer 和缺失 TLS 的拒绝行为。它们不能替代 Jenkins 插件环境的 Declarative linter、实际镜像构建/推送或经授权的生产发布验收。
+测试使用 fake 命令、假凭据和本地临时目录，验证参数、资源范围、密码编码、清单权限/清理、失败及分端发布。还可用 Groovy compiler 检查两个 Jenkinsfile，但这不替代 Jenkins 插件 Declarative linter、真实镜像构建/推送或授权线上发布验收。
