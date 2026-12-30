@@ -4,7 +4,7 @@
 
 ## 必须由 Jenkins 管理员配置
 
-- 使用 Pipeline from SCM：仓库 `https://github.com/antvista/multica`、分支 `master`、脚本路径如上；使用该 job 自身有 GitHub 读取权限的 SCM credentials，不复用或假设 `nova-dev` 有权限。只允许运行受信任的版本化流水线，不向不受信任 PR 开放生产凭据。
+- 使用 Pipeline from SCM：在 Jenkins job 中配置实际仓库 URL、分支和具有读取权限的 SCM credentials，脚本路径为 `ci/InfraCommon-Prod-Multica.Jenkinsfile`。流水线使用 `checkout scm`，不写死 GitHub/GitLab 地址；后续迁移到 GitLab 时，更新 job 的仓库地址、分支与对应凭据，并保证新仓库包含此 Jenkinsfile。SSH 使用有仓库读取权限的 SSH 凭据，HTTPS 使用相应访问凭据，不假设旧凭据可访问新仓库。只允许运行受信任的版本化流水线，不向不受信任 PR 开放生产凭据。
 - 插件：Pipeline、Git、Kubernetes、Kubernetes CLI（`withKubeConfig`）。限制 job 配置、构建、Replay、审批及凭据使用权限；有配置/Replay 权限者能改变流水线，这不是代码可替代的权限边界。
 - 复用已批准的 Kubernetes cloud `aliyun-ap-dsp`、agent namespace `ops`、workspace PVC `jenkins-agent-workspace`、agent image pull Secret `nova-image-secret`、只读挂载的 `docker-config` ConfigMap。
 - Kaniko 使用参考镜像 `nova-image-service-registry-vpc.ap-southeast-1.cr.aliyuncs.com/public/executor:debug`，目标 registry 为 `nova-image-service-registry-vpc.ap-southeast-1.cr.aliyuncs.com/nova-inf`。管理员必须确认 ConfigMap 提供该仓库推送权限；流水线不读取或输出其内容。

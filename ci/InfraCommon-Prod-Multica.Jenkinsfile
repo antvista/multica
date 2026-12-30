@@ -121,7 +121,7 @@ pipeline {
     stages {
         stage('Checkout and validate inputs') {
             steps {
-                // Job SCM supplies GitHub antvista/multica master and its credentials.
+                // Repository URL, branch and credentials come from the Jenkins job SCM.
                 script {
                     deleteDir()
                     def checkoutInfo = checkout scm
