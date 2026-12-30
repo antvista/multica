@@ -61,24 +61,11 @@ pipeline {
     parameters {
         string(name: 'BRANCH_NAME', defaultValue: 'master', description: '构建分支；仓库地址和读取凭据由 Job SCM 配置')
         booleanParam(name: 'DEPLOY_PRODUCTION', defaultValue: false, description: '部署前端到线上；仍需管理员配置的审批')
-        string(name: 'IMAGE_REGISTRY', defaultValue: 'nova-image-service-registry-vpc.ap-southeast-1.cr.aliyuncs.com/nova-inf', description: '镜像仓库及项目路径')
-        string(name: 'IMAGE_NAME', defaultValue: 'multica-web', description: '前端镜像名称')
-        string(name: 'KUBE_CREDENTIALS_ID', defaultValue: 'novadsp-sg-k8s', description: 'Jenkins 集群凭据 ID')
-        string(name: 'KUBE_API_SERVER', defaultValue: 'https://172.25.240.35:6443', description: '目标集群 API 地址')
         string(name: 'TARGET_NAMESPACE', defaultValue: '', description: '已存在的独立应用 namespace')
-        string(name: 'APP_NAME', defaultValue: '', description: '应用名称；与后端 Job 使用同一个值')
         string(name: 'FRONTEND_DOMAIN', defaultValue: '', description: '前端 HTTPS 域名，仅 hostname')
-        string(name: 'API_BASE_URL', defaultValue: '', description: 'API 代理地址；空值使用应用后端内部 Service 的 8080 端口')
         string(name: 'INGRESS_CLASS', defaultValue: '', description: 'Ingress controller class')
         string(name: 'TLS_SECRET_NAME', defaultValue: '', description: '同 namespace 内已有 TLS Secret')
         string(name: 'IMAGE_PULL_SECRET', defaultValue: '', description: '同 namespace 内已有镜像拉取 Secret')
-        string(name: 'SERVER_PORT', defaultValue: '3000', description: '前端服务端口')
-        string(name: 'REPLICAS', defaultValue: '1', description: '前端副本数')
-        string(name: 'ROLLOUT_TIMEOUT_SECONDS', defaultValue: '600', description: 'Deployment 发布等待秒数，1–3600')
-        string(name: 'CPU_REQUEST', defaultValue: '100m', description: '前端 CPU request')
-        string(name: 'CPU_LIMIT', defaultValue: '1000m', description: '前端 CPU limit')
-        string(name: 'MEMORY_REQUEST', defaultValue: '256Mi', description: '前端 memory request')
-        string(name: 'MEMORY_LIMIT', defaultValue: '1Gi', description: '前端 memory limit')
     }
 
     environment {
@@ -98,6 +85,15 @@ pipeline {
                         git config --global --add safe.directory "$WORKSPACE"
                         '''.stripIndent().trim()
                     script {
+                        def defaults = [
+                            IMAGE_REGISTRY: 'nova-image-service-registry-vpc.ap-southeast-1.cr.aliyuncs.com/nova-inf',
+                            IMAGE_NAME: 'multica-web',
+                            KUBE_CREDENTIALS_ID: 'novadsp-sg-k8s',
+                            KUBE_API_SERVER: 'https://172.25.240.35:6443',
+                            APP_NAME: 'multica',
+                            SERVER_PORT: '3000'
+                        ]
+                        defaults.each { key, value -> env[key] = env[key] ?: value }
                         def info = checkout([
                             $class: 'GitSCM',
                             branches: [[name: params.BRANCH_NAME]],
@@ -165,7 +161,7 @@ pipeline {
             steps {
                 timeout(time: 20, unit: 'MINUTES') {
                     input(
-                        message: "Deploy frontend ${env.IMAGE_TAG} to ${params.KUBE_API_SERVER} ${params.TARGET_NAMESPACE}/${params.APP_NAME}?",
+                        message: "Deploy frontend ${env.IMAGE_TAG} to ${env.KUBE_API_SERVER} ${params.TARGET_NAMESPACE}/${env.APP_NAME}?",
                         ok: 'Deploy frontend',
                         submitter: env.PRODUCTION_APPROVERS
                     )
@@ -183,7 +179,7 @@ pipeline {
                                 sh 'node ci/release.mjs render'
                             }
                             container('kubectl') {
-                                withKubeConfig([credentialsId: params.KUBE_CREDENTIALS_ID, serverUrl: params.KUBE_API_SERVER]) {
+                                withKubeConfig([credentialsId: env.KUBE_CREDENTIALS_ID, serverUrl: env.KUBE_API_SERVER]) {
                                     sh 'sh ci/deploy.sh deploy'
                                 }
                             }

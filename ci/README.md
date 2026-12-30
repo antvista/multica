@@ -15,62 +15,66 @@
 - 只允许受信任代码和操作人员使用 Job。限制配置、构建参数、Replay、Workspace/PVC 读取和凭据权限；不要把生产或镜像推送权限开放给不受信任的 PR/分支。
 - 需要 Pipeline、Git、Kubernetes、Credentials Binding 和 Kubernetes CLI（`withKubeConfig`）插件。
 - 按参考复用 cloud `aliyun-ap-dsp`、Agent namespace `ops`、workspace PVC `jenkins-agent-workspace` 和拉取 Secret `nova-image-secret`。Go/Node 编译容器版本与仓库 Dockerfile 一致。Agent 需要访问其镜像与 Go/npm/Alpine 软件源。
-- Kaniko 按参考使用私有 `public/executor:debug`，只读挂载 `docker-config` ConfigMap 的 Docker 推送配置。应用 `IMAGE_REGISTRY` 可以参数化，但管理员须确认推送配置对该目标有效，不打印配置内容。
-- `KUBE_CREDENTIALS_ID`、`KUBE_API_SERVER` 的默认值来自参考文件，可参数化覆盖。凭据必须具有目标 namespace 中所需资源、Secret 元数据、apply、rollout 和 exec 权限；不跳过 TLS 检查、不创建 namespace、不自动提升 RBAC。
+- Kaniko 按参考使用私有 `public/executor:debug`，只读挂载 `docker-config` ConfigMap 的 Docker 推送配置。`IMAGE_REGISTRY` 默认沿用参考仓库；特殊环境由管理员配置 Job 环境变量覆盖，并确认推送配置对该目标有效，不打印配置内容。
+- `KUBE_CREDENTIALS_ID`、`KUBE_API_SERVER` 默认沿用参考集群，不再出现在构建表单中；特殊环境由管理员配置 Job 环境变量覆盖。凭据必须具有目标 namespace 中所需资源、Secret 元数据、apply、rollout 和 exec 权限；不跳过 TLS 检查、不创建 namespace、不自动提升 RBAC。
 - `PRODUCTION_APPROVERS` 和 `PRODUCTION_BRANCHES` 是管理员拥有的 Job 环境变量，不能开放成普通构建参数。前者为逗号分隔 Jenkins 用户/组 ID，后者为逗号分隔的明确分支名称；不支持通配符。生产构建缺失或不匹配时提前失败。
 - 如需后端生产部署，事先创建下表中的 **Secret text** 类型 Jenkins Credentials，并授权给该 Job。不要把真实密码、Token、client secret 填进普通参数或仓库。
 
-## 公共构建和部署参数
+## 构建表单：核心参数
 
-仅打包不要求数据库或集群连接参数。打开部署开关后必须填写相应目标参数。
+前端仅保留以下 7 项；后端共 20 项，额外保留数据库和身份服务连接信息。仅打包只需选择分支，部署开关默认关闭；打开后才要求部署相关信息。
 
-| 参数 | 作用 |
+| 公共参数 | 作用 |
 | --- | --- |
 | `BRANCH_NAME` | 构建分支，默认 `master`；SCM 读取权限由管理员配置 |
-| `IMAGE_REGISTRY` / `IMAGE_NAME` | 镜像仓库项目路径及当前端镜像名；默认沿用参考 registry 和 `multica-backend`/`multica-web` |
 | `DEPLOY_PRODUCTION` | 默认 `false`；开启不等于已获生产权限 |
-| `KUBE_CREDENTIALS_ID` / `KUBE_API_SERVER` | 目标集群凭据 ID 和 HTTPS APIserver |
 | `TARGET_NAMESPACE` | 已存在的应用 namespace；拒绝 `ops`、`default` 和 `kube-*` |
-| `APP_NAME` | 应用资源前缀；两个 Job 必须保持一致，不是 Helm release |
-| `FRONTEND_DOMAIN` | 手机/浏览器访问的前端 HTTPS hostname，无 scheme/path |
+| `FRONTEND_DOMAIN` | 前端 HTTPS hostname，无 scheme/path |
 | `INGRESS_CLASS` | 已安装 Ingress controller 的 class |
 | `TLS_SECRET_NAME` | 同 namespace 中已存在的 TLS Secret；证书覆盖当前端域名 |
 | `IMAGE_PULL_SECRET` | 同 namespace 中已存在的镜像拉取 Secret，不从 `ops` 复制 |
-| `SERVER_PORT` | 当前端端口，后端默认 8080、前端默认 3000 |
-| `REPLICAS` | 当前端副本数，默认 1；参数明确指定，不查询失败后回退 |
-| `ROLLOUT_TIMEOUT_SECONDS` | 每个 Deployment 的 rollout 等待和 progress deadline 秒数，默认 600，范围 1–3600；覆盖应用和内置 PG |
-| `CPU_REQUEST` / `CPU_LIMIT` | 当前端 CPU 资源 |
-| `MEMORY_REQUEST` / `MEMORY_LIMIT` | 当前端内存资源 |
 
-前端额外参数 `API_BASE_URL` 控制服务器端 API/WS/auth 代理；留空默认 `http://<APP_NAME>-backend:8080`。若后端自定义了端口或位于不同 namespace/集群，明确填写实际地址。前端 Job 不需要数据库、Redis、JWT 或身份服务 secret。
-
-## 后端连接与存储参数
-
-| 参数 | 作用 |
+| 后端额外参数 | 作用 |
 | --- | --- |
 | `BACKEND_DOMAIN` | 后端 HTTPS hostname，须与前端不同 |
-| `POSTGRES_MODE` | `external`（默认）或 `builtin` |
-| `POSTGRES_HOST` | 外部数据库 DNS/IP；内置留空使用 `<APP_NAME>-postgres` Service |
-| `POSTGRES_PORT` | 数据库端口，默认 5432；内置 Pod、Service、probe 与连接 URI 同步采用该值 |
-| `POSTGRES_DATABASE` / `POSTGRES_USER` | 库名与用户，默认 `multica` |
-| `POSTGRES_SSLMODE` | 外部数据库的 TLS 模式；内置连接采用 `disable` |
-| `DATABASE_STARTUP_TIMEOUT_SECONDS` | 数据库启动重试预算秒数，默认 180，范围 0–3600；0 表示立即失败 |
-| `DATABASE_CONNECT_TIMEOUT_SECONDS` | 单次数据库连接超时秒数，默认 5，范围 1–3600 |
-| `POSTGRES_PASSWORD_CREDENTIALS_ID` | Secret text：数据库密码，URI 由代码正确编码，不手工拼接 |
-| `POSTGRES_IMAGE` | 仅内置：PG 镜像，默认 `pgvector/pgvector:pg17` |
-| `POSTGRES_STORAGE_SIZE` / `POSTGRES_STORAGE_CLASS` | 仅内置：数据 PVC 容量及 StorageClass；class 留空使用集群默认 |
-| `REDIS_URL_CREDENTIALS_ID` | Secret text：完整 Redis URL，包括按需认证与数据库号；特殊密码要符合 URI 编码 |
-| `REDIS_CLUSTER_MODE` | Redis cluster 模式；cluster 使用数据库 0，可配置多个 seed |
+| `POSTGRES_HOST` | 外部数据库 DNS/IP；内置模式留空使用应用 Service |
+| `POSTGRES_PORT` | 数据库端口，默认 5432 |
+| `POSTGRES_DATABASE` / `POSTGRES_USER` | 库名与用户，默认 `multica`；已有数据库保持原值 |
+| `POSTGRES_PASSWORD_CREDENTIALS_ID` | Secret text：数据库密码，URI 自动编码 |
+| `REDIS_URL_CREDENTIALS_ID` | Secret text：完整 Redis URL，包含认证、端口和数据库号 |
 | `JWT_SECRET_CREDENTIALS_ID` | Secret text：非默认强随机 JWT 密钥 |
 | `AUTH_PROVIDER` / `AUTH_CLIENT_ID` | `oidc`（默认）或 `google`，及对应 client ID |
-| `AUTH_CLIENT_SECRET_CREDENTIALS_ID` | Secret text：对应身份服务 client secret |
-| `OIDC_ISSUER_URL` | OIDC HTTPS issuer；仅 loopback 允许 HTTP |
-| `AUTH_REDIRECT_URI` | 默认 `https://<FRONTEND_DOMAIN>/auth/callback`；必须匹配身份服务注册和实际前端路由 |
-| `ALLOW_SIGNUP` / `ALLOWED_EMAILS` / `ALLOWED_EMAIL_DOMAINS` | 注册策略；默认禁止无限制注册，开启时必须有受控名单 |
-| `VCS_ENABLED` / `VCS_SECRET_KEY_CREDENTIALS_ID` | VCS 开关（默认开启）与 Secret text：现有 32-byte base64 加密密钥；关闭时不要求该凭据 |
-| `UPLOADS_PVC_NAME` / `UPLOADS_SIZE` / `UPLOADS_STORAGE_CLASS` | 上传持久化；名称留空使用 `<APP_NAME>-backend-uploads` |
-| `UPLOADS_ACCESS_MODE` | RWO/RWX；后端多副本必须使用 `ReadWriteMany` |
-| `EXTRA_CA_CONFIGMAP` | 可选已有 CA ConfigMap；挂载到 init/API 容器，保持系统 CA 信任 |
+| `AUTH_CLIENT_SECRET_CREDENTIALS_ID` | Secret text：身份服务 client secret |
+| `OIDC_ISSUER_URL` | OIDC HTTPS issuer；Google 模式不需要 |
+| `VCS_SECRET_KEY_CREDENTIALS_ID` | Secret text：现有 32-byte base64 VCS 加密密钥；关闭 VCS 时不需要 |
+
+## 默认值与高级配置
+
+以下选项不出现在构建表单中，不需要每次填写。需要特殊配置时，由管理员以同名 **Job 环境变量**设置；已配置的非空值优先于默认值，`false`、`0` 等显式值不会被覆盖。高级项仍执行原有参数校验。Job 环境变量仅配置非敏感选项，密码和密钥仍通过 Credentials 绑定，不要明文填写。
+
+| 配置 | 默认值 |
+| --- | --- |
+| `IMAGE_REGISTRY` | `nova-image-service-registry-vpc.ap-southeast-1.cr.aliyuncs.com/nova-inf` |
+| `IMAGE_NAME` | 后端 `multica-backend`；前端 `multica-web` |
+| `KUBE_CREDENTIALS_ID` / `KUBE_API_SERVER` | `novadsp-sg-k8s` / `https://172.25.240.35:6443` |
+| `APP_NAME` | `multica`；两个 Job 必须保持一致 |
+| `SERVER_PORT` / `REPLICAS` | 后端 8080、前端 3000；副本数 1 |
+| `CPU_REQUEST` / `CPU_LIMIT` | `100m` / `1000m` |
+| `MEMORY_REQUEST` / `MEMORY_LIMIT` | `256Mi` / `1Gi` |
+| `ROLLOUT_TIMEOUT_SECONDS` | 600；范围 1–3600，同步设置 Deployment progress deadline |
+| `POSTGRES_MODE` / `POSTGRES_SSLMODE` | `external` / `require`；显式 `builtin` 模式使用 `disable` |
+| `DATABASE_STARTUP_TIMEOUT_SECONDS` / `DATABASE_CONNECT_TIMEOUT_SECONDS` | 180 / 5；启动范围 0–3600，0 表示立即失败；连接范围 1–3600 |
+| `POSTGRES_IMAGE` / `POSTGRES_STORAGE_SIZE` / `POSTGRES_STORAGE_CLASS` | 内置模式：`pgvector/pgvector:pg17` / `10Gi` / 集群默认 class |
+| `REDIS_CLUSTER_MODE` | `false`；开启 cluster 时使用数据库 0，可配置多个 seed |
+| `AUTH_REDIRECT_URI` | `https://<FRONTEND_DOMAIN>/auth/callback` |
+| `ALLOW_SIGNUP` / `ALLOWED_EMAILS` / `ALLOWED_EMAIL_DOMAINS` | `false` / 空 / 空；开启注册必须配置受控名单 |
+| `VCS_ENABLED` | `true`；设为 `false` 时不绑定 VCS 密钥 |
+| `UPLOADS_PVC_NAME` / `UPLOADS_SIZE` / `UPLOADS_STORAGE_CLASS` | `<APP_NAME>-backend-uploads` / `5Gi` / 集群默认 class |
+| `UPLOADS_ACCESS_MODE` | `ReadWriteOnce`；后端多副本必须显式设置 `ReadWriteMany` |
+| `EXTRA_CA_CONFIGMAP` | 空；可配置已有 CA ConfigMap，保持系统 CA 信任 |
+| `API_BASE_URL` | 前端代理默认 `http://<APP_NAME>-backend:8080` |
+
+升级已有部署时，先把原表单中的非默认高级项迁入 Job 环境变量，特别是 `APP_NAME`、数据库模式、存储和注册策略，避免改变现有资源或数据库目标。后端自定义端口或位于不同 namespace/集群时，前端 Job 设置 `API_BASE_URL` 为实际地址；前端不需要数据库、Redis、JWT 或身份服务 secret。
 
 外部模式只连接已存在的 PostgreSQL，不创建或删除外部业务数据库。内置模式明确创建 PostgreSQL Deployment、内部 Service 和数据 PVC，只有一个副本，不是 HA。首次新库登录须配置受控邮箱/域名名单或有效邀请，使预期身份可通过准入；邮箱只是身份资料，不再提供验证码登录。
 

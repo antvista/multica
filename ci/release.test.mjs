@@ -174,18 +174,55 @@ test('rollout timeout is configurable and invalid values fail before cluster acc
   }
 });
 
+test('Jenkins forms contain only core parameters and defaults preserve deployment configuration', t => {
+  const common = ['BRANCH_NAME', 'DEPLOY_PRODUCTION', 'TARGET_NAMESPACE', 'FRONTEND_DOMAIN', 'INGRESS_CLASS', 'TLS_SECRET_NAME', 'IMAGE_PULL_SECRET'];
+  const backend = ['BACKEND_DOMAIN', 'POSTGRES_HOST', 'POSTGRES_PORT', 'POSTGRES_DATABASE', 'POSTGRES_USER',
+    'POSTGRES_PASSWORD_CREDENTIALS_ID', 'REDIS_URL_CREDENTIALS_ID', 'JWT_SECRET_CREDENTIALS_ID',
+    'AUTH_PROVIDER', 'AUTH_CLIENT_ID', 'AUTH_CLIENT_SECRET_CREDENTIALS_ID', 'OIDC_ISSUER_URL', 'VCS_SECRET_KEY_CREDENTIALS_ID'];
+  for (const [index, file] of jobs.entries()) {
+    const component = index === 0 ? 'backend' : 'frontend';
+    const source = readFileSync(resolve(ci, file), 'utf8');
+    const fields = [...source.matchAll(/(?:string|booleanParam|choice)\(name: '([^']+)'/g)].map(match => match[1]);
+    assert.deepEqual(fields.sort(), [...common, ...(component === 'backend' ? backend : [])].sort());
+    for (const match of source.matchAll(/params\.([A-Z_]+)/g)) {
+      assert.ok(fields.includes(match[1]), `${file} references removed parameter ${match[1]}`);
+    }
+    const block = /def defaults = \[([^]*?)\]/.exec(source);
+    assert.ok(block, `${file} initializes defaults`);
+    const defaults = Object.fromEntries([...block[1].matchAll(/([A-Z_]+): '([^']*)'/g)].map(match => [match[1], match[2]]));
+    assert.equal(defaults.IMAGE_NAME, component === 'backend' ? 'multica-backend' : 'multica-web');
+    assert.equal(defaults.SERVER_PORT, component === 'backend' ? '8080' : '3000');
+    assert.equal(defaults.APP_NAME, 'multica');
+    assert.equal(defaults.KUBE_CREDENTIALS_ID, 'novadsp-sg-k8s');
+    assert.equal(defaults.KUBE_API_SERVER, 'https://172.25.240.35:6443');
+    assert.equal(defaults.IMAGE_REGISTRY, 'nova-image-service-registry-vpc.ap-southeast-1.cr.aliyuncs.com/nova-inf');
+    assert.ok(source.includes('defaults.each { key, value -> env[key] = env[key] ?: value }'));
+    const { env } = fixture(t, component, true);
+    const core = Object.fromEntries(fields.map(field => [field, field === 'VCS_SECRET_KEY_CREDENTIALS_ID' ? 'vcs-key' : env[field]]));
+    const runtime = { ...defaults, ...core, BUILD_COMPONENT: component, SOURCE_COMMIT: env.SOURCE_COMMIT,
+      BUILD_NUMBER: env.BUILD_NUMBER, IMAGE_TAG: env.IMAGE_TAG, PRODUCTION_APPROVERS: env.PRODUCTION_APPROVERS,
+      PRODUCTION_BRANCHES: env.PRODUCTION_BRANCHES };
+    assert.doesNotThrow(() => validate(runtime));
+    assert.doesNotThrow(() => validate({ ...runtime, APP_NAME: 'custom-app', SERVER_PORT: '9090',
+      VCS_ENABLED: 'false', VCS_SECRET_KEY_CREDENTIALS_ID: '', DATABASE_STARTUP_TIMEOUT_SECONDS: '0',
+      REPLICAS: '2', UPLOADS_ACCESS_MODE: 'ReadWriteMany' }));
+    assert.throws(() => validate({ ...runtime, ROLLOUT_TIMEOUT_SECONDS: '0' }), /ROLLOUT_TIMEOUT_SECONDS/);
+  }
+});
+
 test('both Jenkinsfiles keep native tools, parameterization and production boundaries', () => {
   for (const [index, file] of jobs.entries()) {
     const source = readFileSync(resolve(ci, file), 'utf8');
     const component = index === 0 ? 'backend' : 'frontend';
-    for (const required of ["name: 'BRANCH_NAME'", 'scm.userRemoteConfigs', 'info.GIT_COMMIT', "name: 'KUBE_CREDENTIALS_ID'", "name: 'KUBE_API_SERVER'", "name: 'IMAGE_REGISTRY'", "name: 'TARGET_NAMESPACE'", "name: 'APP_NAME'", "name: 'TLS_SECRET_NAME'", "name: 'REPLICAS'", "name: 'ROLLOUT_TIMEOUT_SECONDS'", 'submitter: env.PRODUCTION_APPROVERS', 'node ci/release.mjs render', 'node ci/release.mjs cleanup', 'emptyDir: {medium: Memory}', `artifacts/${component}.digest`, 'params.DEPLOY_PRODUCTION']) {
+    for (const required of ["name: 'BRANCH_NAME'", 'scm.userRemoteConfigs', 'info.GIT_COMMIT', "name: 'TARGET_NAMESPACE'", "name: 'TLS_SECRET_NAME'", 'credentialsId: env.KUBE_CREDENTIALS_ID', 'serverUrl: env.KUBE_API_SERVER', '${env.APP_NAME}', 'submitter: env.PRODUCTION_APPROVERS', 'node ci/release.mjs render', 'node ci/release.mjs cleanup', 'emptyDir: {medium: Memory}', `artifacts/${component}.digest`, 'params.DEPLOY_PRODUCTION']) {
       assert.ok(source.includes(required), `${file}: ${required}`);
     }
     assert.doesNotMatch(source, /\bhelm\b|HELM_VERSION|VALUES_FILE|skipTests|--skip-tests|:latest|deleteDir\(|--force-conflicts/);
     assert.ok(source.indexOf(`stage('Approve ${component} production')`) < source.indexOf(`stage('Deploy ${component} production')`));
     assert.ok(source.indexOf(`stage('Archive ${component}')`) < source.indexOf(`stage('Approve ${component} production')`));
     if (component === 'backend') {
-      for (const field of ['POSTGRES_MODE', 'POSTGRES_HOST', 'POSTGRES_PORT', 'POSTGRES_DATABASE', 'POSTGRES_USER', 'POSTGRES_PASSWORD_CREDENTIALS_ID', 'DATABASE_STARTUP_TIMEOUT_SECONDS', 'DATABASE_CONNECT_TIMEOUT_SECONDS', 'REDIS_URL_CREDENTIALS_ID', 'AUTH_CLIENT_SECRET_CREDENTIALS_ID', 'UPLOADS_STORAGE_CLASS']) assert.ok(source.includes(`name: '${field}'`));
+      for (const field of ['POSTGRES_HOST', 'POSTGRES_PORT', 'POSTGRES_DATABASE', 'POSTGRES_USER', 'POSTGRES_PASSWORD_CREDENTIALS_ID', 'REDIS_URL_CREDENTIALS_ID', 'AUTH_CLIENT_SECRET_CREDENTIALS_ID']) assert.ok(source.includes(`name: '${field}'`));
+      assert.ok(source.includes("if (env.VCS_ENABLED == 'true')"));
       assert.ok(source.includes('bash scripts/test-go.sh --race'));
       assert.ok(source.includes('withCredentials(bindings)'));
       assert.ok(!source.includes('Dockerfile.web') && !source.includes('artifacts/frontend.digest'));
