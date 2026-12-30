@@ -111,8 +111,13 @@ test('deployment is opt-in, waits for rollout and verifies static config and bot
 
 test('Jenkins embedded shell programs pass POSIX syntax checks', () => {
   const pipeline = readFileSync(resolve(ci, 'InfraCommon-Prod-Multica.Jenkinsfile'), 'utf8');
-  const scripts = [...pipeline.matchAll(/'''(#![^]*?)'''/g)].map(match => match[1]);
-  assert.ok(scripts.length >= 5);
+  const scripts = [...pipeline.matchAll(/'''([^]*?)'''/g)].map(match => {
+    // Triple-single-quoted Groovy strings decode escaped backslashes before stripIndent.
+    const lines = match[1].replace(/\\\\/g, '\\').split('\n');
+    const indent = Math.min(...lines.filter(line => line.trim()).map(line => line.match(/^ */)[0].length));
+    return lines.map(line => line.slice(Math.min(indent, line.match(/^ */)[0].length))).join('\n').trim();
+  }).filter(script => script.startsWith('#!'));
+  assert.equal(scripts.length, 5);
   for (const script of scripts) {
     const result = spawnSync('sh', ['-n'], { input: script, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
@@ -123,11 +128,11 @@ test('Jenkins stages preserve SCM credentials, tests, approval and immutable dua
   const pipeline = readFileSync(resolve(ci, 'InfraCommon-Prod-Multica.Jenkinsfile'), 'utf8');
   for (const required of ['checkout scm', 'checkoutInfo.GIT_COMMIT', 'disableConcurrentBuilds()', 'skipDefaultCheckout(true)',
     'bash scripts/test-go.sh --race', 'pnpm install --frozen-lockfile', "turbo typecheck lint test --filter='@multica/web...'",
-    'Dockerfile.web', 'backend.digest', 'frontend.digest', "archiveArtifacts artifacts:", 'submitter:', "credentialsId: 'novadsp-sg-k8s'",
+    'Dockerfile.web', 'backend.digest', 'frontend.digest', "archiveArtifacts(", 'submitter:', "credentialsId: 'novadsp-sg-k8s'",
     "params.DEPLOY_PRODUCTION", 'sha256sum -c', 'GOOS=linux GOARCH=amd64']) assert.ok(pipeline.includes(required), required);
   assert.doesNotMatch(pipeline, /nova-dev|skipTests|--skip-tests|:latest|safe\.directory "\*"|catch\s*\(|--atomic/);
   assert.ok(pipeline.includes('submitter: env.PRODUCTION_APPROVERS'));
   assert.doesNotMatch(pipeline, /string\(name: 'PRODUCTION_APPROVERS'/);
   assert.ok(pipeline.indexOf("stage('Test and build')") < pipeline.indexOf("stage('Build and push images')"));
-  assert.ok(pipeline.indexOf('archiveArtifacts artifacts:') < pipeline.indexOf("stage('Approve production')"));
+  assert.ok(pipeline.indexOf('archiveArtifacts(') < pipeline.indexOf("stage('Approve production')"));
 });
