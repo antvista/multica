@@ -14,11 +14,13 @@ import (
 
 func configCheckTestEnv() map[string]string {
 	return map[string]string{
-		"APP_ENV":        "production",
-		"JWT_SECRET":     "test-only-non-default-jwt-secret",
-		"ALLOW_SIGNUP":   "false",
-		"RESEND_API_KEY": "test-only-mail-secret",
-		"REDIS_URL":      "redis://user:test-only-redis-secret@127.0.0.1:6379/0",
+		"APP_ENV":              "production",
+		"JWT_SECRET":           "test-only-non-default-jwt-secret",
+		"ALLOW_SIGNUP":         "false",
+		"GOOGLE_CLIENT_ID":     "test-only-google-client",
+		"GOOGLE_CLIENT_SECRET": "test-only-google-secret",
+		"GOOGLE_REDIRECT_URI":  "https://app.example.test/auth/callback",
+		"REDIS_URL":            "redis://user:test-only-redis-secret@127.0.0.1:6379/0",
 	}
 }
 
@@ -33,11 +35,16 @@ func TestConfigCheckReportsStaticBlockers(t *testing.T) {
 		{"development", "APP_ENV", "development", "[BLOCK] APP_ENV", 1},
 		{"empty jwt", "JWT_SECRET", "", "[BLOCK] JWT_SECRET", 1},
 		{"default jwt", "JWT_SECRET", "change-me-in-production", "[BLOCK] JWT_SECRET", 1},
-		{"dev code ignored in production", "MULTICA_DEV_VERIFICATION_CODE", "test-only-code", "[WARN] DEV_VERIFICATION_CODE", 0},
+		{"obsolete dev code ignored", "MULTICA_DEV_VERIFICATION_CODE", "test-only-code", "[OK] AUTH_PROVIDER", 0},
 		{"open signup", "ALLOW_SIGNUP", "true", "[BLOCK] SIGNUP_POLICY", 1},
 		{"missing signup", "ALLOW_SIGNUP", "", "[BLOCK] SIGNUP_POLICY", 1},
 		{"invalid signup", "ALLOW_SIGNUP", "FALSE", "[BLOCK] SIGNUP_POLICY", 1},
-		{"no email", "RESEND_API_KEY", "", "[BLOCK] EMAIL_BACKEND", 1},
+		{"no email required", "RESEND_API_KEY", "", "[OK] AUTH_PROVIDER", 0},
+		{"incomplete secondary OIDC", "OIDC_CLIENT_ID", "test-only-secondary", "[OK] AUTH_PROVIDER", 0},
+		{"insecure secondary OIDC", "OIDC_ISSUER_URL", "http://identity.example.test", "[OK] AUTH_PROVIDER", 0},
+		{"no auth provider", "GOOGLE_CLIENT_ID", "", "[BLOCK] AUTH_PROVIDER", 1},
+		{"missing Google secret", "GOOGLE_CLIENT_SECRET", "", "[BLOCK] AUTH_PROVIDER", 1},
+		{"missing Google redirect", "GOOGLE_REDIRECT_URI", "", "[BLOCK] AUTH_PROVIDER", 1},
 		{"no redis", "REDIS_URL", "", "[BLOCK] REDIS_CONFIG", 1},
 		{"invalid redis", "REDIS_URL", "redis://test-only-url-secret@host:invalid", "[BLOCK] REDIS_CONFIG", 1},
 		{"invalid cluster flag", "REDIS_CLUSTER_MODE", "invalid-secret-flag", "[BLOCK] REDIS_CONFIG", 1},
@@ -66,7 +73,7 @@ func TestConfigCheckReportsStaticBlockers(t *testing.T) {
 	}
 }
 
-func TestConfigCheckRestrictedSignupAndSMTP(t *testing.T) {
+func TestConfigCheckRestrictedSignup(t *testing.T) {
 	for _, key := range []string{"ALLOWED_EMAILS", "ALLOWED_EMAIL_DOMAINS"} {
 		env := configCheckTestEnv()
 		env["ALLOW_SIGNUP"] = ""
@@ -79,27 +86,54 @@ func TestConfigCheckRestrictedSignupAndSMTP(t *testing.T) {
 			t.Fatal("signup list exposed")
 		}
 	}
-	for _, tc := range []struct {
-		port, from string
-		wantExit   int
-	}{
-		{"", "test-only-sender@example.test", 0},
-		{"587", "test-only-sender@example.test", 0},
-		{"65536", "test-only-sender@example.test", 1},
-		{"test-only-bad-port", "test-only-sender@example.test", 1},
-		{"587", "", 1},
-	} {
+	for _, key := range []string{"SMTP_PORT", "MULTICA_DEV_VERIFICATION_CODE"} {
 		env := configCheckTestEnv()
-		env["SMTP_HOST"] = "test-only-smtp.example"
-		env["SMTP_PORT"] = tc.port
-		env["SMTP_FROM_EMAIL"] = tc.from
+		env[key] = "test-only-invalid-value"
 		var out bytes.Buffer
-		if code := writeConfigCheck(&out, func(k string) string { return env[k] }); code != tc.wantExit {
-			t.Fatalf("SMTP exit %d, want %d: %s", code, tc.wantExit, out.String())
+		if code := writeConfigCheck(&out, func(k string) string { return env[k] }); code != 0 {
+			t.Fatalf("obsolete mail login settings must not gate authentication: %s", out.String())
 		}
-		if strings.Contains(out.String(), "test-only-") {
-			t.Fatal("SMTP configuration exposed")
+		if strings.Contains(out.String(), "EMAIL_BACKEND") || strings.Contains(out.String(), "DEV_VERIFICATION_CODE") || strings.Contains(out.String(), env[key]) {
+			t.Fatal("obsolete mail login settings must not appear in diagnostics")
 		}
+	}
+}
+
+func TestConfigCheckOIDCProvider(t *testing.T) {
+	for _, tc := range []struct {
+		name, key, value string
+		wantExit         int
+	}{
+		{"complete", "OIDC_ISSUER_URL", "https://identity.example.test", 0},
+		{"issuer loopback", "OIDC_ISSUER_URL", "http://127.0.0.1:8080", 0},
+		{"redirect loopback", "OIDC_REDIRECT_URI", "http://localhost/auth/callback", 0},
+		{"redirect IPv6 loopback", "OIDC_REDIRECT_URI", "http://[::1]/auth/callback", 0},
+		{"missing issuer", "OIDC_ISSUER_URL", "", 1},
+		{"missing client", "OIDC_CLIENT_ID", "", 1},
+		{"missing secret", "OIDC_CLIENT_SECRET", "", 1},
+		{"missing redirect", "OIDC_REDIRECT_URI", "", 1},
+		{"insecure issuer", "OIDC_ISSUER_URL", "http://identity.example.test", 1},
+		{"insecure redirect", "OIDC_REDIRECT_URI", "http://app.example.test/callback", 1},
+		{"issuer credentials", "OIDC_ISSUER_URL", "https://test-only-user:test-only-secret@identity.example.test", 1},
+		{"redirect fragment", "OIDC_REDIRECT_URI", "https://app.example.test/callback#test-only-secret", 1},
+		{"malformed issuer", "OIDC_ISSUER_URL", "://bad", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := configCheckTestEnv()
+			env["GOOGLE_CLIENT_ID"] = ""
+			env["OIDC_ISSUER_URL"] = "https://identity.example.test"
+			env["OIDC_CLIENT_ID"] = "test-only-oidc-client"
+			env["OIDC_CLIENT_SECRET"] = "test-only-oidc-secret"
+			env["OIDC_REDIRECT_URI"] = "https://app.example.test/auth/callback"
+			env[tc.key] = tc.value
+			var out bytes.Buffer
+			if code := writeConfigCheck(&out, func(k string) string { return env[k] }); code != tc.wantExit {
+				t.Fatalf("exit=%d, want=%d: %s", code, tc.wantExit, out.String())
+			}
+			if strings.Contains(out.String(), "test-only-") {
+				t.Fatal("OIDC configuration exposed")
+			}
+		})
 	}
 }
 

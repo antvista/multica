@@ -1,5 +1,27 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { sanitizeNextUrl } from "./utils";
+import { sanitizeNextUrl, validateMobileAuthState, mobileAuthCallbackUrl, mobileAuthCallbackToken } from "./utils";
+
+describe("mobile SSO handoff", () => {
+  const state = "a".repeat(64);
+  it("round-trips a token only for the same mobile session", () => {
+    const url = mobileAuthCallbackUrl("test-token", state);
+    expect(mobileAuthCallbackToken(url, state)).toBe("test-token");
+  });
+  it.each(["", "short", "x".repeat(64), "a".repeat(65)])("rejects invalid session state: %s", (value) => {
+    expect(validateMobileAuthState(value)).toBe(false);
+    expect(() => mobileAuthCallbackUrl("token", value)).toThrow();
+  });
+  it("rejects mismatched state, duplicate parameters and external callbacks", () => {
+    const url = mobileAuthCallbackUrl("token", state);
+    expect(() => mobileAuthCallbackToken(url, "b".repeat(64))).toThrow();
+    expect(() => mobileAuthCallbackToken(url + "&token=other", state)).toThrow();
+    expect(() => mobileAuthCallbackToken(url + "&state=" + state, state)).toThrow();
+    expect(() => mobileAuthCallbackToken(url.replace("multica:", "https:"), state)).toThrow();
+    expect(() => mobileAuthCallbackToken(url + "#fragment", state)).toThrow();
+    expect(() => mobileAuthCallbackToken(mobileAuthCallbackUrl("token", state).replace("token=token", "token="), state)).toThrow();
+  });
+});
 
 describe("sanitizeNextUrl", () => {
   it("accepts single-slash relative paths", () => {

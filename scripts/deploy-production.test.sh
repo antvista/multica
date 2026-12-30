@@ -32,22 +32,7 @@ elif [ "$1" = build ]; then
 printf 'config-check\n' >> "$TEST_EVENTS"
 [ "$1" = --check-config ] || exit 2
 [ "$APP_ENV" = production ] && [ -z "$MULTICA_DEV_VERIFICATION_CODE" ] || exit 3
-[ "${FAKE_FAILURE:-}" != config ] || { printf '[BLOCK] EMAIL_BACKEND: missing email\n'; exit 1; }
-case "${FAKE_FAILURE:-}" in
-  email*)
-    printf '[BLOCK] EMAIL_BACKEND: missing email\n'
-    blockers=1
-    case "$FAKE_FAILURE" in
-      email-redis) printf '[BLOCK] REDIS_CONFIG: missing Redis\n'; blockers=2 ;;
-      email-jwt) printf '[BLOCK] JWT_SECRET: insecure default\n'; blockers=2 ;;
-      email-signup) printf '[BLOCK] SIGNUP_POLICY: unrestricted signup\n'; blockers=2 ;;
-      email-no-summary) exit 1 ;;
-      email-mismatch) blockers=0 ;;
-    esac
-    printf 'Static configuration blockers: %s. This result is not release authorization.\n' "$blockers"
-    [ "$FAKE_FAILURE" != email-exit2 ] || exit 2
-    exit 1 ;;
-esac
+[ "${FAKE_FAILURE:-}" != config ] || { printf '[BLOCK] JWT_SECRET: insecure default\n'; exit 1; }
 printf 'Static configuration blockers: 0. This result is not release authorization.\n'
 BIN
   chmod +x "$target"
@@ -256,48 +241,12 @@ require_contains "$output" "Use 'make deploy'"
 
 status=0
 (
-  FAKE_FAILURE=email
-  prepare_fixture email-default
-  deploy_production --check
+  prepare_fixture obsolete-email-option
+  deploy_production "--skip-email-check"
 ) > "$output" 2>&1 || status=$?
-[ "$status" -ne 0 ] || fail "Email prerequisite was skipped by default"
-require_contains "$output" 'Production configuration is blocked'
-
-(
-  FAKE_FAILURE=email
-  prepare_fixture email-skip-check
-  deploy_production --skip-email-check --check
-  [ "$(wc -l < "$TEST_EVENTS" | tr -d ' ')" = 2 ] || fail "Email skip --check performed deployment work"
-  load_manifest "$NAME"
-  [ "$RUNTIME_MODE" = development ] || fail "Email skip --check changed runtime mode"
-) > "$output" 2>&1 || { cat "$output" >&2; fail "Explicit email skip check failed"; }
-require_contains "$output" 'EMAIL_BACKEND skipped for this invocation'
-require_contains "$output" 'one-time codes are printed to API logs'
-
-(
-  FAKE_FAILURE=email
-  prepare_fixture email-skip-deploy
-  deploy_production --skip-email-check
-  require_contains "$TEST_EVENTS" 'web-build'
-  require_contains "$TEST_EVENTS" 'start-api'
-  require_contains "$TEST_EVENTS" 'start-web'
-  load_manifest "$NAME"
-  [ "$RUNTIME_MODE" = production ] || fail "Explicit email skip did not deploy production"
-) > "$output" 2>&1 || { cat "$output" >&2; fail "Explicit email skip deployment failed"; }
-
-for failure in email-redis email-jwt email-signup email-no-summary email-mismatch email-exit2 config; do
-  status=0
-  (
-    FAKE_FAILURE="$failure"
-    prepare_fixture "skip-$failure"
-    deploy_production --skip-email-check
-  ) > "$output" 2>&1 || status=$?
-  [ "$status" -ne 0 ] || fail "Email skip accepted $failure"
-  require_contains "$output" 'Production configuration is blocked'
-  if grep -Eq '^(web-build|database-check|migrate|stop-|start-)' "$tmp_dir/skip-$failure.events"; then
-    fail "Email skip $failure performed deployment work"
-  fi
-done
+[ "$status" -ne 0 ] || fail "Removed email waiver option was accepted"
+require_contains "$output" 'Unknown deployment option'
+[ ! -s "$tmp_dir/obsolete-email-option.events" ] || fail "Removed option performed deployment work"
 
 set_fixture_vcs() {
   VCS_TEST_FLAG="$1" VCS_TEST_KEY="$2" node -e '
@@ -315,11 +264,11 @@ fixture_vcs_key() {
 }
 
 (
-  FAKE_FAILURE=email
+  FAKE_FAILURE=
   prepare_fixture vcs-initialize
   set_fixture_vcs missing missing
   printf "CUSTOM_SETTING='keep value'\n" >> "$REPO_ROOT/.env"
-  deploy_production --env-file .env --skip-email-check
+  deploy_production --env-file .env
   require_contains "$REPO_ROOT/.env" 'MULTICA_VCS_INTEGRATION_ENABLED=true'
   require_contains "$REPO_ROOT/.env" "CUSTOM_SETTING='keep value'"
   key="$(fixture_vcs_key "$REPO_ROOT/.env")"
@@ -331,7 +280,7 @@ fixture_vcs_key() {
   ' "$REPO_ROOT/.env" || fail "Generated key or file permissions are invalid"
   if grep -Fq "$key" "$output"; then fail "Encryption key leaked into deployment output"; fi
   cp "$REPO_ROOT/.env" "$tmp_dir/vcs-initialized.env"
-  deploy_production --env-file .env --skip-email-check
+  deploy_production --env-file .env
   cmp -s "$REPO_ROOT/.env" "$tmp_dir/vcs-initialized.env" || fail "Redeploy rotated or rewrote existing key"
   require_contains "$REPO_ROOT/server/bin/multica" 'candidate-cli'
 ) > "$output" 2>&1 || { cat "$output" >&2; fail "VCS initialization or reuse failed"; }
@@ -358,7 +307,7 @@ status=0
   prepare_fixture vcs-check-missing
   set_fixture_vcs missing missing
   cp "$REPO_ROOT/.env" "$tmp_dir/vcs-check-missing.env"
-  deploy_production --check --skip-email-check
+  deploy_production --check
 ) > "$output" 2>&1 || status=$?
 [ "$status" -ne 0 ] || fail "--check accepted a missing required VCS key"
 require_contains "$output" '--check does not write configuration'
@@ -381,7 +330,7 @@ for invalid_key in invalid-key YQ==; do
     prepare_fixture "vcs-invalid-$invalid_key"
     set_fixture_vcs true "$invalid_key"
     cp "$REPO_ROOT/.env" "$tmp_dir/vcs-invalid.env"
-    deploy_production --skip-email-check
+    deploy_production
   ) > "$output" 2>&1 || status=$?
   [ "$status" -ne 0 ] || fail "Invalid VCS key was accepted"
   require_contains "$output" 'existing key was not changed'
@@ -393,7 +342,7 @@ status=0
 (
   prepare_fixture vcs-invalid-switch
   set_fixture_vcs enabled AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
-  deploy_production --skip-email-check
+  deploy_production
 ) > "$output" 2>&1 || status=$?
 [ "$status" -ne 0 ] || fail "Invalid VCS switch was accepted"
 require_contains "$output" 'must be true or false'
@@ -410,9 +359,9 @@ require_contains "$output" 'must be true or false'
 
 (
   prepare_fixture make-forwarding
-  make -n -f "$root_dir/Makefile" deploy ENV_FILE="$REPO_ROOT/.env" ARGS=--skip-email-check > "$tmp_dir/make-forwarding"
+  make -n -f "$root_dir/Makefile" deploy ENV_FILE="$REPO_ROOT/.env" ARGS=--check > "$tmp_dir/make-forwarding"
   require_contains "$tmp_dir/make-forwarding" "--env-file \"$REPO_ROOT/.env\""
-  require_contains "$tmp_dir/make-forwarding" '--skip-email-check'
+  require_contains "$tmp_dir/make-forwarding" '--check'
   [ ! -s "$TEST_EVENTS" ] || fail "Make dry run performed deployment work"
 ) > "$output" 2>&1 || { cat "$output" >&2; fail "Make deployment argument forwarding failed"; }
 
@@ -433,7 +382,7 @@ for failure in api cli config web database; do
     prepare_fixture "vcs-preflight-$failure"
     set_fixture_vcs missing missing
     cp "$REPO_ROOT/.env" "$tmp_dir/vcs-preflight.env"
-    deploy_production --skip-email-check
+    deploy_production
   ) > "$output" 2>&1 || status=$?
   [ "$status" -ne 0 ] || fail "Failed VCS preflight was reported as success"
   cmp -s "$tmp_dir/checkout vcs-preflight-$failure/.env" "$tmp_dir/vcs-preflight.env" || fail "$failure persisted a key before successful preflight"

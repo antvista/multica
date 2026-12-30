@@ -1,6 +1,9 @@
 # -----------------------------------------------------------------------------
 # Container images
 # -----------------------------------------------------------------------------
+# Pre-created registry credentials in the release namespace (never templated).
+imagePullSecrets: []
+
 images:
   backend:
     repository: ghcr.io/multica-ai/multica-backend
@@ -76,6 +79,10 @@ postgres:
 # Backend (Go API + WS server)
 # -----------------------------------------------------------------------------
 backend:
+  # Jenkins production releases require this static safety check before migrations.
+  # Requires production mode, HTTPS ingress/TLS, JWT, controlled signup and Redis.
+  configCheck:
+    enabled: false
   # Concurrent backend pods are now safe to start: cmd/migrate uses a
   # Postgres session-level advisory lock to serialize the startup
   # `migrate up` run, so late-arriving pods queue and then no-op (see
@@ -164,6 +171,14 @@ backend:
     # Fleet, Billing, entitlement policy and strict seat capacity share it.
     cloud:
       url: ""
+    # Optional generic OIDC provider. OIDC_CLIENT_SECRET belongs in existingSecret.
+    oidcIssuerUrl: ""
+    oidcClientId: ""
+    oidcRedirectUri: ""
+    # Non-secret Redis URL only; authenticated REDIS_URL belongs in existingSecret
+    # (secret envFrom takes precedence over this ConfigMap).
+    redisUrl: ""
+    redisClusterMode: false
     googleClientId: ""
     googleRedirectUri: http://multica.dev.lan/auth/callback
     s3Bucket: ""

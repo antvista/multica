@@ -2,13 +2,13 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -27,12 +27,8 @@ func signupInvitation(t *testing.T, email string) string {
 
 func restrictSignupHandler(t *testing.T) *Handler {
 	t.Helper()
-	// Keep email delivery local even when the developer has configured a provider.
-	t.Setenv("RESEND_API_KEY", "")
-	t.Setenv("SMTP_HOST", "")
 	h := *testHandler
 	h.cfg = Config{AllowSignup: false}
-	h.EmailService = service.NewEmailService()
 	return &h
 }
 
@@ -52,7 +48,7 @@ func changeSignupInvitation(t *testing.T, id, state string) {
 	}
 }
 
-func TestSendCodeInvitationSignupGate(t *testing.T) {
+func TestSignupInvitationGate(t *testing.T) {
 	for _, state := range []string{"pending", "expired", "accepted", "declined", "revoked", "missing"} {
 		t.Run(state, func(t *testing.T) {
 			email := "invite-signup-" + state + "@example.com"
@@ -60,52 +56,46 @@ func TestSendCodeInvitationSignupGate(t *testing.T) {
 				id := signupInvitation(t, email)
 				changeSignupInvitation(t, id, state)
 			}
-			dbfx.Cleanup(t, `DELETE FROM verification_code WHERE email = $1`, email)
 			h := restrictSignupHandler(t)
-			want := http.StatusForbidden
+			err := h.checkSignupAllowed(context.Background(), strings.ToUpper(email), true)
 			if state == "pending" {
-				want = http.StatusOK
+				if err != nil {
+					t.Fatalf("live invitation must allow signup: %v", err)
+				}
+			} else if !errors.Is(err, ErrSignupProhibited) {
+				t.Fatalf("inactive invitation must not allow signup: %v", err)
 			}
-			req := testutil.JSONRequest(http.MethodPost, "/auth/send-code", map[string]string{"email": " " + strings.ToUpper(email) + " "})
-			testutil.Call(t, h.SendCode, req).Want(want)
 		})
 	}
 }
 
-func TestVerifyCodeRechecksSignupInvitation(t *testing.T) {
+func TestFindOrCreateUserRechecksSignupInvitation(t *testing.T) {
 	for _, state := range []string{"pending", "expired", "revoked", "declined", "accepted"} {
 		t.Run(state, func(t *testing.T) {
 			email := "invite-recheck-" + state + "@example.com"
 			id := signupInvitation(t, email)
 			dbfx.Cleanup(t, `DELETE FROM "user" WHERE email = $1`, email)
-			dbfx.Cleanup(t, `DELETE FROM verification_code WHERE email = $1`, email)
 			h := restrictSignupHandler(t)
-			testutil.Call(t, h.SendCode, testutil.JSONRequest(http.MethodPost, "/auth/send-code", map[string]string{"email": email})).Want(http.StatusOK)
-			code, err := h.Queries.GetLatestVerificationCode(context.Background(), email)
-			if err != nil {
+			if err := h.checkSignupAllowed(context.Background(), email, true); err != nil {
 				t.Fatal(err)
 			}
 			changeSignupInvitation(t, id, state)
-			want := http.StatusForbidden
-			if state == "pending" {
-				want = http.StatusOK
-			}
-			resp := testutil.Call(t, h.VerifyCode, testutil.JSONRequest(http.MethodPost, "/auth/verify-code", map[string]string{"email": email, "code": code.Code})).Want(want)
+			_, isNew, err := h.findOrCreateUser(context.Background(), email)
 			count := dbfx.Count(t, `SELECT count(*) FROM "user" WHERE email = $1`, email)
 			if state != "pending" {
-				if count != 0 || len(resp.Result().Cookies()) != 0 {
-					t.Fatal("invalidated invitation created an account or authenticated session")
+				if !errors.Is(err, ErrSignupProhibited) || isNew || count != 0 {
+					t.Fatalf("invalidated invitation must not create an account: isNew=%t, count=%d, err=%v", isNew, count, err)
 				}
 				return
 			}
-			if count != 1 {
-				t.Fatalf("expected one new account, got %d", count)
+			if err != nil || !isNew || count != 1 {
+				t.Fatalf("expected one new account: isNew=%t, count=%d, err=%v", isNew, count, err)
 			}
 			if n := dbfx.Count(t, `SELECT count(*) FROM member WHERE user_id = (SELECT id FROM "user" WHERE email = $1)`, email); n != 0 {
 				t.Fatal("signup must not accept the invitation or grant workspace membership")
 			}
 			changeSignupInvitation(t, id, "revoked")
-			_, isNew, err := h.findOrCreateUser(context.Background(), email)
+			_, isNew, err = h.findOrCreateUser(context.Background(), email)
 			if err != nil || isNew {
 				t.Fatalf("revocation must not block the existing account: isNew=%t, err=%v", isNew, err)
 			}
@@ -168,42 +158,31 @@ func (m failingSignupInvitationDB) QueryRow(ctx context.Context, sql string, arg
 func TestSignupInvitationLookupFailure(t *testing.T) {
 	t.Setenv("GOOGLE_CLIENT_ID", "test-client")
 	t.Setenv("GOOGLE_CLIENT_SECRET", "test-secret")
-	for _, path := range []string{"send-code", "verify-code", "google"} {
-		t.Run(path, func(t *testing.T) {
-			email := "invite-lookup-error-" + path + "@example.com"
-			signupInvitation(t, email)
-			h := *testHandler
-			h.cfg = Config{AllowSignup: false}
-			h.Queries = db.New(failingSignupInvitationDB{testPool})
-			handler := h.SendCode
-			body := map[string]string{"email": email}
-			switch path {
-			case "verify-code":
-				handler = h.VerifyCode
-				body["code"] = "123456"
-				dbfx.Insert(t, "verification_code", testutil.Cols{
-					"email": email, "code": body["code"], "expires_at": testutil.Raw("now() + interval '10 minutes'"),
-				})
-			case "google":
-				handler = h.GoogleLogin
-				body = map[string]string{"code": "test-code", "redirect_uri": "http://localhost/auth/callback"}
-				h.googleOAuthHTTPClient = &http.Client{Transport: googleRoundTripper(func(req *http.Request) (*http.Response, error) {
-					switch req.URL.Host {
-					case "oauth2.googleapis.com":
-						return googleResponse(req, http.StatusOK, `{"access_token":"test-token"}`), nil
-					case "www.googleapis.com":
-						return googleResponse(req, http.StatusOK, fmt.Sprintf(`{"email":%q}`, email)), nil
-					default:
-						t.Fatalf("unexpected Google request: %s", req.URL)
-						return nil, nil
-					}
-				})}
+	t.Run("google", func(t *testing.T) {
+		const path = "google"
+		email := "invite-lookup-error-google@example.com"
+		signupInvitation(t, email)
+		h := *testHandler
+		h.cfg = Config{AllowSignup: false}
+		h.Queries = db.New(failingSignupInvitationDB{testPool})
+		handler := h.GoogleLogin
+		body := map[string]string{"code": "test-code", "redirect_uri": "http://localhost/auth/callback"}
+		h.googleOAuthHTTPClient = &http.Client{Transport: googleRoundTripper(func(req *http.Request) (*http.Response, error) {
+			switch req.URL.Host {
+			case "oauth2.googleapis.com":
+				return googleResponse(req, http.StatusOK, `{"access_token":"test-token"}`), nil
+			case "www.googleapis.com":
+				return googleResponse(req, http.StatusOK, fmt.Sprintf(`{"email":%q}`, email)), nil
+			default:
+				t.Fatalf("unexpected Google request: %s", req.URL)
+				return nil, nil
 			}
-			dbfx.Cleanup(t, `DELETE FROM "user" WHERE email = $1`, email)
-			resp := testutil.Call(t, handler, testutil.JSONRequest(http.MethodPost, "/auth/"+path, body)).Want(http.StatusInternalServerError)
-			if len(resp.Result().Cookies()) != 0 || dbfx.Count(t, `SELECT count(*) FROM "user" WHERE email = $1`, email) != 0 {
-				t.Fatal("invitation lookup failure must not create an account or session")
-			}
-		})
-	}
+		})}
+
+		dbfx.Cleanup(t, `DELETE FROM "user" WHERE email = $1`, email)
+		resp := testutil.Call(t, handler, testutil.JSONRequest(http.MethodPost, "/auth/"+path, body)).Want(http.StatusInternalServerError)
+		if len(resp.Result().Cookies()) != 0 || dbfx.Count(t, `SELECT count(*) FROM "user" WHERE email = $1`, email) != 0 {
+			t.Fatal("invitation lookup failure must not create an account or session")
+		}
+	})
 }

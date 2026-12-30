@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { sanitizeNextUrl, useAuthStore } from "@multica/core/auth";
+import { sanitizeNextUrl, useAuthStore, validateMobileAuthState, mobileAuthCallbackUrl } from "@multica/core/auth";
 import { useConfigStore } from "@multica/core/config";
 import {
   workspaceKeys,
@@ -69,7 +69,9 @@ function LoginPageContent() {
   const cliCallbackRaw = searchParams.get("cli_callback");
   const cliState = searchParams.get("cli_state") || "";
   const platform = searchParams.get("platform");
-  const isDesktopHandoff = platform === "desktop" && !cliCallbackRaw;
+  const mobileState = searchParams.get("mobile_state");
+  const isMobileHandoff = platform === "mobile" && validateMobileAuthState(mobileState);
+  const isDesktopHandoff = (platform === "desktop" || isMobileHandoff) && !cliCallbackRaw;
   // `next` carries a protected URL the user was originally headed to
   // (e.g. /invite/{id}). With URL-driven workspaces there is no legacy
   // "/issues" default — if `next` is absent we decide after login based on
@@ -104,7 +106,9 @@ function LoginPageContent() {
         .issueCliToken()
         .then(({ token }) => {
           setDesktopToken(token);
-          window.location.href = `multica://auth/callback?token=${encodeURIComponent(token)}`;
+          window.location.href = isMobileHandoff
+            ? mobileAuthCallbackUrl(token, mobileState!)
+            : `multica://auth/callback?token=${encodeURIComponent(token)}`;
         })
         .catch((err) => {
           setDesktopError(
@@ -115,11 +119,8 @@ function LoginPageContent() {
         });
       return;
     }
-    // Fresh form login (issue #5009): `user` was written by verifyCode while
-    // handleVerify was still fetching the workspace list, so this effect used
-    // to read the not-yet-seeded list cache and race handleSuccess with a
-    // replace to /workspaces/new. handleSuccess owns post-login navigation;
-    // this effect only serves visitors who arrived already authenticated.
+    // Provider callbacks own navigation for fresh sign-ins; this effect only
+    // routes visitors whose session was already authenticated on arrival.
     if (settledLoggedOutRef.current) return;
     if (nextUrl) {
       router.replace(nextUrl);
@@ -135,7 +136,7 @@ function LoginPageContent() {
       .catch(() => [] as Workspace[])
       .then((list) => resolveLoggedInDestination(qc, hasOnboarded, list))
       .then((dest) => router.replace(dest));
-  }, [isLoading, user, router, nextUrl, cliCallbackRaw, isDesktopHandoff, hasOnboarded, qc]);
+  }, [isLoading, user, router, nextUrl, cliCallbackRaw, isDesktopHandoff, isMobileHandoff, mobileState, hasOnboarded, qc, t]);
 
   const handleSuccess = async () => {
     // Read the latest user snapshot directly — the closure's `hasOnboarded`
@@ -157,6 +158,8 @@ function LoginPageContent() {
   // HTTP listener (critical for headless / WSL2 environments).
   const googleState = [
     platform === "desktop" ? "platform:desktop" : "",
+    isMobileHandoff ? "platform:mobile" : "",
+    isMobileHandoff ? `mobile_state:${mobileState}` : "",
     nextUrl ? `next:${nextUrl}` : "",
     cliCallbackRaw && validateCliCallback(cliCallbackRaw)
       ? `cli_callback:${encodeURIComponent(cliCallbackRaw)}`
@@ -191,21 +194,23 @@ function LoginPageContent() {
             <CardTitle className="text-display-sm">
               {t(($) => $.web.desktop_handoff.opening_title)}
             </CardTitle>
-            <CardDescription>
+            {!isMobileHandoff && <CardDescription>
               {desktopToken
                 ? t(($) => $.web.desktop_handoff.opening_description)
                 : t(($) => $.web.desktop_handoff.preparing)}
-            </CardDescription>
+            </CardDescription>}
           </CardHeader>
           <CardContent className="flex justify-center">
             {desktopToken ? (
               <Button
                 variant="outline"
                 onClick={() => {
-                  window.location.href = `multica://auth/callback?token=${encodeURIComponent(desktopToken)}`;
+                  window.location.href = isMobileHandoff
+                    ? mobileAuthCallbackUrl(desktopToken, mobileState!)
+                    : `multica://auth/callback?token=${encodeURIComponent(desktopToken)}`;
                 }}
               >
-                {t(($) => $.web.desktop_handoff.open_button)}
+                {isMobileHandoff ? "Multica" : t(($) => $.web.desktop_handoff.open_button)}
               </Button>
             ) : (
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />

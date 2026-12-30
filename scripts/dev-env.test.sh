@@ -71,6 +71,11 @@ EOF
 
 out="$tmp_dir/out"
 
+# Daemon bootstrap may validate an existing profile, never create an email login.
+if grep -Eq '/auth/(send-code|verify-code)|ensure_dev_code' "$root_dir/scripts/dev-env.sh"; then
+  fail "Removed email bootstrap is still present"
+fi
+
 assert_listener_ownership() {
   local case_name=$1 expected=$2 launcher=$3 listener=$4 listener_pgid=$5 recorded=${6:-}
   (
@@ -233,7 +238,8 @@ node -e '
   if (payload.backend_port !== 18981) throw new Error("backend_port = " + payload.backend_port);
   for (const key of ["api", "web", "daemon", "desktop"]) {
     if (!payload.components[key]) throw new Error("missing component " + key);
-    if (payload.components[key].state !== "stopped") {
+    const expected = key === "daemon" ? ["stopped", "unknown_profile"] : ["stopped"];
+    if (!expected.includes(payload.components[key].state)) {
       throw new Error(key + " state = " + payload.components[key].state);
     }
   }

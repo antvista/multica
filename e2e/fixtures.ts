@@ -6,6 +6,7 @@
 
 import "./env";
 import pg from "pg";
+import { createHmac, randomUUID } from "node:crypto";
 import { assertFreshReviewSetup, isolatedDatabaseTarget } from "./agent-draft-safety";
 
 // `||` (not `??`) so an empty `NEXT_PUBLIC_API_URL=` in .env still falls
@@ -59,60 +60,30 @@ export class TestApiClient {
   constructor(private readonly request: typeof fetch = (input, init) => fetch(input, init)) {}
 
   async login(email: string, name: string) {
+    const database = new URL(DATABASE_URL);
+    const secret = process.env.JWT_SECRET;
+    if (process.env.MULTICA_E2E_ALLOW_DB_SETUP !== "1" || !secret ||
+        !["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) ||
+        !/^\/multica_(?:e2e_|agent_draft_)/.test(database.pathname)) {
+      throw new Error("E2E sign-in requires explicit isolated database authorization and JWT_SECRET");
+    }
     const client = new pg.Client(DATABASE_URL);
     await client.connect();
     try {
-      // Keep each E2E login isolated so previous test runs do not trip the
-      // per-email send-code rate limit.
-      await client.query("DELETE FROM verification_code WHERE email = $1", [email]);
-
-      // Step 1: Send verification code
-      const sendRes = await this.request(`${API_BASE}/auth/send-code`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      if (!sendRes.ok) {
-        throw new Error(`send-code failed: ${sendRes.status}`);
-      }
-
-      // Step 2: Read code from database
-      const result = await client.query(
-        "SELECT code FROM verification_code WHERE email = $1 AND used = FALSE AND expires_at > now() ORDER BY created_at DESC LIMIT 1",
-        [email],
+      const result = await client.query<{ id: string; name: string; email: string }>(
+        'INSERT INTO "user" (name,email) VALUES ($1,$2) ON CONFLICT (email) DO UPDATE SET name=EXCLUDED.name RETURNING id,name,email',
+        [name, email],
       );
-      if (result.rows.length === 0) {
-        throw new Error(`No verification code found for ${email}`);
-      }
-
-      const configuredDevCode = process.env.MULTICA_DEV_VERIFICATION_CODE?.trim();
-      const code = configuredDevCode || result.rows[0].code;
-
-      // Step 3: Verify code to get JWT
-      const verifyRes = await this.request(`${API_BASE}/auth/verify-code`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, code }),
-      });
-      if (!verifyRes.ok) {
-        throw new Error(`verify-code failed: ${verifyRes.status}`);
-      }
-      const data = await verifyRes.json();
-
-      this.token = data.token;
+      const user = result.rows[0];
+      const now = Math.floor(Date.now() / 1000);
+      const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+      const body = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: user.id, name: user.name, email: user.email, sid: randomUUID(), iat: now, exp: now + 3600 })}`;
+      const token = `${body}.${createHmac("sha256", secret).update(body).digest("base64url")}`;
+      this.token = token;
       this.email = email;
-
-      // Update user name if needed
-      if (name && data.user?.name !== name) {
-        await this.authedFetch("/api/me", {
-          method: "PATCH",
-          body: JSON.stringify({ name }),
-        });
-      }
-
-      await client.query("DELETE FROM verification_code WHERE email = $1", [email]);
-
-      return data;
+      const response = await this.authedFetch("/api/me");
+      const validatedUser = await response.json();
+      return { token, user: validatedUser };
     } finally {
       await client.end();
     }

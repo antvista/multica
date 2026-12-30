@@ -103,7 +103,7 @@ async function executionSnapshot(scope: DraftAcceptanceScope) {
   }
 }
 
-type SetupFault = "send-code" | "verify-code" | "workspace";
+type SetupFault = "workspace";
 
 async function isolatedCase(page: Page, testInfo: TestInfo, runCase: (scope: DraftAcceptanceScope) => Promise<void>, fault?: SetupFault) {
   const environment = await acceptanceEnvironment(page, testInfo);
@@ -112,13 +112,12 @@ async function isolatedCase(page: Page, testInfo: TestInfo, runCase: (scope: Dra
   const slug = `e2e-review-${run}`;
   let injected = 0;
   let upstreamStatus: number | undefined;
-  const faultMessage = fault === "send-code" ? "send-code failed: 503" : `B2 injected ${fault} response interrupted`;
+  const faultMessage = `B2 injected ${fault} response interrupted`;
   const request: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     const body = typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : null;
-    const faultPath = fault === "workspace" ? "/api/workspaces" : `/auth/${fault}`;
     const matches = fault && url.origin === environment.base && init?.method === "POST" &&
-      url.pathname === faultPath && (fault === "workspace" ? body?.slug === slug : body?.email === email);
+      url.pathname === "/api/workspaces" && body?.slug === slug;
     const response = await fetch(input, init);
     if (!matches) return response;
     expect(injected, "Only one exact setup request may be faulted").toBe(0);
@@ -126,7 +125,6 @@ async function isolatedCase(page: Page, testInfo: TestInfo, runCase: (scope: Dra
     upstreamStatus = response.status;
     injected += 1;
     await response.arrayBuffer();
-    if (fault === "send-code") return new Response(JSON.stringify({ error: "B2 simulated send-code failure" }), { status: 503 });
     return new Response(new ReadableStream({ start(controller) { controller.error(new Error(faultMessage)); } }), { status: response.status });
   };
   const api = new TestApiClient(request);
@@ -183,10 +181,7 @@ async function isolatedCase(page: Page, testInfo: TestInfo, runCase: (scope: Dra
             (SELECT count(*)::int FROM member m JOIN workspace w ON w.id=m.workspace_id WHERE w.slug=$2) AS members`, [email, slug]);
           const beforeCleanup = result.rows[0];
           await client.query("ROLLBACK");
-          expect(beforeCleanup).toEqual(fault === "send-code"
-            ? { users: 0, codes: 1, workspaces: 0, members: 0 }
-            : fault === "verify-code" ? { users: 1, codes: 1, workspaces: 0, members: 0 }
-              : { users: 1, codes: 0, workspaces: 1, members: 1 });
+          expect(beforeCleanup).toEqual({ users: 1, codes: 0, workspaces: 1, members: 1 });
           await testInfo.attach("setup-failure-before-cleanup", {
             body: JSON.stringify({ fault, injected, upstreamStatus, surfacedError: error.message, beforeCleanup }), contentType: "application/json",
           });
@@ -205,7 +200,7 @@ async function isolatedCase(page: Page, testInfo: TestInfo, runCase: (scope: Dra
       recovered = true;
       if (fault && injected === 1) {
         expect(identity).toEqual({
-          userId: fault === "send-code" ? undefined : expect.any(String),
+          userId: expect.any(String),
           workspaceId: fault === "workspace" ? expect.any(String) : undefined,
         });
       }
@@ -367,7 +362,7 @@ test("old-server HTTP refusal keeps the draft form without a fallback POST", asy
   });
 });
 
-for (const fault of ["send-code", "verify-code", "workspace"] as const) {
+for (const fault of ["workspace"] as const) {
   test(`setup ${fault} failure is surfaced and exact fixtures are cleaned`, async ({ page }, testInfo) => {
     test.skip(process.env.MULTICA_AGENT_DRAFT_SETUP_FAULTS !== "1", "Requires separate B2 bounded setup fault injection and cleanup authorization");
     await isolatedCase(page, testInfo, async () => {

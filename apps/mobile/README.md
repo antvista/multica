@@ -34,6 +34,16 @@ pnpm ios:mobile:device:prod:release
 
 Everything below is for app developers — you can ignore the rest if you only wanted a personal install.
 
+## Sign-in
+
+Email verification-code login is removed. The app opens `EXPO_PUBLIC_WEB_URL` in
+an authentication browser to use the same configured Google/OIDC login as web.
+Set the web URL as well as `EXPO_PUBLIC_API_URL` for a private deployment. The
+callback uses a per-session random state and the fixed `multica://login` route;
+the app validates the state and backend identity before persisting its token.
+Native browser/plugin changes require rebuilding the installed app, not only
+refreshing Metro. Type checks and unit tests do not verify device sign-in.
+
 ## Scripts
 
 | Command | What it does | Backend |

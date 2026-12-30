@@ -1,813 +1,134 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement, ReactNode } from "react";
 import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../locales/en/common.json";
 import enAuth from "../locales/en/auth.json";
-import enSettings from "../locales/en/settings.json";
 
-const TEST_RESOURCES = {
-  en: { common: enCommon, auth: enAuth, settings: enSettings },
-};
-
-function I18nWrapper({ children }: { children: ReactNode }) {
-  return (
-    <I18nProvider locale="en" resources={TEST_RESOURCES}>
-      {children}
-    </I18nProvider>
-  );
-}
-
-function renderWithI18n(ui: ReactElement) {
-  return render(ui, { wrapper: I18nWrapper });
-}
-
-// ---------------------------------------------------------------------------
-// Hoisted mocks
-// ---------------------------------------------------------------------------
-
-const mockSendCode = vi.hoisted(() => vi.fn());
-const mockVerifyCode = vi.hoisted(() => vi.fn());
-const mockApiListWorkspaces = vi.hoisted(() => vi.fn());
-const mockApiVerifyCode = vi.hoisted(() => vi.fn());
-const mockApiSetToken = vi.hoisted(() => vi.fn());
-const mockApiGetMe = vi.hoisted(() => vi.fn());
-const mockApiIssueCliToken = vi.hoisted(() => vi.fn());
-const mockStartOIDCLogin = vi.hoisted(() => vi.fn());
-const mockSetQueryData = vi.hoisted(() => vi.fn());
-// Mutable slice of auth state the component subscribes to.
-const mockAuthState = vi.hoisted(() => ({ expired: false }));
-
-vi.mock("@tanstack/react-query", async () => {
-  const actual = await vi.importActual<typeof import("@tanstack/react-query")>(
-    "@tanstack/react-query",
-  );
-  return { ...actual, useQueryClient: () => ({ setQueryData: mockSetQueryData }) };
-});
-
+const mockState = vi.hoisted(() => ({ expired: false }));
+const mockGetMe = vi.hoisted(() => vi.fn());
+const mockSetToken = vi.hoisted(() => vi.fn());
+const mockCliToken = vi.hoisted(() => vi.fn());
+const mockStartOIDC = vi.hoisted(() => vi.fn());
 vi.mock("@multica/core/auth", () => ({
-  useAuthStore: Object.assign(
-    // Zustand hook form — component may call useAuthStore(selector)
-    (selector?: (s: unknown) => unknown) => {
-      const state = {
-        sendCode: mockSendCode,
-        verifyCode: mockVerifyCode,
-        expired: mockAuthState.expired,
-      };
-      return selector ? selector(state) : state;
-    },
-    {
-      getState: () => ({
-        sendCode: mockSendCode,
-        verifyCode: mockVerifyCode,
-      }),
-    },
-  ),
+  useAuthStore: Object.assign((selector: (state: typeof mockState) => unknown) => selector(mockState), { getState: () => mockState }),
 }));
+vi.mock("@multica/core/api", () => ({ api: { getMe: mockGetMe, setToken: mockSetToken, issueCliToken: mockCliToken, startOIDCLogin: mockStartOIDC } }));
+import { LoginPage, validateCliCallback, redirectToCliCallback } from "./login-page";
 
-vi.mock("@multica/core/api", () => ({
-  api: {
-    listWorkspaces: mockApiListWorkspaces,
-    verifyCode: mockApiVerifyCode,
-    setToken: mockApiSetToken,
-    getMe: mockApiGetMe,
-    issueCliToken: mockApiIssueCliToken,
-    startOIDCLogin: mockStartOIDCLogin,
-  },
-}));
-
-vi.mock("@multica/core/types", () => ({}));
-
-// ---------------------------------------------------------------------------
-// Import after mocks
-// ---------------------------------------------------------------------------
-
-import { LoginPage, validateCliCallback } from "./login-page";
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function getOTPInput() {
-  // input-otp renders a single hidden <input> that holds the OTP value
-  return screen.getByRole("textbox", { hidden: true });
+function Wrapper({ children }: { children: ReactNode }) {
+  return <I18nProvider locale="en" resources={{ en: { common: enCommon, auth: enAuth } }}>{children}</I18nProvider>;
 }
+function view(ui: ReactElement) { return render(ui, { wrapper: Wrapper }); }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockState.expired = false;
+  mockGetMe.mockRejectedValue(new Error("unauthorized"));
+  localStorage.clear();
+  sessionStorage.clear();
+  Object.defineProperty(window, "location", { writable: true, value: { href: "http://localhost:3000" } });
+});
 
 describe("LoginPage", () => {
-  const onSuccess = vi.fn();
-
-  beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    vi.clearAllMocks();
-    mockAuthState.expired = false;
-    // Default: no existing session (getMe rejects when no auth)
-    mockApiGetMe.mockRejectedValue(new Error("unauthorized"));
-    localStorage.clear();
-    sessionStorage.clear();
-    // Reset window.location for tests that change it
-    Object.defineProperty(window, "location", {
-      writable: true,
-      value: { href: "http://localhost:3000" },
-    });
+  it("removes email and code controls and reports missing providers", () => {
+    view(<LoginPage onSuccess={vi.fn()} />);
+    expect(screen.getByText("Sign in to Multica")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /send|resend|continue/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/no sign-in provider is configured/i)).toBeInTheDocument();
   });
-
-  afterEach(() => {
-    vi.useRealTimers();
+  it("preserves configured SSO and its authorization context", async () => {
+    const state = "oidc.test-state";
+    mockStartOIDC.mockResolvedValue({ authorization_url: "https://idp.test/authorize", state });
+    view(<LoginPage onSuccess={vi.fn()} sso={{ context: "platform:mobile,mobile_state:test" }} />);
+    await userEvent.click(screen.getByRole("button", { name: "Continue with SSO" }));
+    expect(sessionStorage.getItem(`multica_oidc_${state}`)).toBe("platform:mobile,mobile_state:test");
+    expect(window.location.href).toBe("https://idp.test/authorize");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
-
-  it("配置企业 SSO 后显示按钮并保留授权上下文", async () => {
-    const state = `oidc.${"a".repeat(43)}`;
-    mockStartOIDCLogin.mockResolvedValue({ authorization_url: "https://idp.example.com/authorize", state });
-    renderWithI18n(<LoginPage onSuccess={onSuccess} sso={{ context: "next:/invitations" }} />);
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Continue with SSO" }));
-    expect(mockStartOIDCLogin).toHaveBeenCalledOnce();
-    expect(sessionStorage.getItem(`multica_oidc_${state}`)).toBe("next:/invitations");
-    expect(window.location.href).toBe("https://idp.example.com/authorize");
-  });
-
-  it("未配置 SSO 时不显示企业登录按钮", () => {
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-    expect(screen.queryByRole("button", { name: "Continue with SSO" })).not.toBeInTheDocument();
-  });
-
-  it("SSO 启动失败后显示错误并允许重试", async () => {
-    mockStartOIDCLogin.mockRejectedValue(new Error("SSO provider discovery failed"));
-    renderWithI18n(<LoginPage onSuccess={onSuccess} sso={{}} />);
+  it("shows SSO errors and allows retry", async () => {
+    mockStartOIDC.mockRejectedValue(new Error("SSO provider discovery failed"));
+    view(<LoginPage onSuccess={vi.fn()} sso={{}} />);
     const button = screen.getByRole("button", { name: "Continue with SSO" });
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(button);
-    expect(await screen.findByText("SSO provider discovery failed")).toBeInTheDocument();
+    await userEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("SSO provider discovery failed");
     expect(button).toBeEnabled();
   });
-
-  it("桌面 SSO 使用外部浏览器交接而非直接授权", async () => {
-    const onSSOLogin = vi.fn();
-    renderWithI18n(<LoginPage onSuccess={onSuccess} onSSOLogin={onSSOLogin} />);
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Continue with SSO" }));
-    expect(onSSOLogin).toHaveBeenCalledOnce();
-    expect(mockStartOIDCLogin).not.toHaveBeenCalled();
+  it("uses the desktop external SSO callback when supplied", async () => {
+    const callback = vi.fn();
+    view(<LoginPage onSuccess={vi.fn()} onSSOLogin={callback} />);
+    await userEvent.click(screen.getByRole("button", { name: "Continue with SSO" }));
+    expect(callback).toHaveBeenCalledOnce();
+    expect(mockStartOIDC).not.toHaveBeenCalled();
   });
-
-  // -------------------------------------------------------------------------
-  // Email step rendering
-  // -------------------------------------------------------------------------
-
-  it("says the session expired when that is why the user is here", () => {
-    mockAuthState.expired = true;
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-    expect(
-      screen.getByText(/your session expired/i),
-    ).toBeInTheDocument();
+  it("keeps Google authorization parameters", async () => {
+    view(<LoginPage onSuccess={vi.fn()} google={{ clientId: "client", redirectUri: "https://multica.test/auth/callback", state: "platform:desktop" }} />);
+    await userEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    const url = new URL(window.location.href);
+    expect(url.origin).toBe("https://accounts.google.com");
+    expect(url.searchParams.get("client_id")).toBe("client");
+    expect(url.searchParams.get("state")).toBe("platform:desktop");
   });
-
-  it("stays quiet on an ordinary visit to the login page", () => {
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-    expect(screen.queryByText(/your session expired/i)).not.toBeInTheDocument();
+  it("keeps the custom Google handler", async () => {
+    const callback = vi.fn();
+    view(<LoginPage onSuccess={vi.fn()} onGoogleLogin={callback} />);
+    await userEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    expect(callback).toHaveBeenCalledOnce();
   });
-
-  it("renders email form with 'Sign in to Multica' title", () => {
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-    expect(
-      screen.getByText(/sign in to multica/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/enter your email to get a login code/i),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /continue/i }),
-    ).toBeInTheDocument();
+  it("keeps session expiry feedback", () => {
+    mockState.expired = true;
+    view(<LoginPage onSuccess={vi.fn()} sso={{}} />);
+    expect(screen.getByText(/your session expired/i)).toBeInTheDocument();
   });
-
-  // -------------------------------------------------------------------------
-  // Email validation
-  // -------------------------------------------------------------------------
-
-  it("shows error when submitting with empty email", async () => {
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    // The Continue button is disabled when email is empty, so we submit the
-    // form programmatically the same way the component does — via form submit.
-    // Since the button is disabled, we directly call handleSendCode's logic
-    // by removing the required attr and submitting.
-    const emailInput = screen.getByLabelText(/email/i);
-    // The input has required + the button is disabled, so we need to type
-    // a space then clear to trigger the empty-email error path.
-    // Actually, the component guards `if (!email)` in handleSendCode.
-    // But the button is disabled when `!email`. Let's verify:
-    const button = screen.getByRole("button", { name: /continue/i });
-    expect(button).toBeDisabled();
-
-    // Type an email to enable button, then clear it — button becomes disabled again
-    const user = userEvent.setup();
-    await user.type(emailInput, "a");
-    expect(button).not.toBeDisabled();
-    await user.clear(emailInput);
-    expect(button).toBeDisabled();
+  it("authorizes CLI from an existing cookie session", async () => {
+    mockGetMe.mockResolvedValue({ id: "user", email: "user@test.invalid", name: "User" });
+    mockCliToken.mockResolvedValue({ token: "fresh-token" });
+    const callback = vi.fn();
+    view(<LoginPage onSuccess={vi.fn()} onTokenObtained={callback} cliCallback={{ url: "http://localhost:9000/callback", state: "state" }} />);
+    await screen.findByRole("button", { name: "Authorize" });
+    await userEvent.click(screen.getByRole("button", { name: "Authorize" }));
+    await waitFor(() => expect(window.location.href).toBe("http://localhost:9000/callback?token=fresh-token&state=state"));
+    expect(callback).toHaveBeenCalledOnce();
   });
-
-  // -------------------------------------------------------------------------
-  // sendCode flow
-  // -------------------------------------------------------------------------
-
-  it("calls sendCode on form submit with email", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    expect(mockSendCode).toHaveBeenCalledWith("test@example.com");
+  it("preserves a stored token even when the cookie probe clears storage", async () => {
+    localStorage.setItem("multica_token", "stored-token");
+    mockGetMe.mockImplementationOnce(() => { localStorage.removeItem("multica_token"); return Promise.reject(new Error("no cookie")); }).mockResolvedValue({ id: "user", email: "user@test.invalid" });
+    view(<LoginPage onSuccess={vi.fn()} cliCallback={{ url: "http://localhost:9000/callback", state: "state" }} />);
+    await screen.findByRole("button", { name: "Authorize" });
+    await userEvent.click(screen.getByRole("button", { name: "Authorize" }));
+    expect(window.location.href).toContain("token=stored-token");
+    expect(mockCliToken).not.toHaveBeenCalled();
   });
-
-  it("shows 'Sending code...' while submitting", async () => {
-    // Never resolve so loading stays true
-    mockSendCode.mockReturnValueOnce(new Promise(() => {}));
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    expect(screen.getByText(/sending code/i)).toBeInTheDocument();
+  it("different account returns to provider login, never email", async () => {
+    mockGetMe.mockResolvedValue({ id: "user", email: "user@test.invalid" });
+    view(<LoginPage onSuccess={vi.fn()} sso={{}} cliCallback={{ url: "http://localhost:9000/callback", state: "state" }} />);
+    await screen.findByRole("button", { name: "Authorize" });
+    await userEvent.click(screen.getByRole("button", { name: "Use a different account" }));
+    expect(screen.getByRole("button", { name: "Continue with SSO" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
-
-  it("transitions to code step after successful sendCode", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/check your email/i),
-      ).toBeInTheDocument();
-    });
-    expect(screen.getByText(/test@example.com/)).toBeInTheDocument();
+  it("reports failed CLI authorization without returning to email", async () => {
+    mockGetMe.mockResolvedValue({ id: "user", email: "user@test.invalid" });
+    mockCliToken.mockRejectedValue(new Error("failed"));
+    view(<LoginPage onSuccess={vi.fn()} sso={{}} cliCallback={{ url: "http://localhost:9000/callback", state: "state" }} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Authorize" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/failed to authorize cli/i);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
-
-  it("autofocuses the OTP input when the code step opens", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText(/check your email/i)).toBeInTheDocument();
-    });
-
-    // The OTP field should be focused on mount so the user can type the code
-    // without clicking it first — important when repeatedly switching accounts.
-    expect(getOTPInput()).toHaveFocus();
+  it("keeps logo and extra slots", () => {
+    view(<LoginPage onSuccess={vi.fn()} logo={<span>Logo</span>} extra={<span>Download</span>} />);
+    expect(screen.getByText("Logo")).toBeInTheDocument();
+    expect(screen.getByText("Download")).toBeInTheDocument();
   });
-
-  it("shows error when sendCode fails", async () => {
-    mockSendCode.mockRejectedValueOnce(new Error("Rate limited"));
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText("Rate limited")).toBeInTheDocument();
-    });
-  });
-
-  it("shows generic error when sendCode throws non-Error", async () => {
-    mockSendCode.mockRejectedValueOnce("boom");
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/failed to send code/i),
-      ).toBeInTheDocument();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // Code verification
-  // -------------------------------------------------------------------------
-
-  it("calls verifyCode, seeds workspace list cache, then onSuccess", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    mockVerifyCode.mockResolvedValueOnce(undefined);
-    mockApiListWorkspaces.mockResolvedValueOnce([{ id: "ws-1" }]);
-
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    // Step 1: email
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    // Step 2: code
-    await waitFor(() => {
-      expect(
-        screen.getByText(/check your email/i),
-      ).toBeInTheDocument();
-    });
-
-    const otpInput = getOTPInput();
-    await user.type(otpInput, "123456");
-
-    await waitFor(() => {
-      expect(mockVerifyCode).toHaveBeenCalledWith(
-        "test@example.com",
-        "123456",
-      );
-      expect(mockApiListWorkspaces).toHaveBeenCalled();
-      // The workspace list is seeded into React Query so onSuccess can read
-      // it synchronously to compute a destination URL.
-      expect(mockSetQueryData).toHaveBeenCalledWith(
-        expect.arrayContaining(["workspaces", "list"]),
-        [{ id: "ws-1" }],
-      );
-      expect(onSuccess).toHaveBeenCalled();
-    });
-  });
-
-  it("shows error on invalid code", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    mockVerifyCode.mockRejectedValueOnce(new Error("Invalid code"));
-
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/check your email/i),
-      ).toBeInTheDocument();
-    });
-
-    const otpInput = getOTPInput();
-    await user.type(otpInput, "000000");
-
-    await waitFor(() => {
-      expect(screen.getByText("Invalid code")).toBeInTheDocument();
-    });
-    expect(onSuccess).not.toHaveBeenCalled();
-  });
-
-  // -------------------------------------------------------------------------
-  // Resend code with cooldown
-  // -------------------------------------------------------------------------
-
-  it("disables resend button during cooldown", async () => {
-    mockSendCode.mockResolvedValue(undefined);
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/check your email/i),
-      ).toBeInTheDocument();
-    });
-
-    // After transitioning to code step, cooldown is 60s
-    const resendBtn = screen.getByRole("button", { name: /resend in/i });
-    expect(resendBtn).toBeDisabled();
-  });
-
-  it("calls sendCode again when resend is clicked after cooldown", async () => {
-    mockSendCode.mockResolvedValue(undefined);
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText(/check your email/i)).toBeInTheDocument();
-    });
-
-    // sendCode was called once for the initial send
-    expect(mockSendCode).toHaveBeenCalledTimes(1);
-
-    // Advance past the 60s cooldown one second at a time so React can
-    // process each setCooldown state update between ticks.
-    for (let i = 0; i < 61; i++) {
-      await act(async () => {
-        vi.advanceTimersByTime(1_000);
-      });
-    }
-
-    await waitFor(() => {
-      expect(screen.getByText(/resend code/i)).toBeInTheDocument();
-    });
-
-    const resendBtn = screen.getByRole("button", { name: /resend code/i });
-    expect(resendBtn).not.toBeDisabled();
-
-    await user.click(resendBtn);
-    expect(mockSendCode).toHaveBeenCalledTimes(2);
-  });
-
-  // -------------------------------------------------------------------------
-  // Google OAuth
-  // -------------------------------------------------------------------------
-
-  it("renders Google OAuth button when google prop provided", () => {
-    render(
-      <LoginPage
-        onSuccess={onSuccess}
-        google={{ clientId: "goog-123", redirectUri: "http://localhost/cb" }}
-      />,
-    );
-    expect(
-      screen.getByRole("button", { name: /continue with google/i }),
-    ).toBeInTheDocument();
-  });
-
-  it("hides Google OAuth button when google prop omitted", () => {
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-    expect(
-      screen.queryByRole("button", { name: /continue with google/i }),
-    ).not.toBeInTheDocument();
-  });
-
-  // -------------------------------------------------------------------------
-  // CLI callback — existing session
-  // -------------------------------------------------------------------------
-
-  it("shows cli_confirm step when existing session + cliCallback", async () => {
-    localStorage.setItem("multica_token", "existing-jwt");
-    // Cookie attempt fails first, then localStorage fallback succeeds
-    mockApiGetMe
-      .mockRejectedValueOnce(new Error("no cookie"))
-      .mockResolvedValueOnce({
-        id: "u-1",
-        email: "user@example.com",
-        name: "Test User",
-      });
-
-    render(
-      <LoginPage
-        onSuccess={onSuccess}
-        cliCallback={{ url: "http://localhost:9876/callback", state: "abc" }}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/authorize cli/i),
-      ).toBeInTheDocument();
-    });
-    expect(screen.getByText(/user@example.com/)).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /authorize/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /use a different account/i }),
-    ).toBeInTheDocument();
-  });
-
-  it("still finds the stored token after the cookie probe's 401 clears it", async () => {
-    localStorage.setItem("multica_token", "existing-jwt");
-    // The cookie probe 401s, and a 401 ends the session — which wipes the very
-    // key the localStorage fallback is about to look for. The component has to
-    // have read it before probing, or token-mode users can never authorize a
-    // CLI (they land on the email step instead).
-    mockApiGetMe
-      .mockImplementationOnce(() => {
-        localStorage.removeItem("multica_token");
-        return Promise.reject(new Error("no cookie"));
-      })
-      .mockResolvedValueOnce({
-        id: "u-1",
-        email: "user@example.com",
-        name: "Test User",
-      });
-
-    render(
-      <LoginPage
-        onSuccess={onSuccess}
-        cliCallback={{ url: "http://localhost:9876/callback", state: "abc" }}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText(/authorize cli/i)).toBeInTheDocument();
-    });
-    expect(mockApiSetToken).toHaveBeenCalledWith("existing-jwt");
-    expect(localStorage.getItem("multica_token")).toBe("existing-jwt");
-  });
-
-  it("CLI authorize button redirects to callback URL", async () => {
-    localStorage.setItem("multica_token", "existing-jwt");
-    // Cookie attempt fails, localStorage fallback succeeds
-    mockApiGetMe
-      .mockRejectedValueOnce(new Error("no cookie"))
-      .mockResolvedValueOnce({
-        id: "u-1",
-        email: "user@example.com",
-        name: "Test User",
-      });
-    const onTokenObtained = vi.fn();
-
-    render(
-      <LoginPage
-        onSuccess={onSuccess}
-        onTokenObtained={onTokenObtained}
-        cliCallback={{ url: "http://localhost:9876/callback", state: "abc" }}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/authorize cli/i),
-      ).toBeInTheDocument();
-    });
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /^authorize$/i }));
-
-    expect(onTokenObtained).toHaveBeenCalled();
-    expect(window.location.href).toContain(
-      "http://localhost:9876/callback?token=existing-jwt&state=abc",
-    );
-  });
-
-  it("'Use a different account' returns to email step", async () => {
-    localStorage.setItem("multica_token", "existing-jwt");
-    // Cookie attempt fails, localStorage fallback succeeds
-    mockApiGetMe
-      .mockRejectedValueOnce(new Error("no cookie"))
-      .mockResolvedValueOnce({
-        id: "u-1",
-        email: "user@example.com",
-        name: "Test User",
-      });
-
-    render(
-      <LoginPage
-        onSuccess={onSuccess}
-        cliCallback={{ url: "http://localhost:9876/callback", state: "abc" }}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/authorize cli/i),
-      ).toBeInTheDocument();
-    });
-
-    const user = userEvent.setup();
-    await user.click(
-      screen.getByRole("button", { name: /use a different account/i }),
-    );
-
-    expect(
-      screen.getByText(/sign in to multica/i),
-    ).toBeInTheDocument();
-  });
-
-  // -------------------------------------------------------------------------
-  // CLI callback — cookie-based session (no localStorage token)
-  // -------------------------------------------------------------------------
-
-  it("detects cookie-based session and shows cli_confirm when no localStorage token", async () => {
-    // No localStorage token — getMe succeeds via HttpOnly cookie
-    mockApiGetMe.mockResolvedValueOnce({
-      id: "u-1",
-      email: "cookie@example.com",
-      name: "Cookie User",
-    });
-
-    render(
-      <LoginPage
-        onSuccess={onSuccess}
-        cliCallback={{ url: "http://localhost:9876/callback", state: "abc" }}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText(/authorize cli/i)).toBeInTheDocument();
-    });
-    expect(screen.getByText(/cookie@example.com/)).toBeInTheDocument();
-  });
-
-  it("CLI authorize with cookie session calls issueCliToken and redirects", async () => {
-    // No localStorage token — getMe succeeds via cookie
-    mockApiGetMe.mockResolvedValueOnce({
-      id: "u-1",
-      email: "cookie@example.com",
-      name: "Cookie User",
-    });
-    mockApiIssueCliToken.mockResolvedValueOnce({ token: "fresh-jwt" });
-    const onTokenObtained = vi.fn();
-
-    render(
-      <LoginPage
-        onSuccess={onSuccess}
-        onTokenObtained={onTokenObtained}
-        cliCallback={{ url: "http://localhost:9876/callback", state: "abc" }}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText(/authorize cli/i)).toBeInTheDocument();
-    });
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /^authorize$/i }));
-
-    await waitFor(() => {
-      expect(mockApiIssueCliToken).toHaveBeenCalled();
-      expect(onTokenObtained).toHaveBeenCalled();
-      expect(window.location.href).toContain(
-        "http://localhost:9876/callback?token=fresh-jwt&state=abc",
-      );
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // CLI callback — code verification redirects
-  // -------------------------------------------------------------------------
-
-  it("CLI code verification redirects to callback URL", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    mockApiVerifyCode.mockResolvedValueOnce({ token: "new-jwt-token" });
-    const onTokenObtained = vi.fn();
-
-    render(
-      <LoginPage
-        onSuccess={onSuccess}
-        onTokenObtained={onTokenObtained}
-        cliCallback={{ url: "http://localhost:9876/callback", state: "xyz" }}
-      />,
-    );
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "cli@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/check your email/i),
-      ).toBeInTheDocument();
-    });
-
-    const otpInput = getOTPInput();
-    await user.type(otpInput, "654321");
-
-    await waitFor(() => {
-      expect(mockApiVerifyCode).toHaveBeenCalledWith(
-        "cli@example.com",
-        "654321",
-      );
-      expect(onTokenObtained).toHaveBeenCalled();
-      expect(window.location.href).toContain(
-        "http://localhost:9876/callback?token=new-jwt-token&state=xyz",
-      );
-    });
-
-    // Normal verifyCode should NOT be called in CLI path
-    expect(mockVerifyCode).not.toHaveBeenCalled();
-    // onSuccess should NOT be called in CLI path — redirect handles it
-    expect(onSuccess).not.toHaveBeenCalled();
-  });
-
-  // -------------------------------------------------------------------------
-  // Logo prop
-  // -------------------------------------------------------------------------
-
-  it("renders logo when provided", () => {
-    render(
-      <LoginPage
-        onSuccess={onSuccess}
-        logo={<div data-testid="custom-logo">Logo</div>}
-      />,
-    );
-    expect(screen.getByTestId("custom-logo")).toBeInTheDocument();
-  });
-
-  // -------------------------------------------------------------------------
-  // onTokenObtained callback
-  // -------------------------------------------------------------------------
-
-  it("calls onTokenObtained after successful verification", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    mockVerifyCode.mockResolvedValueOnce(undefined);
-    mockApiListWorkspaces.mockResolvedValueOnce([{ id: "ws-1" }]);
-    const onTokenObtained = vi.fn();
-
-    render(
-      <LoginPage
-        onSuccess={onSuccess}
-        onTokenObtained={onTokenObtained}
-      />,
-    );
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/check your email/i),
-      ).toBeInTheDocument();
-    });
-
-    const otpInput = getOTPInput();
-    await user.type(otpInput, "123456");
-
-    await waitFor(() => {
-      expect(onTokenObtained).toHaveBeenCalled();
-      expect(onSuccess).toHaveBeenCalled();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // Back button on code step
-  // -------------------------------------------------------------------------
-
-  it("back button returns to email step", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/check your email/i),
-      ).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: /back/i }));
-
-    expect(
-      screen.getByText(/sign in to multica/i),
-    ).toBeInTheDocument();
-  });
-
 });
 
-// ---------------------------------------------------------------------------
-// validateCliCallback (exported helper)
-// ---------------------------------------------------------------------------
-
-describe("validateCliCallback", () => {
-  it("accepts http://localhost", () => {
-    expect(validateCliCallback("http://localhost:9876/callback")).toBe(true);
-  });
-
-  it("accepts http://127.0.0.1", () => {
-    expect(validateCliCallback("http://127.0.0.1:8080/cb")).toBe(true);
-  });
-
-  it("accepts 10.x.x.x private IPs", () => {
-    expect(validateCliCallback("http://10.0.0.5:9876/callback")).toBe(true);
-    expect(validateCliCallback("http://10.255.255.255:1234/cb")).toBe(true);
-  });
-
-  it("accepts 172.16-31.x.x private IPs", () => {
-    expect(validateCliCallback("http://172.16.0.1:9876/callback")).toBe(true);
-    expect(validateCliCallback("http://172.31.255.255:1234/cb")).toBe(true);
-  });
-
-  it("rejects 172.x outside 16-31 range", () => {
-    expect(validateCliCallback("http://172.15.0.1:9876/callback")).toBe(false);
-    expect(validateCliCallback("http://172.32.0.1:9876/callback")).toBe(false);
-  });
-
-  it("accepts 192.168.x.x private IPs", () => {
-    expect(validateCliCallback("http://192.168.1.131:41117/callback")).toBe(true);
-    expect(validateCliCallback("http://192.168.0.1:8080/cb")).toBe(true);
-  });
-
-  it("rejects https:// URLs", () => {
-    expect(validateCliCallback("https://localhost:9876/callback")).toBe(false);
-  });
-
-  it("rejects public IPs and domains", () => {
-    expect(validateCliCallback("http://evil.com:9876/callback")).toBe(false);
-    expect(validateCliCallback("http://8.8.8.8:9876/callback")).toBe(false);
-    expect(validateCliCallback("http://192.169.1.1:9876/callback")).toBe(false);
-  });
-
-  it("rejects invalid URLs", () => {
-    expect(validateCliCallback("not-a-url")).toBe(false);
+describe("CLI callback", () => {
+  it.each(["http://localhost:9000/callback", "http://127.0.0.1:9000/callback", "http://10.0.0.2:9000/callback", "http://172.16.0.2:9000/callback", "http://192.168.1.2:9000/callback"])("allows existing local targets: %s", (value) => expect(validateCliCallback(value)).toBe(true));
+  it.each(["https://localhost/callback", "http://example.com/callback", "http://172.15.0.1/callback", "http://172.32.0.1/callback", "javascript:alert(1)"])("rejects external targets: %s", (value) => expect(validateCliCallback(value)).toBe(false));
+  it("encodes token and state and preserves existing query", () => {
+    redirectToCliCallback("http://localhost:9000/callback?existing=1", "token+value", "state&value");
+    expect(window.location.href).toBe("http://localhost:9000/callback?existing=1&token=token%2Bvalue&state=state%26value");
   });
 });

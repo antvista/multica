@@ -88,4 +88,49 @@ capacity_config="$(
 )"
 require_rendered_value "$capacity_config" 'MULTICA_CLOUD_URL: "https://multica-cloud.internal"'
 
+oidc_config="$(helm template multica "$CHART_DIR" --show-only templates/configmap.yaml \
+  --set-string backend.config.oidcIssuerUrl=https://login.example.com \
+  --set-string backend.config.oidcClientId=multica \
+  --set-string backend.config.oidcRedirectUri=https://tasks.example.com/auth/oidc/callback \
+  --set-string backend.config.redisUrl=redis://cache:6379/0 \
+  --set backend.config.redisClusterMode=true)"
+require_rendered_value "$oidc_config" 'OIDC_ISSUER_URL: "https://login.example.com"'
+require_rendered_value "$oidc_config" 'OIDC_CLIENT_ID: "multica"'
+require_rendered_value "$oidc_config" 'OIDC_REDIRECT_URI: "https://tasks.example.com/auth/oidc/callback"'
+require_rendered_value "$oidc_config" 'REDIS_URL: "redis://cache:6379/0"'
+require_rendered_value "$oidc_config" 'REDIS_CLUSTER_MODE: "true"'
+reject_rendered_value "$oidc_config" 'OIDC_CLIENT_SECRET:'
+reject_rendered_value "$oidc_config" 'JWT_SECRET:'
+
+for component in backend frontend postgres; do
+  private_image_config="$(helm template multica "$CHART_DIR" --show-only "templates/$component.yaml" \
+    --set-string 'imagePullSecrets[0].name=private-registry')"
+  require_rendered_value "$private_image_config" 'imagePullSecrets:'
+  require_rendered_value "$private_image_config" 'name: private-registry'
+done
+reject_rendered_value "$default_backend" 'imagePullSecrets:'
+reject_rendered_value "$default_backend" 'initContainers:'
+
+production_backend="$(helm template multica "$CHART_DIR" --show-only templates/backend.yaml \
+  --set backend.configCheck.enabled=true \
+  --set-string 'ingress.tls[0].secretName=precreated-tls' \
+  --set-string existingSecret=precreated-app)"
+require_rendered_value "$production_backend" 'initContainers:'
+require_rendered_value "$production_backend" 'command: ["/app/server", "--check-config"]'
+require_rendered_value "$production_backend" 'name: precreated-app'
+require_rendered_value "$production_backend" 'name: DATABASE_URL'
+external_production_backend="$(helm template multica "$CHART_DIR" --show-only templates/backend.yaml \
+  --set backend.configCheck.enabled=true --set postgres.external.enabled=true \
+  --set-string 'ingress.tls[0].secretName=precreated-tls')"
+reject_rendered_value "$external_production_backend" 'name: DATABASE_URL'
+if helm template multica "$CHART_DIR" --set backend.configCheck.enabled=true >/dev/null 2>&1; then
+  echo 'Production config check accepted missing TLS ingress' >&2
+  exit 1
+fi
+
+legacy_config="$(helm template multica "$CHART_DIR" --show-only templates/configmap.yaml \
+  --set backend.config.oidcIssuerUrl=null --set backend.config.redisUrl=null)"
+require_rendered_value "$legacy_config" 'OIDC_ISSUER_URL: ""'
+require_rendered_value "$legacy_config" 'REDIS_URL: ""'
+
 echo "helm config rendering ok"

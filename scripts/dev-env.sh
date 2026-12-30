@@ -35,7 +35,7 @@ DEV_DESKTOP_APP_DATA="${MULTICA_DEV_DESKTOP_APP_DATA:-}"
 DEV_PROFILES_HOME="${MULTICA_DEV_PROFILES_HOME:-$HOME/.multica/profiles}"
 
 DEV_EMAIL="${MULTICA_DEV_EMAIL:-dev@localhost}"
-DEV_CODE_DEFAULT=888888
+# Profiles must be authenticated through Google or OIDC.
 WORKSPACE_NAME="${MULTICA_DEV_WORKSPACE_NAME:-Dev}"
 WORKSPACE_SLUG="${MULTICA_DEV_WORKSPACE_SLUG:-dev}"
 
@@ -318,25 +318,6 @@ load_env_file() {
   set +a
   # shellcheck disable=SC1091
   . "$root/scripts/local-env.sh"
-}
-
-# The verification code has to be in the file BEFORE the backend starts: the
-# handler reads the variable at request time, but the process loads the file
-# once. Setting it here removes the start → edit → restart detour, and is what
-# makes `up` able to log itself in without a human reading a log for a code.
-ensure_dev_code() {
-  local file="$REPO_ROOT/$1" tmp
-  if grep -qE '^MULTICA_DEV_VERIFICATION_CODE=[0-9]{6}$' "$file"; then
-    return 0
-  fi
-  if grep -q '^MULTICA_DEV_VERIFICATION_CODE=' "$file"; then
-    tmp="$(mktemp)"
-    sed "s/^MULTICA_DEV_VERIFICATION_CODE=.*/MULTICA_DEV_VERIFICATION_CODE=$DEV_CODE_DEFAULT/" "$file" > "$tmp"
-    mv "$tmp" "$file"
-  else
-    printf '\nMULTICA_DEV_VERIFICATION_CODE=%s\n' "$DEV_CODE_DEFAULT" >> "$file"
-  fi
-  info "Set MULTICA_DEV_VERIFICATION_CODE=$DEV_CODE_DEFAULT in $1 (ignored when APP_ENV=production)."
 }
 
 rewrite_env_ports() {
@@ -700,9 +681,7 @@ EOF
 
 ensure_credentials() {
   local server="http://localhost:${BACKEND_PORT}" config="$PROFILE_DIR/config.json"
-  local code="${MULTICA_DEV_VERIFICATION_CODE:-$DEV_CODE_DEFAULT}"
-  local verify jwt pat ws
-
+  local pat ws
   if [ -f "$config" ]; then
     pat="$(json_field "$(cat "$config")" token || true)"
     ws="$(json_field "$(cat "$config")" workspace_id || true)"
@@ -713,48 +692,7 @@ ensure_credentials() {
       return 0
     fi
   fi
-
-  curl -sf -X POST "$server/auth/send-code" -H 'Content-Type: application/json' \
-    -d "{\"email\":\"${DEV_EMAIL}\"}" >/dev/null \
-    || die "send-code failed. Is MULTICA_DEV_VERIFICATION_CODE set and APP_ENV non-production?"
-
-  verify="$(curl -sS -X POST "$server/auth/verify-code" -H 'Content-Type: application/json' \
-    -d "{\"email\":\"${DEV_EMAIL}\",\"code\":\"${code}\"}")"
-  jwt="$(json_field "$verify" token || true)"
-  [ -n "$jwt" ] || die "verify-code failed: $verify
-Do not retry immediately — repeated attempts lock the code. Wait ~40s and re-run."
-
-  local pat_response
-  pat_response="$(curl -sS -X POST "$server/api/tokens" -H "Authorization: Bearer $jwt" \
-    -H 'Content-Type: application/json' -d '{"name":"dev-env","expires_in_days":365}')"
-  pat="$(json_field "$pat_response" token || true)"
-  [ -n "$pat" ] || die "Personal access token creation failed: $pat_response"
-
-  local ws_response
-  ws_response="$(curl -sS -X POST "$server/api/workspaces" -H "Authorization: Bearer $pat" \
-    -H 'Content-Type: application/json' \
-    -d "{\"name\":\"${WORKSPACE_NAME}\",\"slug\":\"${WORKSPACE_SLUG}\"}")"
-  ws="$(json_field "$ws_response" id || true)"
-  if [ -z "$ws" ]; then
-    ws="$(node -e '
-      let list;
-      try { list = JSON.parse(process.argv[1]); } catch { process.exit(1); }
-      const match = (Array.isArray(list) ? list : []).find(w => w.slug === process.argv[2]);
-      if (!match) process.exit(1);
-      process.stdout.write(match.id);
-    ' "$(curl -sS "$server/api/workspaces" -H "Authorization: Bearer $pat")" "$WORKSPACE_SLUG" 2>/dev/null || true)"
-  fi
-  [ -n "$ws" ] || die "Workspace creation failed: $ws_response"
-
-  # A fresh user has onboarded_at = NULL and a browser login is bounced to
-  # /onboarding, so the URL this script prints would not land in the app.
-  curl -sS -X POST "$server/api/me/onboarding/complete" \
-    -H "Authorization: Bearer $pat" -H "X-Workspace-ID: $ws" \
-    -H 'Content-Type: application/json' -d '{"exit":"existing"}' >/dev/null 2>&1 || true
-
-  write_profile_config "$config" "$pat" "$ws"
-  WORKSPACE_ID="$ws"
-  ok "Logged in as $DEV_EMAIL and wrote profile $PROFILE"
+  die "CLI profile $PROFILE needs Google or SSO login against $server before starting the Daemon."
 }
 
 # The CLI refuses `daemon start` anywhere under a daemon-task marker, so a task
@@ -1091,7 +1029,7 @@ print_handoff() {
 ${C_GREEN}✓ Environment ready.${C_OFF}
 
   ${entrypoint}
-  Sign in     ${DEV_EMAIL}  ·  code ${MULTICA_DEV_VERIFICATION_CODE:-$DEV_CODE_DEFAULT}
+  Sign in     Google or SSO at http://localhost:${FRONTEND_PORT}/login
   Backend     http://localhost:${BACKEND_PORT}   (GET /health reports pid + commit + started_at)
   Commit      $(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
   Environment ${NAME}$( [ "${TTL_HOURS:-0}" != 0 ] && printf ' (expires %s)' "$EXPIRES_AT" )
@@ -1231,7 +1169,6 @@ Start the rest with 'make up C=api,web', or run 'make up C=daemon' from your own
     fi
     info "Created $ENV_FILE"
   fi
-  ensure_dev_code "$ENV_FILE"
   load_env_file "$ENV_FILE"
 
   acquire_lock

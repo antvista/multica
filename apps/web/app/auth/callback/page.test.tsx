@@ -98,6 +98,8 @@ vi.mock("@multica/core/workspace/queries", () => ({
   },
 }));
 
+const mockGoogleLogin = vi.hoisted(() => vi.fn());
+
 vi.mock("@multica/core/api", async () => {
   const actual = await vi.importActual<typeof import("@multica/core/api")>(
     "@multica/core/api",
@@ -107,7 +109,7 @@ vi.mock("@multica/core/api", async () => {
     api: {
       listWorkspaces: mockListWorkspaces,
       listMyInvitations: mockListMyInvitations,
-      googleLogin: vi.fn(),
+      googleLogin: mockGoogleLogin,
       oidcLogin: mockOIDCLogin,
     },
   };
@@ -147,6 +149,46 @@ describe("CallbackPage", () => {
     sessionStorage.clear();
     mockListWorkspaces.mockResolvedValue([]);
     mockListMyInvitations.mockResolvedValue([]);
+  });
+
+  it("Google 登录后按本次随机状态返回移动端", async () => {
+    const state = "a".repeat(64);
+    mockSearchParams.set("state", `platform:mobile,mobile_state:${state}`);
+    mockGoogleLogin.mockResolvedValueOnce({ token: "mobile-token" });
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", { configurable: true, value: { origin: "https://multica.test", href: "" } });
+    try {
+      renderCallback();
+      await waitFor(() => expect(window.location.href).toBe(`multica://login?token=mobile-token&state=${state}`));
+      expect(mockLoginWithGoogle).not.toHaveBeenCalled();
+      expect(mockPush).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: originalLocation });
+    }
+  });
+
+  it("OIDC 回调保留移动端状态且清理浏览器事务上下文", async () => {
+    const state = "b".repeat(64);
+    const transaction = "oidc.mobile-transaction";
+    mockSearchParams.set("state", transaction);
+    sessionStorage.setItem(`multica_oidc_${transaction}`, `platform:mobile,mobile_state:${state}`);
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", { configurable: true, value: { origin: "https://multica.test", href: "" } });
+    try {
+      renderCallback();
+      await waitFor(() => expect(window.location.href).toBe(`multica://login?token=sso-token&state=${state}`));
+      expect(mockOIDCLogin).toHaveBeenCalledWith("test-code", transaction);
+      expect(sessionStorage.getItem(`multica_oidc_${transaction}`)).toBeNull();
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: originalLocation });
+    }
+  });
+
+  it("无效移动端状态不回传 token", async () => {
+    mockSearchParams.set("state", "platform:mobile,mobile_state:invalid");
+    renderCallback();
+    await waitFor(() => expect(mockLoginWithGoogle).toHaveBeenCalled());
+    expect(mockGoogleLogin).not.toHaveBeenCalled();
   });
 
   it("OIDC 使用浏览器事务上下文恢复 next 目的地", async () => {

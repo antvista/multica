@@ -39,8 +39,6 @@ export interface AuthState {
   expired: boolean;
 
   retryAuthentication: () => void;
-  sendCode: (email: string) => Promise<void>;
-  verifyCode: (email: string, code: string) => Promise<User>;
   loginWithGoogle: (code: string, redirectUri: string) => Promise<User>;
   loginWithOIDC: (code: string, state: string) => Promise<User>;
   loginWithToken: (token: string) => Promise<User>;
@@ -67,23 +65,6 @@ export function createAuthStore(options: AuthStoreOptions) {
         status: "authenticating",
         retryGeneration: state.retryGeneration + 1,
       }));
-    },
-
-    sendCode: async (email: string) => {
-      await api.sendCode(email);
-    },
-
-    verifyCode: async (email: string, code: string) => {
-      const { token, user } = await api.verifyCode(email, code);
-      if (!cookieAuth) {
-        // Token mode: persist for Electron / legacy.
-        storage.setItem("multica_token", token);
-        api.setToken(token);
-      }
-      onLogin?.();
-      identifyAnalytics(user.id, { email: user.email, name: user.name });
-      set({ user, isLoading: false, status: "authenticated", expired: false });
-      return user;
     },
 
     loginWithGoogle: async (code: string, redirectUri: string) => {

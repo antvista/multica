@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -35,13 +36,6 @@ func writeConfigCheck(out io.Writer, get func(string) string) int {
 	} else {
 		report("OK", "JWT_SECRET", "No known default detected; secret randomness is not verified.")
 	}
-	if strings.TrimSpace(get("MULTICA_DEV_VERIFICATION_CODE")) == "" {
-		report("OK", "DEV_VERIFICATION_CODE", "No development verification code configured.")
-	} else if production {
-		report("WARN", "DEV_VERIFICATION_CODE", "Configured development code is ignored in production; remove it from release configuration.")
-	} else {
-		report("BLOCK", "DEV_VERIFICATION_CODE", "Development verification code must not be enabled for release.")
-	}
 	signup := get("ALLOW_SIGNUP")
 	switch {
 	case signup != "" && signup != "true" && signup != "false":
@@ -53,25 +47,13 @@ func writeConfigCheck(out io.Writer, get func(string) string) int {
 	default:
 		report("BLOCK", "SIGNUP_POLICY", "Signup is unrestricted. Disable signup or configure a controlled allowlist.")
 	}
-	if strings.TrimSpace(get("SMTP_HOST")) != "" {
-		port := strings.TrimSpace(get("SMTP_PORT"))
-		if port == "" {
-			port = "25"
-		}
-		n, err := strconv.Atoi(port)
-		from := strings.TrimSpace(get("SMTP_FROM_EMAIL"))
-		if from == "" {
-			from = strings.TrimSpace(get("RESEND_FROM_EMAIL"))
-		}
-		if err != nil || n < 1 || n > 65535 || from == "" {
-			report("BLOCK", "EMAIL_BACKEND", "SMTP requires a valid port and SMTP_FROM_EMAIL or RESEND_FROM_EMAIL.")
-		} else {
-			report("OK", "EMAIL_BACKEND", "SMTP configuration is present; delivery and authentication are not verified.")
-		}
-	} else if strings.TrimSpace(get("RESEND_API_KEY")) != "" {
-		report("OK", "EMAIL_BACKEND", "Email API configuration is present; credentials and delivery are not verified.")
+	googleConfigured := configFieldsPresent(get, "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI")
+	oidcConfigured := configFieldsPresent(get, "OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URI") &&
+		configAuthURLSafe(get("OIDC_ISSUER_URL")) && configAuthURLSafe(get("OIDC_REDIRECT_URI"))
+	if googleConfigured || oidcConfigured {
+		report("OK", "AUTH_PROVIDER", "At least one Google or OIDC provider is configured; credentials and sign-in availability are not verified.")
 	} else {
-		report("BLOCK", "EMAIL_BACKEND", "No email backend configured; the development fallback prints verification codes to logs.")
+		report("BLOCK", "AUTH_PROVIDER", "Configure Google client ID, secret and redirect URI, or OIDC issuer, client ID, secret and redirect URI with HTTPS URLs (HTTP only on loopback).")
 	}
 	cluster := false
 	clusterErr := false
@@ -89,7 +71,7 @@ func writeConfigCheck(out io.Writer, get func(string) string) int {
 	} else {
 		report("OK", "REDIS_CONFIG", "Redis configuration parses; connectivity and effective rate limiting are not verified.")
 	}
-	report("UNVERIFIED", "RUNTIME_SERVICES", "Email delivery, Redis availability and ingress limits require runtime verification; authentication rate limiting can fail open on Redis errors.")
+	report("UNVERIFIED", "RUNTIME_SERVICES", "Google/OIDC discovery, credentials, callback registration, sign-in and Redis availability require runtime verification; authentication rate limiting can fail open on Redis errors.")
 	report("UNVERIFIED", "AGENT_EXECUTION", "Agent/Daemon credentials, filesystem/network isolation and production action permissions require operator verification; this check does not run an Agent.")
 	if _, err := fmt.Fprintf(out, "Static configuration blockers: %d. This result is not release authorization.\n", blocked); err != nil {
 		writeFailed = true
@@ -98,4 +80,23 @@ func writeConfigCheck(out io.Writer, get func(string) string) int {
 		return 1
 	}
 	return 0
+}
+
+func configFieldsPresent(get func(string) string, fields ...string) bool {
+	for _, field := range fields {
+		if strings.TrimSpace(get(field)) == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// configAuthURLSafe matches the OIDC handler's static URL boundary without discovery.
+func configAuthURLSafe(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" {
+		return false
+	}
+	return u.Scheme == "https" || (u.Scheme == "http" &&
+		(u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))
 }

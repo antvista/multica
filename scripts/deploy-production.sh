@@ -8,23 +8,18 @@ source "$script_dir/dev-env.sh"
 
 production_usage() {
   cat <<'EOF'
-Usage: bash scripts/deploy-production.sh [--env-file PATH] [--check] [--skip-email-check]
+Usage: bash scripts/deploy-production.sh [--env-file PATH] [--check]
 
 Build API, checkout CLI and Next.js before replacing managed API/Web services.
 Requires an existing managed environment and an existing local PostgreSQL database.
-Production configuration must pass server --check-config, including email, JWT,
-controlled signup and Redis settings. Fixed development login codes are disabled.
+Production configuration must pass server --check-config, including a configured
+login provider, JWT, controlled signup and Redis settings. Email login is unavailable.
 
   --env-file PATH  Use this configuration instead of the registered env file.
                   DATABASE_URL and ports must match the registered environment.
   --check          Build the config checker and run static checks only; do not
                   write configuration, build/install CLI or Web, migrate the
                   database, or stop/start any service.
-  --skip-email-check
-                  Explicitly waive only EMAIL_BACKEND for this invocation.
-                  JWT, signup and Redis checks remain required. Without SMTP or
-                  Resend, one-time codes are printed to API logs; fixed codes
-                  remain disabled. Temporary controlled use only.
 
 Normal deployment initializes missing GitLab/VCS settings in the selected env
 file with private permissions. Existing keys and explicit false are preserved.
@@ -132,25 +127,8 @@ install_production_cli() {
 check_production_config() {
   local status=0 log="$candidate_dir/config-check.log"
   "${CLEAN_ENV[@]}" "$candidate_api" --check-config > "$log" 2>&1 || status=$?
-  if [ "${skip_email_check:-0}" = 1 ]; then
-    warn "EMAIL_BACKEND skipped for this invocation only; all other checks remain required."
-    warn "Without SMTP/Resend, one-time codes are printed to API logs; fixed codes remain disabled. Temporary controlled use only."
-  fi
   if [ "$status" = 0 ]; then
     cat "$log"
-    return 0
-  fi
-  # Only waive a complete report whose sole blocker is EMAIL_BACKEND.
-  if [ "${skip_email_check:-0}" = 1 ] && [ "$status" = 1 ] && node -e '
-    const fs = require("fs");
-    const lines = fs.readFileSync(process.argv[1], "utf8").trimEnd().split("\n");
-    const blockers = lines.filter(line => line.startsWith("[BLOCK]"));
-    const summary = "Static configuration blockers: 1. This result is not release authorization.";
-    if (blockers.length !== 1 || !/^\[BLOCK\] EMAIL_BACKEND: .+$/.test(blockers[0]) ||
-        lines[lines.length - 1] !== summary) process.exit(1);
-  ' "$log"; then
-    cat "$log"
-    ok "No remaining static blockers after the explicit email waiver; email delivery is not verified."
     return 0
   fi
   cat "$log" >&2
@@ -184,7 +162,7 @@ check_production_ports() {
 }
 
 deploy_production() {
-  local selected_env="" check_only=0 skip_email_check=0 tool
+  local selected_env="" check_only=0 tool
   local caller_vcs_enabled="${MULTICA_VCS_INTEGRATION_ENABLED-}" caller_vcs_key="${MULTICA_VCS_SECRET_KEY-}"
   local vcs_write_enabled=0 vcs_write_key=0
   while [ $# -gt 0 ]; do
@@ -193,7 +171,6 @@ deploy_production() {
         [ $# -ge 2 ] && [ -n "$2" ] || die "--env-file requires a path."
         selected_env="$2"; shift 2 ;;
       --check) check_only=1; shift ;;
-      --skip-email-check) skip_email_check=1; shift ;;
       -h|--help) production_usage; return 0 ;;
       *) die "Unknown deployment option: $1" ;;
     esac

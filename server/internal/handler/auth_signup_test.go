@@ -4,19 +4,46 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/multica-ai/multica/server/internal/testutil"
+	"github.com/multica-ai/multica/server/internal/auth"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func newTestHandler(cfg Config) *Handler {
 	return &Handler{
 		cfg: cfg,
+	}
+}
+
+func TestIssueJWTUsesProviderIdentity(t *testing.T) {
+	t.Setenv("JWT_SECRET", "test-only-provider-jwt-secret")
+	h := newTestHandler(Config{})
+	user := db.User{
+		ID:    parseUUID("e86a2ca3-5092-4e10-ade6-870350fb1a6b"),
+		Name:  "Provider User",
+		Email: "provider@example.test",
+	}
+	token, err := h.issueJWT(user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := jwt.Parse(token, func(token *jwt.Token) (any, error) {
+		return auth.JWTSecret(), nil
+	}, jwt.WithValidMethods([]string{"HS256"}))
+	if err != nil {
+		t.Fatalf("validate JWT: %v", err)
+	}
+	claims := parsed.Claims.(jwt.MapClaims)
+	if claims["sub"] != uuidToString(user.ID) || claims["email"] != user.Email || claims["name"] != user.Name {
+		t.Fatalf("unexpected provider identity claims: %+v", claims)
+	}
+	if sid, ok := claims["sid"].(string); !ok || sid == "" {
+		t.Fatal("JWT must have a session ID")
 	}
 }
 
@@ -50,41 +77,13 @@ func TestSignupGating(t *testing.T) {
 	}
 }
 
-func TestEmailCodeAllowlistErrors(t *testing.T) {
-	for _, path := range []string{"send-code", "verify-code"} {
-		t.Run(path, func(t *testing.T) {
-			email := path + "-allowlist-regression@example.com"
-			h := newTestHandler(Config{AllowSignup: true, AllowedEmailDomains: []string{"company.com"}})
-			h.Queries = testHandler.Queries
-			dbfx.Cleanup(t, `DELETE FROM "user" WHERE email = $1`, email)
-			body := map[string]string{"email": email}
-			handler := h.SendCode
-			if path == "verify-code" {
-				// A code can remain valid after the instance's signup policy changes.
-				body["code"] = "123456"
-				dbfx.Insert(t, "verification_code", testutil.Cols{
-					"email":      email,
-					"code":       body["code"],
-					"expires_at": testutil.Raw("now() + interval '10 minutes'"),
-				})
-				handler = h.VerifyCode
-			}
-			req := testutil.JSONRequest(http.MethodPost, "/auth/"+path, body)
-			resp := testutil.Call(t, handler, req).Want(http.StatusForbidden)
-			got := resp.Map()
-			if got["error"] != ErrEmailNotAllowed.Error() {
-				t.Fatalf("expected an actionable allowlist error, got %v", got)
-			}
-			if _, hasCode := got["code"]; hasCode {
-				t.Fatal("email-code errors must retain their existing response shape")
-			}
-			if len(resp.Result().Cookies()) != 0 {
-				t.Fatal("rejected signup must not establish an authenticated session")
-			}
-			if count := dbfx.Count(t, `SELECT count(*) FROM "user" WHERE email = $1`, email); count != 0 {
-				t.Fatalf("rejected signup created %d users", count)
-			}
-		})
+func TestFindOrCreateUserAllowlistError(t *testing.T) {
+	const email = "allowlist-regression@example.com"
+	h := newTestHandler(Config{AllowSignup: true, AllowedEmailDomains: []string{"company.com"}})
+	h.Queries = db.New(&mockDB{getUserErr: pgx.ErrNoRows})
+	_, isNew, err := h.findOrCreateUser(context.Background(), email)
+	if !errors.Is(err, ErrEmailNotAllowed) || isNew {
+		t.Fatalf("expected an actionable allowlist error without signup: isNew=%t, err=%v", isNew, err)
 	}
 }
 

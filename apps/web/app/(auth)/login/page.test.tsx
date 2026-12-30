@@ -103,6 +103,23 @@ describe("LoginPage", () => {
   // packages/views/auth/login-page.test.tsx. This wrapper suite only owns web
   // platform handoff and redirect behavior.
 
+  it("returns a browser session to the mobile app with its exact state", async () => {
+    const state = "a".repeat(64);
+    searchParamsState.params = new URLSearchParams({ platform: "mobile", mobile_state: state });
+    authStateRef.state.user = { id: "u1", email: "test@multica.ai" };
+    mockIssueCliToken.mockResolvedValue({ token: "mobile-token" });
+    const hrefSetter = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", { configurable: true, value: { set href(value: string) { hrefSetter(value); } } });
+    try {
+      render(<LoginPage />, { wrapper: createWrapper() });
+      await waitFor(() => expect(hrefSetter).toHaveBeenCalledWith(`multica://login?token=mobile-token&state=${state}`));
+      expect(mockReplace).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: originalLocation });
+    }
+  });
+
   // Regression: MUL-1080 — if the user is already authenticated on the web
   // and the Desktop app redirects them to /login?platform=desktop, the web
   // must exchange the cookie session for a bearer token and hand it off via

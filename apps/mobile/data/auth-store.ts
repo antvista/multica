@@ -1,6 +1,6 @@
 /**
  * Mobile auth store — Zustand. Logic mirrors packages/core/auth/store.ts:
- *   - Token written ONLY on successful verifyCode
+ *   - Token written only after a validated browser SSO handoff and identity check
  *   - 401 → clear token; non-401 (5xx / network blip) → preserve token so
  *     the next launch can retry
  *   - logout = clear token + clear in-memory user + setToken(null)
@@ -20,8 +20,7 @@ interface AuthState {
   user: User | null;
   isLoading: boolean;
   initialize: () => Promise<void>;
-  sendCode: (email: string) => Promise<void>;
-  verifyCode: (email: string, code: string) => Promise<User>;
+  loginWithToken: (token: string) => Promise<User>;
   logout: () => Promise<void>;
   /** Overwrite the in-memory user — call after PATCH /api/me so name/avatar
    *  edits land without a refetch. Server response is the source of truth. */
@@ -62,19 +61,23 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
 
-  sendCode: async (email) => {
-    await api.sendCode(email);
-  },
-
-  verifyCode: async (email, code) => {
-    const { token, user } = await api.verifyCode(email, code);
+  loginWithToken: async (token) => {
+    api.setToken(token);
+    let user: User;
+    try {
+      user = await api.getMe();
+      if (!user.id) throw new Error("Invalid mobile login identity");
+    } catch (err) {
+      api.setToken(null);
+      throw err;
+    }
     // Signing in replaces the credential just as decisively as signing out:
     // a renewal still in flight for the previous account must not write its
     // result over this one.
     invalidateSessionEpoch();
     await setToken(token);
     api.setToken(token);
-    set({ user });
+    set({ user, isLoading: false });
     return user;
   },
 

@@ -157,9 +157,11 @@ For daily use without on-demand compilation, deploy Go binaries and a prebuilt
 Next.js app into an existing, non-expiring managed environment. This is a local
 native deployment, not a remote release or a substitute for TLS/ingress setup.
 Configure the existing env file first: a non-default `JWT_SECRET`,
-`ALLOW_SIGNUP=false` or a controlled allowlist, an email provider (SMTP or Resend),
-and `REDIS_URL` are required by the static production check. Fixed development
-verification codes are disabled; verify your actual login provider before switching.
+`ALLOW_SIGNUP=false` or a controlled allowlist, a complete Google or OIDC login
+configuration, and `REDIS_URL` are required by the static production check.
+Email-code login and the email deployment check have been removed; verify your
+actual identity provider before switching. Email transport remains optional for
+invitation and notification delivery.
 
 ```bash
 make deploy ARGS=--check      # static config checks; no service switches or migrations
@@ -173,21 +175,32 @@ its `DATABASE_URL` and API/Web ports must match the registered environment. The
 same option works with `ARGS=--check`. Direct script usage is
 `bash scripts/deploy-production.sh --env-file .env.production`.
 
-For temporary controlled use without SMTP/Resend, explicitly waive only the email
-prerequisite for each invocation:
+SMTP/Resend is not a login or deployment prerequisite. The removed
+`--skip-email-check` option is rejected; there are no login codes or log-based
+login fallback. Configure email delivery separately when invitation and
+notification emails are needed.
 
-```bash
-make deploy ENV_FILE=.env ARGS="--check --skip-email-check"
-make deploy ENV_FILE=.env ARGS=--skip-email-check
-```
+### Jenkins production releases
 
-This option prints a warning and does not waive JWT, signup or Redis blockers,
-checker errors, or incomplete reports. The backend's normal `--check-config`
-remains unchanged. Without a mail provider, the existing backend fallback prints
-random one-time login codes to API logs; fixed development codes are still
-disabled. Restrict access to those logs, and do not treat this temporary mode as
-verified production email delivery. The waiver is not saved in the configuration
-or registry; omit the option once a working mail provider is configured.
+Use `ci/InfraCommon-Prod-Multica.Jenkinsfile` for the Kubernetes Jenkins Agent,
+Kaniko backend/web images, versioned Helm package and CLI artifacts. See
+[ci/README.md](ci/README.md) for mandatory target parameters, existing Secrets,
+TLS/identity configuration and administrator-owned approval permissions.
+The default job builds and archives only; production deployment requires its
+explicit deployment switch and approval. This is separate from local `make deploy`.
+
+### Authentication verification
+
+Web/Desktop use configured Google or OIDC login. Mobile opens the configured
+`EXPO_PUBLIC_WEB_URL` in an authentication browser and validates a per-session
+random state before accepting a callback; the backend validates the identity.
+Email fields still identify users and invitation/allowlist eligibility.
+
+E2E fixtures no longer call email-code endpoints. Database-backed E2E setup
+requires explicit `MULTICA_E2E_ALLOW_DB_SETUP=1`, `JWT_SECRET` and an authorized
+loopback `multica_e2e_*` or `multica_agent_draft_*` database. It creates test
+identities in that database, not a production authentication bypass. Obtain
+create/write/cleanup authorization before running E2E setup.
 
 Normal deployment also builds the checkout CLI and atomically replaces
 `server/bin/multica` after migrations succeed, without starting or restarting the
@@ -207,7 +220,7 @@ merge an MR.
 `ARGS=--check` validates VCS configuration but does not initialize or write it,
 build/install the CLI, migrate, or switch services. A missing required VCS key
 fails the check with an initialization hint; use a normal deployment to initialize
-it, or explicitly disable VCS. `--skip-email-check` does not waive VCS errors.
+it, or explicitly disable VCS. VCS configuration errors remain deployment blockers.
 
 Builds use separate release directories, leaving the running build untouched.
 Build/config/database-check failures do not stop the old services. Migrations run

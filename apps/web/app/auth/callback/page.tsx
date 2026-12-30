@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { sanitizeNextUrl, useAuthStore } from "@multica/core/auth";
+import { sanitizeNextUrl, useAuthStore, validateMobileAuthState, mobileAuthCallbackUrl } from "@multica/core/auth";
 import { workspaceKeys } from "@multica/core/workspace/queries";
 import { paths, resolvePostAuthDestination } from "@multica/core/paths";
 import { api } from "@multica/core/api";
@@ -63,6 +63,8 @@ function CallbackContent() {
       sessionStorage.removeItem(`multica_oidc_${state}`);
     }
     const stateParts = authContext.split(",");
+    const mobileState = stateParts.find((part) => part.startsWith("mobile_state:"))?.slice("mobile_state:".length) ?? "";
+    const isMobile = stateParts.includes("platform:mobile") && validateMobileAuthState(mobileState);
     const isDesktop = stateParts.includes("platform:desktop");
     const nextPart = stateParts.find((p) => p.startsWith("next:"));
     // Strip "next:" prefix, then drop anything that isn't a safe relative path
@@ -103,6 +105,12 @@ function CallbackContent() {
           authLogger.error("CLI Google OAuth callback failed", err);
           setError(callbackErrorFrom(err));
         });
+    } else if (isMobile) {
+      exchangeCode().then(({ token }) => {
+        window.location.href = mobileAuthCallbackUrl(token, mobileState);
+      }).catch((err) => {
+        setError(callbackErrorFrom(err));
+      });
     } else if (isDesktop) {
       // Desktop flow: exchange code for token, then redirect via deep link
       exchangeCode()
