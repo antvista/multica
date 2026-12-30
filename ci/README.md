@@ -4,8 +4,8 @@
 
 | Job | Jenkins 脚本路径 | Dockerfile | 发布范围 |
 | --- | --- | --- | --- |
-| 后端 | `ci/InfraCommon-Prod-Multica.Jenkinsfile` | `Dockerfile` | API、配置、上传 PVC；显式内置模式时还包括 PostgreSQL |
-| 前端 | `ci/InfraCommon-Prod-Multica-Frontend.Jenkinsfile` | `Dockerfile.web` | 前端配置、Deployment、Service、Ingress；不修改后端、数据库和应用 Secret |
+| 后端 | `ci/Programads-Prod-AliyunSG-Dsp-Multica-Containers.Jenkinsfile` | `Dockerfile` | API、配置、上传 PVC；显式内置模式时还包括 PostgreSQL |
+| 前端 | `ci/Programads-Prod-AliyunSG-Dsp-Multica-Frontend-Containers.Jenkinsfile` | `Dockerfile.web` | 前端配置、Deployment、Service、Ingress；不修改后端、数据库和应用 Secret |
 
 默认 `DEPLOY_PRODUCTION=false`，只运行测试、构建镜像、推送和归档。设为 `true` 后，必须通过管理员配置的生产分支策略和人工审批，才连接生产集群。未执行实际 Jenkins/Kaniko/K8s 发布前，不应把本地测试称为线上验收。
 

@@ -8,7 +8,7 @@ import test from 'node:test';
 import { cleanup, metadata, renderPrivate, validate } from './release.mjs';
 
 const ci = dirname(fileURLToPath(import.meta.url));
-const jobs = ['InfraCommon-Prod-Multica.Jenkinsfile', 'InfraCommon-Prod-Multica-Frontend.Jenkinsfile'];
+const jobs = ['Programads-Prod-AliyunSG-Dsp-Multica-Containers.Jenkinsfile', 'Programads-Prod-AliyunSG-Dsp-Multica-Frontend-Containers.Jenkinsfile'];
 function fixture(t, component = 'backend', deploy = false) {
   const root = mkdtempSync(resolve(tmpdir(), 'multica-native-ci-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

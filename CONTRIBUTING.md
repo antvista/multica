@@ -182,8 +182,8 @@ notification emails are needed.
 
 ### Jenkins production releases
 
-Use `ci/InfraCommon-Prod-Multica.Jenkinsfile` for backend/API/CLI and
-`ci/InfraCommon-Prod-Multica-Frontend.Jenkinsfile` for frontend. Each job builds
+Use `ci/Programads-Prod-AliyunSG-Dsp-Multica-Containers.Jenkinsfile` for backend/API/CLI and
+`ci/Programads-Prod-AliyunSG-Dsp-Multica-Frontend-Containers.Jenkinsfile` for frontend. Each job builds
 and publishes its own image, then applies only its native Kubernetes resources;
 no Helm installation, values file or Chart packaging is required. See
 [ci/README.md](ci/README.md) for parameterized PostgreSQL/Redis/identity/cluster
