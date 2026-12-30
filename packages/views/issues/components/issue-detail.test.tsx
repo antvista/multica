@@ -755,6 +755,31 @@ describe("IssueDetail (shared)", () => {
     mockApiObj.getProject.mockReset();
   });
 
+  it.each([
+    { parentId: null, variant: "page" },
+    { parentId: "parent-issue", variant: "page" },
+    { parentId: null, variant: "peek" },
+    { parentId: "parent-issue", variant: "peek" },
+  ] as const)("uses the full description column for parent=$parentId variant=$variant", async ({ parentId, variant }) => {
+    const description = `# Task description\n\n${"Detailed task context. ".repeat(120)}\n\n| Item | Result |\n| --- | --- |\n| Long content | Preserved |\n\n\`\`\`ts\nconst value = 'long-content';\n\`\`\``;
+    mockApiObj.getIssue.mockImplementation(async (id: string) => id === "parent-issue"
+      ? { ...mockIssue, id, parent_issue_id: null }
+      : { ...mockIssue, parent_issue_id: parentId, description });
+    const queryClient = createTestQueryClient();
+    const { container } = render(
+      <I18nProvider locale="en" resources={TEST_RESOURCES}>
+        <QueryClientProvider client={queryClient}>
+          <IssueDetail issueId="issue-1" variant={variant} />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+    await waitFor(() => {
+      const content = container.querySelector('[data-comment-content="description:issue-1"]');
+      expect(content).toHaveClass("w-full", "min-w-0");
+      expect(content).not.toHaveClass("max-w-4xl");
+    });
+  });
+
   it("keeps timeline resize measurements deferred to avoid ResizeObserver loops", async () => {
     renderIssueDetail();
 

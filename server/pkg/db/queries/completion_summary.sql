@@ -75,6 +75,42 @@ SELECT COALESCE(
     (SELECT COALESCE(t.result->>'summary', t.result->>'output', t.result->>'result') FROM agent_task_queue t WHERE t.issue_id = $1 AND t.agent_id = $2 AND t.status = 'completed' AND t.result IS NOT NULL ORDER BY t.completed_at DESC NULLS LAST LIMIT 1),
     (SELECT c.content FROM comment c WHERE c.issue_id = $1 AND c.workspace_id = $3 AND c.author_type = 'agent' AND c.deleted_at IS NULL ORDER BY c.created_at DESC LIMIT 1), '')::text AS result;
 
+-- name: GetCompletionSummaryContext :one
+SELECT p.title AS project_name, parent.number AS parent_number,
+       (SELECT count(*)::int FROM issue child WHERE child.workspace_id = i.workspace_id AND child.parent_issue_id = i.id) AS children_total,
+       (SELECT count(*)::int FROM issue child WHERE child.workspace_id = i.workspace_id AND child.parent_issue_id = i.id
+        AND (child.status = 'done' OR EXISTS (SELECT 1 FROM issue_status st WHERE st.workspace_id = child.workspace_id AND st.key = child.status AND st.category = 'done'))) AS children_done
+FROM issue i
+LEFT JOIN project p ON p.id = i.project_id AND p.workspace_id = i.workspace_id
+LEFT JOIN issue parent ON parent.id = i.parent_issue_id AND parent.workspace_id = i.workspace_id
+WHERE i.workspace_id = $1 AND i.id = $2;
+
+-- name: ListCompletionSummaryReviewRecords :many
+SELECT e.kind, e.source, e.reference, e.version, e.issue_revision AS evidence_revision,
+       r.version AS review_version, r.issue_revision AS review_revision, r.conclusion, r.reason, r.created_at
+FROM issue_review_decision r
+JOIN issue_evidence e ON e.id = r.evidence_id AND e.workspace_id = r.workspace_id AND e.issue_id = r.issue_id
+WHERE r.workspace_id = $1 AND r.issue_id = $2
+ORDER BY r.created_at DESC, r.id DESC LIMIT 20;
+
+-- name: ListCompletionSummaryPullRequests :many
+SELECT pr.pr_number, pr.state, pr.html_url, pr.head_sha, pr.base_ref, pr.merged_at,
+       pr.snapshot_fetched_at AS recorded_at, 'github'::text AS provider
+FROM issue_pull_request link
+JOIN github_pull_request pr ON pr.id = link.pull_request_id
+WHERE pr.workspace_id = $1 AND link.issue_id = $2
+UNION ALL
+SELECT pr.pr_number, pr.state, pr.html_url, pr.head_sha, NULL::text AS base_ref, pr.merged_at,
+       pr.updated_at AS recorded_at, pr.provider
+FROM issue_vcs_pull_request link
+JOIN vcs_pull_request pr ON pr.id = link.pull_request_id
+WHERE pr.workspace_id = $1 AND link.issue_id = $2
+ORDER BY recorded_at DESC LIMIT 20;
+
+-- name: UpdateCompletionSummaryContent :exec
+UPDATE completion_summary_delivery SET title = $2, rendered_markdown = $3
+WHERE id = $1 AND status = 'sending';
+
 -- name: CleanupCompletionSummaryOrphans :exec
 WITH settings AS (
     DELETE FROM agent_completion_summary s WHERE NOT EXISTS (SELECT 1 FROM agent a WHERE a.id = s.agent_id AND a.workspace_id = s.workspace_id) OR NOT EXISTS (SELECT 1 FROM channel_installation i WHERE i.id = s.installation_id AND i.workspace_id = s.workspace_id AND i.agent_id = s.agent_id)

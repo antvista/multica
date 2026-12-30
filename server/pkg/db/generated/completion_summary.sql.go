@@ -161,6 +161,41 @@ func (q *Queries) GetAgentCompletionSummary(ctx context.Context, arg GetAgentCom
 	return i, err
 }
 
+const getCompletionSummaryContext = `-- name: GetCompletionSummaryContext :one
+SELECT p.title AS project_name, parent.number AS parent_number,
+       (SELECT count(*)::int FROM issue child WHERE child.workspace_id = i.workspace_id AND child.parent_issue_id = i.id) AS children_total,
+       (SELECT count(*)::int FROM issue child WHERE child.workspace_id = i.workspace_id AND child.parent_issue_id = i.id
+        AND (child.status = 'done' OR EXISTS (SELECT 1 FROM issue_status st WHERE st.workspace_id = child.workspace_id AND st.key = child.status AND st.category = 'done'))) AS children_done
+FROM issue i
+LEFT JOIN project p ON p.id = i.project_id AND p.workspace_id = i.workspace_id
+LEFT JOIN issue parent ON parent.id = i.parent_issue_id AND parent.workspace_id = i.workspace_id
+WHERE i.workspace_id = $1 AND i.id = $2
+`
+
+type GetCompletionSummaryContextParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+type GetCompletionSummaryContextRow struct {
+	ProjectName   pgtype.Text `json:"project_name"`
+	ParentNumber  pgtype.Int4 `json:"parent_number"`
+	ChildrenTotal int32       `json:"children_total"`
+	ChildrenDone  int32       `json:"children_done"`
+}
+
+func (q *Queries) GetCompletionSummaryContext(ctx context.Context, arg GetCompletionSummaryContextParams) (GetCompletionSummaryContextRow, error) {
+	row := q.db.QueryRow(ctx, getCompletionSummaryContext, arg.WorkspaceID, arg.ID)
+	var i GetCompletionSummaryContextRow
+	err := row.Scan(
+		&i.ProjectName,
+		&i.ParentNumber,
+		&i.ChildrenTotal,
+		&i.ChildrenDone,
+	)
+	return i, err
+}
+
 const getCompletionSummaryInstallation = `-- name: GetCompletionSummaryInstallation :one
 SELECT id, channel_type, status FROM channel_installation
 WHERE workspace_id = $1 AND agent_id = $2 AND id = $3
@@ -238,6 +273,124 @@ func (q *Queries) GetLatestCompletionSummaryDelivery(ctx context.Context, arg Ge
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const listCompletionSummaryPullRequests = `-- name: ListCompletionSummaryPullRequests :many
+SELECT pr.pr_number, pr.state, pr.html_url, pr.head_sha, pr.base_ref, pr.merged_at,
+       pr.snapshot_fetched_at AS recorded_at, 'github'::text AS provider
+FROM issue_pull_request link
+JOIN github_pull_request pr ON pr.id = link.pull_request_id
+WHERE pr.workspace_id = $1 AND link.issue_id = $2
+UNION ALL
+SELECT pr.pr_number, pr.state, pr.html_url, pr.head_sha, NULL::text AS base_ref, pr.merged_at,
+       pr.updated_at AS recorded_at, pr.provider
+FROM issue_vcs_pull_request link
+JOIN vcs_pull_request pr ON pr.id = link.pull_request_id
+WHERE pr.workspace_id = $1 AND link.issue_id = $2
+ORDER BY recorded_at DESC LIMIT 20
+`
+
+type ListCompletionSummaryPullRequestsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	IssueID     pgtype.UUID `json:"issue_id"`
+}
+
+type ListCompletionSummaryPullRequestsRow struct {
+	PrNumber   int32              `json:"pr_number"`
+	State      string             `json:"state"`
+	HtmlUrl    string             `json:"html_url"`
+	HeadSha    string             `json:"head_sha"`
+	BaseRef    pgtype.Text        `json:"base_ref"`
+	MergedAt   pgtype.Timestamptz `json:"merged_at"`
+	RecordedAt pgtype.Timestamptz `json:"recorded_at"`
+	Provider   string             `json:"provider"`
+}
+
+func (q *Queries) ListCompletionSummaryPullRequests(ctx context.Context, arg ListCompletionSummaryPullRequestsParams) ([]ListCompletionSummaryPullRequestsRow, error) {
+	rows, err := q.db.Query(ctx, listCompletionSummaryPullRequests, arg.WorkspaceID, arg.IssueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompletionSummaryPullRequestsRow{}
+	for rows.Next() {
+		var i ListCompletionSummaryPullRequestsRow
+		if err := rows.Scan(
+			&i.PrNumber,
+			&i.State,
+			&i.HtmlUrl,
+			&i.HeadSha,
+			&i.BaseRef,
+			&i.MergedAt,
+			&i.RecordedAt,
+			&i.Provider,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCompletionSummaryReviewRecords = `-- name: ListCompletionSummaryReviewRecords :many
+SELECT e.kind, e.source, e.reference, e.version, e.issue_revision AS evidence_revision,
+       r.version AS review_version, r.issue_revision AS review_revision, r.conclusion, r.reason, r.created_at
+FROM issue_review_decision r
+JOIN issue_evidence e ON e.id = r.evidence_id AND e.workspace_id = r.workspace_id AND e.issue_id = r.issue_id
+WHERE r.workspace_id = $1 AND r.issue_id = $2
+ORDER BY r.created_at DESC, r.id DESC LIMIT 20
+`
+
+type ListCompletionSummaryReviewRecordsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	IssueID     pgtype.UUID `json:"issue_id"`
+}
+
+type ListCompletionSummaryReviewRecordsRow struct {
+	Kind             string             `json:"kind"`
+	Source           string             `json:"source"`
+	Reference        string             `json:"reference"`
+	Version          string             `json:"version"`
+	EvidenceRevision int64              `json:"evidence_revision"`
+	ReviewVersion    string             `json:"review_version"`
+	ReviewRevision   int64              `json:"review_revision"`
+	Conclusion       string             `json:"conclusion"`
+	Reason           string             `json:"reason"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListCompletionSummaryReviewRecords(ctx context.Context, arg ListCompletionSummaryReviewRecordsParams) ([]ListCompletionSummaryReviewRecordsRow, error) {
+	rows, err := q.db.Query(ctx, listCompletionSummaryReviewRecords, arg.WorkspaceID, arg.IssueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompletionSummaryReviewRecordsRow{}
+	for rows.Next() {
+		var i ListCompletionSummaryReviewRecordsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.Source,
+			&i.Reference,
+			&i.Version,
+			&i.EvidenceRevision,
+			&i.ReviewVersion,
+			&i.ReviewRevision,
+			&i.Conclusion,
+			&i.Reason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listCompletionSummaryTargets = `-- name: ListCompletionSummaryTargets :many
@@ -404,4 +557,20 @@ func (q *Queries) RetryCompletionSummaryDelivery(ctx context.Context, arg RetryC
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const updateCompletionSummaryContent = `-- name: UpdateCompletionSummaryContent :exec
+UPDATE completion_summary_delivery SET title = $2, rendered_markdown = $3
+WHERE id = $1 AND status = 'sending'
+`
+
+type UpdateCompletionSummaryContentParams struct {
+	ID               pgtype.UUID `json:"id"`
+	Title            string      `json:"title"`
+	RenderedMarkdown string      `json:"rendered_markdown"`
+}
+
+func (q *Queries) UpdateCompletionSummaryContent(ctx context.Context, arg UpdateCompletionSummaryContentParams) error {
+	_, err := q.db.Exec(ctx, updateCompletionSummaryContent, arg.ID, arg.Title, arg.RenderedMarkdown)
+	return err
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,6 +41,66 @@ func (s *fakeCompletionSender) Send(_ context.Context, target tasksummary.Target
 		return "", err
 	}
 	return "confirmed-message", s.err
+}
+
+func TestCompletionSummaryReviewFactsDoNotInventPass(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		revision            int64
+		version, conclusion string
+	}{
+		{"current confirmation", 6, "v1", "confirmed"},
+		{"partial", 6, "v1", "partially_confirmed"},
+		{"insufficient", 6, "v1", "evidence_insufficient"},
+		{"historical", 5, "v1", "confirmed"},
+		{"version mismatch", 6, "v2", "confirmed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			facts := tasksummary.CompletionFacts{Identifier: "SUM-1", Title: "Task", Status: "done"}
+			applyCompletionReviews(&facts, 6, []db.ListCompletionSummaryReviewRecordsRow{{Kind: "qa", Source: "平台", Version: "v1", ReviewVersion: tc.version, EvidenceRevision: tc.revision, ReviewRevision: tc.revision, Conclusion: tc.conclusion, Reason: "专项测试未执行"}})
+			if facts.QA.State == "passed" || tasksummary.BuildCompletionCard(facts).Tone == "green" {
+				t.Fatal("evidence confirmation became QA or acceptance pass")
+			}
+			if tc.name == "historical" || tc.name == "version mismatch" {
+				if facts.QA.State != "unknown" {
+					t.Fatal("stale review used as current")
+				}
+			}
+			if len(facts.Risks) == 0 {
+				t.Fatal("skipped validation boundary was dropped")
+			}
+		})
+	}
+}
+
+func TestCompletionSummaryLatestReviewAliasWins(t *testing.T) {
+	facts := tasksummary.CompletionFacts{}
+	applyCompletionReviews(&facts, 6, []db.ListCompletionSummaryReviewRecordsRow{
+		{Kind: "test_report", Conclusion: "evidence_insufficient", Version: "v1", ReviewVersion: "v1", EvidenceRevision: 6, ReviewRevision: 6},
+		{Kind: "qa", Conclusion: "confirmed", Version: "v1", ReviewVersion: "v1", EvidenceRevision: 6, ReviewRevision: 6},
+	})
+	if facts.QA.State != "evidence_insufficient" {
+		t.Fatal("older alias overrode latest decision")
+	}
+	if facts.Version != "" {
+		t.Fatal("evidence version invented a delivery version")
+	}
+}
+
+func TestCompletionSummaryPullRequestFactsIndependent(t *testing.T) {
+	for _, state := range []string{"merged", "opened", "closed"} {
+		facts := tasksummary.CompletionFacts{Identifier: "SUM-1", Status: "done"}
+		applyCompletionPullRequests(&facts, []db.ListCompletionSummaryPullRequestsRow{{PrNumber: 28, Provider: "gitlab", State: state, MergedAt: pgtype.Timestamptz{Time: time.Now(), Valid: state == "merged"}, RecordedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}, HtmlUrl: "https://gitlab.test/team/repo/-/merge_requests/28", HeadSha: "abcdef0123456789"}})
+		if (facts.Merge.State == "passed") != (state == "merged") {
+			t.Fatal("wrong merge result")
+		}
+		if facts.QA.State != "" || facts.Deployment.State != "" || facts.Acceptance.State != "" || tasksummary.BuildCompletionCard(facts).Tone == "green" {
+			t.Fatal("merge replaced QA/deployment/acceptance")
+		}
+		if len(facts.Actions) != 1 {
+			t.Fatal("real MR entry missing")
+		}
+	}
 }
 
 func TestCompletionSummaryDecodeWireIssueMetadata(t *testing.T) {
@@ -175,6 +236,67 @@ func (f *completionFixture) delivery(t *testing.T) db.CompletionSummaryDelivery 
 	return d
 }
 
+func TestCompletionSummaryStructuredDatabaseFacts(t *testing.T) {
+	f := newCompletionFixture(t, false)
+	f.enable(t, true)
+	project := f.rows.Project(t, "Delivery project")
+	parent := f.rows.Issue(t, "Parent requirement")
+	f.rows.Issue(t, "Finished child", testutil.Cols{"parent_issue_id": f.issue, "status": "done"})
+	f.rows.Issue(t, "Pending child", testutil.Cols{"parent_issue_id": f.issue, "status": "in_progress"})
+	f.rows.Exec(t, "UPDATE issue SET parent_issue_id=$2,project_id=$3 WHERE id=$1", f.issue, parent, project)
+	e := f.complete(t, "done")
+	issue, err := f.service.queries.GetIssue(context.Background(), util.MustParseUUID(f.issue))
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence := f.rows.Insert(t, "issue_evidence", testutil.Cols{"workspace_id": f.rows.WorkspaceID, "issue_id": f.issue, "issue_revision": issue.Revision, "kind": "qa", "source": "QA report", "reference": "https://multica.test/reports/qa", "version": "artifact-v1", "collected_at": testutil.Raw("now()"), "reviewer_id": f.rows.UserID, "actor_id": f.rows.UserID, "client_request_id": testutil.Raw("gen_random_uuid()"), "request_payload": testutil.Raw("'{}'::jsonb")})
+	f.rows.Insert(t, "issue_review_decision", testutil.Cols{"workspace_id": f.rows.WorkspaceID, "issue_id": f.issue, "evidence_id": evidence, "issue_revision": issue.Revision, "version": "artifact-v1", "actor_id": f.rows.UserID, "conclusion": "partially_confirmed", "reason": "专项测试未执行；token=private-secret", "client_request_id": testutil.Raw("gen_random_uuid()"), "request_payload": testutil.Raw("'{}'::jsonb")})
+	connection := f.rows.Insert(t, "vcs_connection", testutil.Cols{"workspace_id": f.rows.WorkspaceID, "provider": "gitlab", "instance_url": "https://gitlab.test", "account_login": "tester", "access_token_encrypted": "fake-encrypted", "webhook_secret_encrypted": "fake-encrypted"})
+	otherWorkspace := f.rows.Workspace(t, "Other workspace", fmt.Sprintf("card-other-%d", time.Now().UnixNano()))
+	for _, number := range []int{28, 29} {
+		workspace := f.rows.WorkspaceID
+		if number == 29 {
+			workspace = otherWorkspace
+		}
+		pr := f.rows.Insert(t, "vcs_pull_request", testutil.Cols{"workspace_id": workspace, "connection_id": connection, "provider": "gitlab", "repo_owner": "team", "repo_name": "repo", "pr_number": number, "title": "Delivery change", "state": "merged", "html_url": fmt.Sprintf("https://gitlab.test/team/repo/-/merge_requests/%d", number), "head_sha": "abcdef0123456789", "merged_at": testutil.Raw("now()"), "pr_created_at": testutil.Raw("now()"), "pr_updated_at": testutil.Raw("now()")})
+		f.rows.InsertNoID(t, "issue_vcs_pull_request", testutil.Cols{"issue_id": f.issue, "pull_request_id": pr}, "issue_id=$1 AND pull_request_id=$2", f.issue, pr)
+	}
+	if err := f.service.enqueue(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+	f.service.tick(context.Background())
+	d, summary := f.delivery(t), f.sender.summary
+	if d.Status != "sent" || summary.Card.Tone != "orange" || !strings.Contains(summary.Card.Title, "子任务") {
+		t.Fatalf("wrong delivery or parent boundary: %+v", d)
+	}
+	for _, want := range []string{"Delivery project", "1／2", "不代表父需求", "专项测试未执行", "证据部分确认", "1／1 关联 PR/MR", "查看报告"} {
+		if !strings.Contains(summary.Markdown, want) {
+			t.Fatalf("missing actual fact %q", want)
+		}
+	}
+	for _, forbidden := range []string{"private-secret", "#29", "2／2 关联 PR/MR"} {
+		if strings.Contains(summary.Markdown, forbidden) {
+			t.Fatalf("unsafe or cross-workspace fact %q", forbidden)
+		}
+	}
+	if len(summary.Card.Actions) != 3 || d.RenderedMarkdown != summary.Markdown {
+		t.Fatal("actions or persisted audit differ from actual card")
+	}
+}
+
+func TestCompletionSummarySupersededRevisionCancelled(t *testing.T) {
+	f := newCompletionFixture(t, false)
+	f.enable(t, true)
+	if err := f.service.enqueue(context.Background(), f.complete(t, "done")); err != nil {
+		t.Fatal(err)
+	}
+	f.rows.Exec(t, "UPDATE issue SET revision=revision+1 WHERE id=$1", f.issue)
+	f.service.tick(context.Background())
+	if d := f.delivery(t); d.Status != "cancelled" || f.sender.calls != 0 {
+		t.Fatal("superseded completion was sent")
+	}
+}
+
 func TestCompletionSummaryWireEventEnqueues(t *testing.T) {
 	f := newCompletionFixture(t, false)
 	f.enable(t, true)
@@ -203,6 +325,12 @@ func TestCompletionSummaryWireEventEnqueues(t *testing.T) {
 	f.service.tick(context.Background())
 	if d := f.delivery(t); d.Status != "sent" || f.sender.calls != 1 {
 		t.Fatalf("wire completion was not delivered: %+v calls=%d", d, f.sender.calls)
+	}
+	if f.sender.summary.Card.Title == "" || f.sender.summary.Card.Tone != "orange" {
+		t.Fatal("sender did not receive a truthful structured card")
+	}
+	if d := f.delivery(t); d.Title != f.sender.summary.Title || d.RenderedMarkdown != f.sender.summary.Markdown {
+		t.Fatal("durable audit content does not match the card sent")
 	}
 }
 

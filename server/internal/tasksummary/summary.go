@@ -17,7 +17,10 @@ type Target struct {
 	ChannelType, ChatID, ChatType        string
 	Config                               json.RawMessage
 }
-type Summary struct{ Title, Markdown string }
+type Summary struct {
+	Title, Markdown string
+	Card            Card
+}
 type Sender interface {
 	Supports(channelType string) bool
 	Send(context.Context, Target, Summary) (string, error)

@@ -3523,7 +3523,7 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
             }}
           >
             {descriptionAnnotations.popup}
-            <div data-comment-content={descriptionSourceId} className="max-w-4xl">
+            <div data-comment-content={descriptionSourceId} className="min-w-0 w-full">
               <ContentEditor
                 ref={descEditorRef}
                 key={id}

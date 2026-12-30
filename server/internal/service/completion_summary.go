@@ -138,16 +138,10 @@ func (s *CompletionSummaryService) enqueue(ctx context.Context, e events.Event) 
 	if len(recipients) == 0 {
 		return nil
 	}
-	result, err := s.queries.GetCompletionSummaryResult(ctx, db.GetCompletionSummaryResultParams{IssueID: issue.ID, AgentID: agentID, WorkspaceID: ws})
+	summary, identifier, err := s.buildCompletionSummary(ctx, issue, agentID)
 	if err != nil {
 		return err
 	}
-	workspace, err := s.queries.GetWorkspace(ctx, ws)
-	if err != nil {
-		return err
-	}
-	identifier := fmt.Sprintf("%s-%d", workspace.IssuePrefix, issue.Number)
-	summary := tasksummary.Render(issue.Title, identifier, issue.Status, agent.Name, result, s.appURL, workspace.Slug, util.UUIDToString(issue.ID))
 	encoded, err := json.Marshal(recipients)
 	if err != nil {
 		return err
@@ -231,7 +225,7 @@ func (s *CompletionSummaryService) deliver(ctx context.Context, d db.CompletionS
 			s.finish(ctx, d, "failed", "", "failed to check issue")
 			return
 		}
-		if err == nil && issue.WorkspaceID == d.WorkspaceID && issuestatus.NewResolver(d.WorkspaceID).Category(ctx, s.queries, issue.Status) == issuestatus.CategoryDone {
+		if err == nil && issue.WorkspaceID == d.WorkspaceID && issue.Revision == d.IssueRevision && issuestatus.NewResolver(d.WorkspaceID).Category(ctx, s.queries, issue.Status) == issuestatus.CategoryDone {
 			targets, err := s.queries.ListCompletionSummaryTargets(ctx, db.ListCompletionSummaryTargetsParams{WorkspaceID: d.WorkspaceID, AgentID: d.AgentID, InstallationID: d.InstallationID})
 			if err != nil {
 				s.finish(ctx, d, "failed", "", "failed to check target")
@@ -246,8 +240,18 @@ func (s *CompletionSummaryService) deliver(ctx context.Context, d db.CompletionS
 					reason = "summary transport unavailable"
 					break
 				}
+				summary, _, err := s.buildCompletionSummary(ctx, issue, d.AgentID)
+				if err != nil {
+					status, reason = "failed", "failed to load structured summary facts"
+					break
+				}
+				// Keep the durable audit content in sync with the card actually sent.
+				if err := s.queries.UpdateCompletionSummaryContent(ctx, db.UpdateCompletionSummaryContentParams{ID: d.ID, Title: summary.Title, RenderedMarkdown: summary.Markdown}); err != nil {
+					status, reason = "failed", "failed to save structured summary audit"
+					break
+				}
 				sendCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-				messageID, err = s.sender.Send(sendCtx, tasksummary.Target{WorkspaceID: d.WorkspaceID, AgentID: d.AgentID, InstallationID: t.InstallationID, ChannelType: t.ChannelType, ChatID: t.ChannelChatID, ChatType: t.ChatType, Config: t.Config}, tasksummary.Summary{Title: d.Title, Markdown: d.RenderedMarkdown})
+				messageID, err = s.sender.Send(sendCtx, tasksummary.Target{WorkspaceID: d.WorkspaceID, AgentID: d.AgentID, InstallationID: t.InstallationID, ChannelType: t.ChannelType, ChatID: t.ChannelChatID, ChatType: t.ChatType, Config: t.Config}, summary)
 				cancel()
 				if err != nil {
 					status = "failed"
@@ -259,7 +263,7 @@ func (s *CompletionSummaryService) deliver(ctx context.Context, d db.CompletionS
 				break
 			}
 		} else {
-			reason = "issue is no longer completed"
+			reason = "issue is no longer completed or completion revision was superseded"
 		}
 	}
 	s.finish(ctx, d, status, messageID, reason)

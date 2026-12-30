@@ -119,6 +119,9 @@ type copyPack struct {
 	AgentOffline  string
 	AgentArchived string
 
+	// SummaryQuoteTitle labels the native task report body.
+	SummaryQuoteTitle string
+
 	// FreshPending confirms /clear: the next chat message stays in the
 	// conversation it is already in and runs without the context before it.
 	// ChatStarted confirms /new, which is the other half of that split — a
@@ -278,6 +281,7 @@ func copyFor(l Locale) copyPack {
 
 var copyPacks = map[Locale]copyPack{
 	LocaleZhHans: {
+		SummaryQuoteTitle:    "任务与结论",
 		AgentOffline:         "⚠️ 智能体当前不在线，你的消息已收到，等它上线后会处理。",
 		AgentArchived:        "⚠️ 该智能体已归档，无法回复。请联系工作区管理员。",
 		FreshPending:         "✅ 已准备从空上下文运行。你的下一条聊天消息仍会进入当前对话，但不会带上之前的上下文。",
@@ -321,6 +325,7 @@ var copyPacks = map[Locale]copyPack{
 		InboxTypeFallback: "新消息",
 	},
 	LocaleEn: {
+		SummaryQuoteTitle:    "Task and conclusion",
 		AgentOffline:         "⚠️ The agent is offline right now. Your message was received and will be handled once it's back.",
 		AgentArchived:        "⚠️ This agent has been archived and can't reply. Please contact your workspace admin.",
 		FreshPending:         "✅ Fresh start ready. Your next message stays in this chat but runs without the earlier context.",
